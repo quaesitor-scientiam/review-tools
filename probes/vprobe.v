@@ -101,7 +101,8 @@
 //   changed_from mutate: the same file at the revision the last mutation run covered (the merge
 //                base for the first run). Every function whose text differs is added to
 //                `functions`, so a function changed after its last run cannot be left out.
-//                Required whenever `source` is given.
+//                Every top-level integer constant whose line differs also gets two mutants,
+//                its value halved and doubled (rev 148). Required whenever `source` is given.
 //   source, functions, test, test_file      trace
 //   source, changed_from, markers, functions, window   siblings
 //   dispositions mutate: a file of `id<TAB>key<TAB>kind<TAB>reason` rows, one per survivor (kind
@@ -1971,6 +1972,76 @@ fn changed_functions(base_path string, path string) []string {
 	return out
 }
 
+// changed_constant_mutants lists two mutants, the value halved and doubled, for every top-level
+// integer constant of `path` whose line is not in `base_path`, the same file at an earlier
+// revision: `const n = 3600`, `pub const n = 3600`, or `n = 3600` inside a `const (` block, with
+// an optional `_` in the digits and a `//` comment after them. A value that halving or doubling
+// leaves unchanged (0) gives no mutant; any other value (a cast, an expression, a string) gives
+// none. A test set that tries only a threshold's far extremes passes one of the two (graphify
+// gc-large-blocks, adversarial round 4, 2026-11-28: no test kept a temp between 1 s and 2 h old,
+// so `stale_temp_age = 3600` could be anything from 1 to 7199).
+fn changed_constant_mutants(base_path string, path string) []Mutant {
+	base_text := os.read_file(base_path) or {
+		fail('cannot read ${base_path}: ${err}')
+		return []
+	}
+	text := os.read_file(path) or {
+		fail('cannot read ${path}: ${err}')
+		return []
+	}
+	mut old := map[string]bool{}
+	for line in base_text.replace('\r', '').split('\n') {
+		old[line.trim_space()] = true
+	}
+	mut out := []Mutant{}
+	mut in_block := false
+	for i, line in text.replace('\r', '').split('\n') {
+		code := line.trim_space()
+		mut decl := ''
+		if in_block {
+			if code == ')' {
+				in_block = false
+				continue
+			}
+			decl = code
+		} else if code in ['const (', 'pub const ('] && line == code {
+			in_block = true
+			continue
+		} else if line.starts_with('const ') {
+			decl = line.all_after('const ')
+		} else if line.starts_with('pub const ') {
+			decl = line.all_after('pub const ')
+		}
+		if code in old || !decl.contains(' = ') {
+			continue
+		}
+		name := decl.all_before(' = ').trim_space()
+		raw := decl.all_after(' = ').all_before('//').trim_space()
+		digits := raw.replace('_', '')
+		// an empty value (all() is true) is 0, which gives no mutant; past 17 digits i64 overflows
+		if !digits.bytes().all(it.is_digit()) || digits.len > 17 {
+			continue
+		}
+		value := digits.i64()
+		for new_value, what in {
+			value / 2: 'halved'
+			value * 2: 'doubled'
+		} {
+			if new_value == value {
+				continue
+			}
+			out << Mutant{
+				file:    path
+				line:    i + 1
+				find:    '= ${raw}'
+				replace: '= ${new_value}'
+				note:    'const ${name}: the value ${what}'
+			}
+		}
+	}
+	return out
+}
+
 // loop_iterable returns what a `for x in items {` loop goes over, so a mutant can cut it to its
 // first or last item: a loop that should look at every item and looks at one passes any test whose
 // interesting item comes first (vlang/v PR 31407, adversarial round 15, 2026-11-14). Number ranges
@@ -2247,7 +2318,21 @@ fn cmd_mutate(given Spec, list_only bool) int {
 		} else {
 			'none'
 		}}')
+		consts := changed_constant_mutants(spec.changed_from, spec.source)
+		mut const_names := []string{}
+		for m in consts {
+			name := m.note.all_before(':').all_after('const ')
+			if name !in const_names {
+				const_names << name
+			}
+		}
+		println('Integer constants changed since `changed_from`, each halved and doubled: ${if const_names.len > 0 {
+			const_names.join(', ')
+		} else {
+			'none'
+		}}')
 		println('')
+		spec.mutants << consts
 	}
 	if spec.functions.len > 0 {
 		if spec.source == '' {

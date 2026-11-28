@@ -1,0 +1,3 @@
+module m
+
+struct S {}

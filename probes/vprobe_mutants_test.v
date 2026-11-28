@@ -421,3 +421,31 @@ fn test_clause_drops_of_a_group_leave_braces_whole() {
 		' || h',
 	]
 }
+
+fn test_changed_constant_mutants_halve_and_double_each_new_integer_constant() {
+	base := tmp_file('const_base.v', 'const a = 10\nconst b = 3600\nconst (\n\tc = 8\n\td = 5\n)\nfn f() {\n\tx := 4\n}\n')
+	head := tmp_file('const_head.v', "const a = 10\nconst b = 7200\nconst (\n\tc = 8\n\td = 6 // six\n\te = 1\n\tz = 0\n)\nconst s = 'x'\nconst t = 2 * time.second\nconst u = 1_000\npub const w = 40\nconst y = i64(5)\nfn f() {\n\tx = 9\n\tconst_like := 3\n\tconst (\n\t\tq = 7\n\t)\n}\nconst big = 9999999999999999999\n")
+	defer {
+		os.rm(base) or {}
+		os.rm(head) or {}
+	}
+	got := changed_constant_mutants(base, head).map('${it.line}|${it.find}|${it.replace}|${it.note}')
+	assert got == [
+		'2|= 7200|= 3600|const b: the value halved',
+		'2|= 7200|= 14400|const b: the value doubled',
+		'5|= 6|= 3|const d: the value halved',
+		'5|= 6|= 12|const d: the value doubled',
+		'6|= 1|= 0|const e: the value halved',
+		'6|= 1|= 2|const e: the value doubled',
+		'11|= 1_000|= 500|const u: the value halved',
+		'11|= 1_000|= 2000|const u: the value doubled',
+		'12|= 40|= 20|const w: the value halved',
+		'12|= 40|= 80|const w: the value doubled',
+	]
+	// A new file: every integer constant is new.
+	empty := tmp_file('const_empty.v', '')
+	defer {
+		os.rm(empty) or {}
+	}
+	assert changed_constant_mutants(empty, base).map(it.line) == [1, 1, 2, 2, 4, 4, 5, 5]
+}

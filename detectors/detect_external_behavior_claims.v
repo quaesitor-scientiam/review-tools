@@ -38,6 +38,12 @@
 // graphify gc-large-blocks (adversarial round 3, 2026-11-28): a ci.yml comment said
 // Boehm warns of "every" large block with blacklisted pages; it warns on one path only.
 //
+// A listed line that is part of a sentence saying a thing is the one at a cited line
+// ("a refused block is the abort at gc.c:18672") is marked `[identity]` (rev 148): its ledger
+// row lists every other path the cited function has to the same outcome. Missed on graphify
+// gc-large-blocks (adversarial round 4, 2026-11-28): GC_alloc_large also refuses a block by
+// returning NULL two lines later, and the check of the comment only opened the cited line.
+//
 // This is an enumerate-and-verify aid: a listed line is a candidate, not a bug.
 // It reads whole-line comments only; a trailing comment after code is not listed.
 //
@@ -135,6 +141,64 @@ fn has_quantifier(text string) bool {
 	return false
 }
 
+// identity_verbs are the words that make a sentence say a thing IS a cited one (rev 148).
+const identity_verbs = [' is the ', ' is a ', ' is an ', ' are the ', ' is one ']
+
+// cites_a_line reports whether `text` cites a line, `file.c:123` or `:123`.
+fn cites_a_line(text string) bool {
+	for i in 0 .. text.len - 1 {
+		if text[i] == `:` && text[i + 1].is_digit() {
+			return true
+		}
+	}
+	return false
+}
+
+// identity_lines gives the indexes of the comment lines that hold part of a sentence saying
+// something is a thing at a cited line ("a refused block is the abort at gc.c:18672"). Such a
+// sentence names one path; the cited function can have others to the same outcome (rev 148). A
+// sentence ends at `. `, `; ` or the end of its comment block, so one that runs over two lines
+// is found as one.
+fn identity_lines(lines []string, hash bool) map[int]bool {
+	mut out := map[int]bool{}
+	mut start := 0
+	for start < lines.len {
+		if _ := comment_text(lines[start], hash) {
+		} else {
+			start++
+			continue
+		}
+		mut text := ''
+		mut owner := []int{} // owner[k] is the line index of text[k]
+		mut end := start
+		for end < lines.len {
+			t := comment_text(lines[end], hash) or { break }
+			for _ in 0 .. t.len + 1 {
+				owner << end
+			}
+			text += t + ' '
+			end++
+		}
+		mut from := 0
+		for k := 0; k <= text.len; k++ {
+			at_end := k == text.len
+			if !at_end && !((text[k] == `.` || text[k] == `;`) && k + 1 < text.len
+				&& text[k + 1] == ` `) {
+				continue
+			}
+			sentence := ' ' + text[from..k] + ' '
+			if cites_a_line(sentence) && identity_verbs.any(sentence.contains(it)) {
+				for p in from .. k {
+					out[owner[p]] = true
+				}
+			}
+			from = k + 1
+		}
+		start = end
+	}
+	return out
+}
+
 // blocks_naming_a_tool gives the indexes of the comment lines whose block, a run of
 // consecutive whole-line comments, has a line that names another tool.
 fn blocks_naming_a_tool(lines []string, hash bool) map[int]bool {
@@ -188,13 +252,17 @@ fn main() {
 	}
 	texts := claim_lines(lines, markdown, hash)
 	in_naming_block := if markdown { map[int]bool{} } else { blocks_naming_a_tool(lines, hash) }
+	in_identity := if markdown { map[int]bool{} } else { identity_lines(lines, hash) }
 	mut found := 0
 	for i in 0 .. lines.len {
 		text := texts[i] or { continue }
 		if text in old || (!markdown && !names_another_tool(text) && !in_naming_block[i]) {
 			continue
 		}
-		mark := if has_quantifier(text) { ' [quantifier]' } else { '' }
+		mut mark := if has_quantifier(text) { ' [quantifier]' } else { '' }
+		if in_identity[i] {
+			mark += ' [identity]'
+		}
 		println('  line ${i + 1}: ${text}${mark}')
 		found++
 	}

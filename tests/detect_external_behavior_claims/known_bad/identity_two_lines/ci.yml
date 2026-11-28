@@ -1,0 +1,6 @@
+jobs:
+  b:
+    steps:
+      # Boehm warns once per block (gc.c:13398); a refused block is
+      # the abort at gc.c:18672, which this does not count
+      - run: true

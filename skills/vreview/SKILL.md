@@ -715,7 +715,7 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Accepted-vocabulary inventory (Angle K): <n entries, from which old-code lists> (or "no new or widened rejection in this diff")
 - [ ] Reference-grammar trace (Angle K, rev 101): <reference function and its full line range, one row per consuming branch with adjacency and nesting probe results, plus the caller's line range and a leftover row per token class (rev 104)> (or "no model of another tool's grammar in this diff")
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists, and per comment line a rerun's fix adds> (or "no new comment states what another tool does")
-- [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions")
+- [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
 - [ ] Required checks (Angle J, rev 134): <per check the project's guide or CI requires for the changed area: command, where it ran, summary line; per failing file the test, assert and message on base and head; a check not run with its reason and the user's answer> (or "none required — the guide and CI files read")
 - [ ] Exclusions declared: <what and why> (or "none — full scope covered")
 ```
@@ -957,6 +957,14 @@ platform makes this wrong?
   comment, something CI itself would have flagged, that a normal Angle A
   pass reading "new-code lines" for logic bugs walked right past because it
   wasn't looking for absence-of-comment as its own category of defect.
+- **A comment stays on its own function (rev 148).** Code inserted above a function can leave
+  that function's doc comment on the new code: the two blocks run together, the new function's doc
+  opens with the other one's description, and the other function has none, although its signature
+  did not change. `detect_misplaced_doc_comment` (in the batch) lists every function whose comment
+  block does not start with its name, and every one that had a block in the base and has none,
+  where the base did not already show it; each listed function gets its own comment back or a
+  reason. Missed on graphify `gc-large-blocks` (adversarial round 4, 2026-11-28): the new
+  `merge_parsed` went between `build_graph_with_library`'s doc comment and that public function.
 - **A path interpolated into `os.execute()` needs `os.quoted_path()`, not a
   hand-written quote character — and "I tested it" must name WHICH shell-
   quoting property was tested.** Shell quoting has (at least) three
@@ -3268,8 +3276,8 @@ changes:
   step counts or measures is probed in the tool's own source: the line that prints what is counted.
   Missed on graphify `a7b43ac` (adversarial round of 2026-11-27): two comments in `ci.yml` said the
   warnings the step counts are for a large block Boehm "refused"; Boehm prints that warning when it
-  gives out a block with blacklisted pages (`thirdparty/libgc/gc.c:13398`), and a refusal is the
-  abort at `gc.c:18672`, which the step does not count.
+  gives out a block with blacklisted pages (`thirdparty/libgc/gc.c:13398`), and a refusal ends in
+  the abort at `gc.c:18672` or a NULL return at `:18674`, neither of which the step counts.
   **A quantifier quotes its condition (rev 147).** A new comment or doc line that says `every`,
   `all`, `only`, `never` or `always` about another tool gets a ledger row that quotes, from the
   tool's source or documentation, the condition the word summarises, next to the line; the
@@ -3277,6 +3285,15 @@ changes:
   graphify `gc-large-blocks` (adversarial round 3, 2026-11-28): the fix for the line above said
   Boehm "warns of every large block it gives out with blacklisted pages"; the source warns only
   when `size_needed > BL_LIMIT && size_avail - size_needed > BL_LIMIT`, and the pass had read it.
+  **A sentence that names one cited line as the thing lists the others (rev 148).** A comment or
+  doc sentence that says something is the one at a cited line ("a refused block is the abort at
+  `gc.c:18672`") is a claim that no other path gives the same outcome. Its ledger row lists every
+  exit of the cited function (and of the functions it returns through) that ends in that outcome,
+  with its line; opening the cited line confirms only that the line exists. The detector marks such
+  lines `[identity]`, a sentence that runs over two lines included. Missed on graphify
+  `gc-large-blocks` (adversarial round 4, 2026-11-28): the rewrite cut to "cite the source line"
+  kept "a refused block is the abort at gc.c:18672"; `GC_alloc_large` also refuses by returning
+  NULL at `:18674`, and the pass had opened only `:18672`.
   **A fix to one sentence is a search for its twins (rev 144).** When a fix changes what one
   sentence, message or comment says (adds an exception, rewords an outcome), grep the docs, the
   help text, the output messages and the comments for the phrase it changed and for the outcome
@@ -3430,6 +3447,16 @@ adds or changes:
   2026-11-28): `save_cache`'s failed-write branch was tested only by a test gated off Windows; the
   pass credited a Windows test of the helper, and filed the branch's Windows survivors as "caught
   in WSL".
+  **The planted bugs are generated, and a constant is one (rev 148).** The mutation log's command
+  is `vprobe mutate` with `changed_from` for every changed `.v` file. Bugs picked by hand go into
+  the spec's `mutants` beside the generated ones, never in their place: a pass whose planted bugs
+  are only a hand list is not clean, and skipping the probe is a question for the user (hard rule
+  2). `vprobe` now also halves and doubles every top-level integer constant whose line changed: a
+  threshold the tests try only at its far extremes passes one of the two, and the fix is a test
+  just inside the threshold. Missed on graphify `gc-large-blocks` (adversarial round 4,
+  2026-11-28, 2 findings): the pass ran a hand list of 13 planted bugs. `vprobe`'s own list held
+  `g.symbols = with_cap(...)` dropped, which leaves the library step's arrays growing by doubling
+  and passes every test; no list held `stale_temp_age = 3600` changed, and 1800, 60 and 1 all pass.
 - **An expected value the code under test builds is no oracle (rev 145).** For each new test,
   read where its expected value comes from. When it is computed by a helper that calls the
   function under test (or a function the change also rewrote), the comparison checks the code
