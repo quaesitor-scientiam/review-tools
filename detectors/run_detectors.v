@@ -62,6 +62,7 @@ const manifest = {
 	'detect_cache_key_environment':                    '*.v'
 	'detect_external_behavior_claims':                 '*.v *.md *.yml *.yaml *.sh'
 	'detect_platform_gated_tests':                     '*_test.v'
+	'detect_nested_vexe_env':                          '*_test.v'
 	'detect_look_then_recursive_remove':               '*.v'
 	'detect_partial_dedup_return':                     '*.v'
 	'detect_numeric_text_compare':                     '*.v'

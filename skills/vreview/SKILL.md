@@ -4161,6 +4161,30 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   job's `-cc tcc -no-retry-compilation`. `exec_handles_windows_test.c.v` in the same folder
   says so in a comment and loads the function by name. Every local run passed through the
   fallback to gcc.
+- **A test that starts the compiler again is run under each CI flag set, both controls
+  included, and does not pass those flags on (rev 149).** A test that runs `@VEXE` (or a name
+  bound to it) builds a second program, and that build reads the `VFLAGS` and `VOSARGS` of the
+  process that runs the test unless the test clears them. In vlang, `v test`, `v test-self` and
+  `v test-all` unset `VFLAGS` before they start a test (`cmd/tools/vtest.v`, `vtest-self.v`,
+  `vtest-all.v`), so the outer flags reach the child when the test file is run directly
+  (`./v file_test.v`, as several CI steps do) and not under those runners; read what the
+  project's runner does before deciding which runs show it. So the rev 115 and rev 139 runs are
+  not only of the test file: run the test's known-pass row and its known-fail row (the fix taken
+  out) once per CI flag set this machine has, run directly as well as through the runner, and
+  read both results. A flag set that makes the known-pass row fail is a
+  false failure; one that makes the known-fail row pass is a test that stops telling the two apart
+  there, as when the flag set leaves out the file under test (`-gc none` drops the Boehm GC
+  bindings). Clear the outer flags the way the folder's siblings do (`os.unsetenv('VFLAGS')` in
+  `testsuite_begin`, or `'VFLAGS': ''` in the map given to `run_in_merged_with_env`), and name in
+  the test's own arguments every setting the bug needs (`-gc boehm`). `detect_nested_vexe_env`
+  (in the batch) flags a test that starts the compiler and clears nothing while a sibling in its
+  folder clears. Missed on vlang commit 6469f6f4d0 (adversarial round of 2026-11-28, 3 of 3
+  refuters): `pthread_typedef_test.v` built its program with a plain `cmdexec.run(@VEXE, ...)`;
+  run directly, `VFLAGS='-cc gcc'` failed it with the fix in place and `VFLAGS='-gc none'` passed
+  it without the fix, while 108 tests of the same folder clear VFLAGS and say why. Under `v test`
+  it passed and failed as it should for each of the 8 flag sets a blind rerun of this rule ran.
+  The inline passes ran the test with the default flags only, though rev 115 and rev 139 ask for
+  each flag set.
 - **Code that reads a C struct by field is built and run with every backend, and compared with
   base (rev 138).** The C backend lets the C compiler lay a `C.` struct out from the system's
   header. A backend that makes machine code itself (`-native`), or writes its own headers
