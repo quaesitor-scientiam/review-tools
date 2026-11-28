@@ -126,9 +126,48 @@ a worktree of its own, and `.github/workflows/check.yml` checks it there.
 
 ## Install and update
 
-See [MIGRATION.md](MIGRATION.md). Short form: clone, `claude plugin marketplace add <clone>`,
-`claude plugin install review-tools@review-tools-local --scope user`; update with `git pull`.
-Run the detector fixture suite with `bash tests/run_fixtures.sh` (see `tests/README.md`). Run the
+For a machine that does not have the plugin yet. It needs Claude Code and git. The plugin's hooks
+(`hooks/hooks.json`) run `v` when a session starts and `bash` before each shell command, and the
+detectors and the probes are V programs, so a V compiler and bash have to be on `PATH` too. The
+skills themselves are text. The repository is public.
+
+1. Clone it and install the plugin from the clone:
+
+   ```sh
+   git clone https://github.com/quaesitor-scientiam/review-tools.git
+   claude plugin marketplace add ./review-tools
+   claude plugin install review-tools@review-tools-local --scope user
+   ```
+
+   `claude plugin list` then shows `review-tools@review-tools-local` with the clone's folder
+   after "Read from:". The plugin is loaded from the clone in place, so the folder has to stay.
+
+2. From the clone, put the standing rules into this machine's `~/.claude/CLAUDE.md` (see "The
+   answer rules on every machine" above for what the script does to a file that exists):
+
+   ```sh
+   bash tools/install_answer_rules.sh
+   ```
+
+   On Windows run it in Git Bash, where the default is the Windows home's file. In WSL the
+   default is the WSL home's file, so give the Windows one as the argument:
+   `bash tools/install_answer_rules.sh /mnt/c/Users/<name>/.claude/CLAUDE.md`.
+
+3. Start a new session. The skills are listed as `review-tools:<name>`.
+
+To update: `git pull` in the clone, run the script of step 2 again (it adds only what is missing),
+then start a new session or run `/reload-plugins`.
+
+Not installed by these steps: the hook that checks the answer format (it stays in each machine's
+own `~/.claude/settings.json`, see [MIGRATION.md](MIGRATION.md)), so on a new machine the rules of
+step 2 are text that nothing enforces; and the bare-name shortcuts above.
+
+Run on 2026-11-28, Windows 11: step 1 with a fresh clone and an empty Claude Code config folder,
+and the script of step 2 on scratch files on a Windows drive, from WSL and from Git Bash. Step 3
+was not run in that config folder; the names are as a session shows them on the machine this was
+written on, which was installed the same way. Not tried: a machine with no V or no bash.
+
+[MIGRATION.md](MIGRATION.md) has what the plugin replaced. Run the detector fixture suite with `bash tests/run_fixtures.sh` (see `tests/README.md`). Run the
 probe self-test with `bash tests/vprobe/selftest.sh [path/to/v]` on Linux, WSL or macOS.
 
 For OpenCode (skills + `/vreview` slash commands, no Claude Code needed),
