@@ -103,10 +103,13 @@ verdict, or ends "nothing flagged" for something it did not run, fails. It needs
 
 ## The answer-rules installer
 
-`tests/install_answer_rules/run.sh` runs `tools/install_answer_rules.sh` against scratch files, one
-case per kind of target (no file, an Answer Format section in each position and spelling, a
-format under another heading, a code fence, CRLF lines, a link, a folder), and compares each
-result byte for byte. It needs only bash and awk, and exits with the number of failing checks.
+`v tests/install_answer_rules/run.vsh` builds `tools/install_answer_rules.vsh` and runs it against
+scratch files, one case per kind of target (no file, an Answer Format section in each position and
+spelling, a format under another heading, a code fence, CRLF lines, a link, a folder, a file that
+cannot be written or read), and compares each result byte for byte. It first points the home
+folder of its own process at a scratch folder, so an installer started with no target cannot
+reach the real file. Run as root on Linux it also covers a link that another account made. It
+needs only V and exits 1 when a check fails.
 
 ## The commit gate
 

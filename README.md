@@ -16,7 +16,7 @@ WSL and macOS. Git is the sync mechanism; nothing is copied by hand.
 | `probes/` | `vprobe.v`, the executed probes `/vreview` hard rule 4 requires: `matrix` (base build against head build per place, kind of object and account), `race` (several copies of a command at once), `mutate` (one test run per one-line mutant, generated for the functions that changed), `trace` (which inputs each caller of a function is tested with) and `siblings` (which sites of one situation lack a call another site gained). The file's header describes the spec |
 | `hooks/` | `hooks.json` (plugin hook wiring), `require_code_review.v` (the commit gate; with `--mark` it records a review's marker), `require_trace.v` (blocks writing a scratchpad script that lacks a `trace:` or a `controls:` line), `build_trace.vsh` (builds both into `bin/` at session start), `check_reference.sh` and `check_pr_rev.sh` (run by the PR check too), `check_powershell_parse.ps1`, `check_ps1_file_parse.ps1` (reference copies, wired globally) |
 | `reference/` | `code-review-reference.html` quick reference, its `code-review-misses-data.js` table data, and the `code-review-misses.md` narrative corpus |
-| `tools/` | `review_cost.v`: what `/vreview` and `/adversarial-review` runs cost, read from Claude Code session transcripts (see below). `install_answer_rules.sh`: puts the answer rules of `global/` into a machine's `~/.claude/CLAUDE.md` (see below) |
+| `tools/` | `review_cost.v`: what `/vreview` and `/adversarial-review` runs cost, read from Claude Code session transcripts (see below). `install_answer_rules.vsh`: puts the answer rules of `global/` into a machine's `~/.claude/CLAUDE.md` (see below) |
 | `global/` | `answer-rules.md`, the standing rules for what follows a skeptical review ("a weakness you list is work to do") and for a script before it runs ("no assumed meanings", which `hooks/require_trace.v` enforces), and `answer-format.md`, the Answer Format block they belong under. `write-time-rules.md`, the section that tells a session to write a design brief before a change that adds behaviour and to load the V write-time sheet before editing a `.v` file. One copy here, installed per machine |
 
 ## The answer rules on every machine
@@ -26,7 +26,7 @@ answer in every project live here as `global/answer-rules.md`. On a machine that
 them yet (after `git pull`):
 
 ```sh
-bash tools/install_answer_rules.sh
+v run tools/install_answer_rules.vsh
 ```
 
 It inserts the rules at the end of the file's Answer Format section (a heading of any level or
@@ -36,16 +36,19 @@ is already there under another heading. It changes nothing when the rules are al
 and its first words say which of these it did. A changed file is first copied to
 `~/.claude/CLAUDE.md.bak-answer-rules`. To change a rule, edit `global/answer-rules.md` and the
 machine's own file together: the script does not update a section that is already installed.
+A target that is a link is followed on Linux and macOS when this account made the link, and
+refused otherwise; on Windows every link is refused, so name the file it leads to.
 
 The same run appends the section of `global/write-time-rules.md` ("Before writing code: design
 brief, then the V write-time sheet") at the end of the file when no line holds that heading, and
 says so on a second line. A file it creates gets the section in the same write. The backup
 holds the file as it was before the run. It does not update a section that is already there.
-Run one install at a time: of two started together on one file, one failed in 6 of 30 rounds,
-with this step and without it. A heading that stands only inside a code fence counts as there.
+Run one install at a time: nothing keeps two apart. Of two shell-script installs started
+together on one file, one failed in 6 of 30 rounds; with the V program, run in WSL, none failed in 30 rounds
+and every file was right, which shows the window is small, not that it is gone. A heading that stands only inside a code fence counts as there.
 
 Its cases touch scratch files only, so on a system it has not run on yet (macOS, at the time of
-writing) run them before the script: `bash tests/install_answer_rules/run.sh`.
+writing) run them before the script: `v tests/install_answer_rules/run.vsh`.
 
 ## The skills
 
@@ -130,8 +133,8 @@ For a machine that does not have the plugin yet. It needs Claude Code and git. T
 (`hooks/hooks.json`) are V programs that `v` builds when a session starts, and the detectors and
 the probes are V programs too, so a V compiler has to be on `PATH`. Without one the
 session-start hook cannot start (Claude Code records it as a failed hook), neither hook is built, and
-Claude Code runs each command unchecked: commits are not gated. Bash is needed for the script of
-step 2, for a commit inside review-tools itself (`hooks/check_reference.sh`) and for the tests. The skills themselves are text. The repository is public.
+Claude Code runs each command unchecked: commits are not gated. Bash is needed for a commit
+inside review-tools itself (`hooks/check_reference.sh`) and for the detector fixtures, the rev-check cases and the probe self-test. The skills themselves are text. The repository is public.
 
 1. Clone it and install the plugin from the clone:
 
@@ -148,12 +151,12 @@ step 2, for a commit inside review-tools itself (`hooks/check_reference.sh`) and
    answer rules on every machine" above for what the script does to a file that exists):
 
    ```sh
-   bash tools/install_answer_rules.sh
+   v run tools/install_answer_rules.vsh
    ```
 
-   On Windows run it in Git Bash, where the default is the Windows home's file. In WSL the
-   default is the WSL home's file, so give the Windows one as the argument:
-   `bash tools/install_answer_rules.sh /mnt/c/Users/<name>/.claude/CLAUDE.md`.
+   On Windows it runs from PowerShell or Git Bash, and the default is the Windows home's file. In
+   WSL the default is the WSL home's file, so give the Windows one as the argument:
+   `v run tools/install_answer_rules.vsh /mnt/c/Users/<name>/.claude/CLAUDE.md`.
 
 3. Start a new session. The skills are listed as `review-tools:<name>`.
 
@@ -165,9 +168,9 @@ own `~/.claude/settings.json`, see [MIGRATION.md](MIGRATION.md)), so on a new ma
 step 2 are text that nothing enforces; and the bare-name shortcuts above.
 
 Run on 2026-11-28, Windows 11: step 1 with a fresh clone and an empty Claude Code config folder,
-and the script of step 2 on scratch files on a Windows drive, from WSL and from Git Bash. Step 3
+and the script of step 2 on scratch files, from PowerShell and from WSL (its V form, 2026-11-29). Step 3
 was not run in that config folder; the names are as a session shows them on the machine this was
-written on, which was installed the same way. Not tried: a machine with no V or no bash.
+written on, which was installed the same way. Not tried: a machine with no V.
 
 [MIGRATION.md](MIGRATION.md) has what the plugin replaced. Run the detector fixture suite with `bash tests/run_fixtures.sh` (see `tests/README.md`). Run the
 probe self-test with `bash tests/vprobe/selftest.sh [path/to/v]` on Linux, WSL or macOS.

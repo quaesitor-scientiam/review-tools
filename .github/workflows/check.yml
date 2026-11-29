@@ -65,10 +65,11 @@ jobs:
           echo "$PWD" >> "$GITHUB_PATH"
       - name: Detector fixtures
         run: bash tests/run_fixtures.sh
-      - name: Build and test the two hooks
+      - name: Build and test the two hooks, and run the installer's cases
         run: |
           v hooks/build_trace.vsh
           test -x bin/require_trace.exe
           v tests/require_trace/run.vsh
           test -x bin/require_code_review.exe
           v tests/require_code_review/run.vsh
+          v tests/install_answer_rules/run.vsh
