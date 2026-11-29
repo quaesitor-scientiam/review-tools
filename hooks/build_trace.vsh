@@ -1,13 +1,15 @@
 #!/usr/bin/env -S v
 
-// build_trace builds hooks/require_trace.v into bin/require_trace.exe (that name on every
-// system) when the binary is missing or was built from other source text: the SHA-256 of the
-// source it was built from is kept in bin/require_trace.src.sha256. (A modification time counts
-// whole seconds, and a checkout can give older text an older time.) hooks.json runs it at session
-// start, with `v` started directly, so the PreToolUse hook that runs the binary finds a current
-// one. It prints nothing when the binary is current or was built, and a warning when the build
-// fails: Claude Code cannot start a missing hook binary, so until a build succeeds writes of
-// scratchpad scripts go unchecked. It always exits 0, so a failed build never stops a session.
+// build_trace builds the plugin's two hook programs, hooks/require_trace.v and
+// hooks/require_code_review.v, into bin/require_trace.exe and bin/require_code_review.exe (those
+// names on every system). Each is built when its binary is missing or was built from other source
+// text: the SHA-256 of the source it was built from is kept beside it, in bin/<name>.src.sha256.
+// (A modification time counts whole seconds, and a checkout can give older text an older time.)
+// hooks.json runs it at session start, with `v` started directly, so the PreToolUse hooks that run
+// the binaries find current ones. It prints nothing when a binary is current or was built, and a
+// warning when a build fails: Claude Code cannot start a missing hook binary, so until a build
+// succeeds that hook checks nothing (scratchpad scripts are written unchecked; commits and pushes
+// are not gated). It always exits 0, so a failed build never stops a session.
 //
 // It builds into a temporary file and then moves that into place, so a hook never runs a
 // half-written binary.
@@ -16,52 +18,55 @@ import crypto.sha256
 import os
 
 const root = os.real_path(os.join_path(@DIR, '..'))
-const src = os.join_path(root, 'hooks', 'require_trace.v')
-const bin = os.join_path(root, 'bin', 'require_trace.exe')
-const stamp = os.join_path(root, 'bin', 'require_trace.src.sha256')
 
-source := os.read_file(src) or {
-	println('review-tools: cannot read ${src}: ${err}; scratchpad scripts are not checked')
-	exit(0)
-}
-want := sha256.hexhash(source)
-if os.is_file(bin) && (os.read_file(stamp) or { '' }).trim_space() == want {
-	exit(0)
-}
-os.mkdir_all(os.dir(bin)) or {
-	println('review-tools: cannot make ${os.dir(bin)}: ${err}; scratchpad scripts are not checked')
-	exit(0)
-}
-// The name ends in .exe, as V on Windows adds .exe to an output name without it.
-tmp := os.join_path(os.dir(bin), 'require_trace.${os.getpid()}.tmp.exe')
-res := os.exec([@VEXE, '-o', tmp, src])
-if res.exit_code != 0 || !os.is_file(tmp) {
-	os.rm(tmp) or {}
-	then := if os.is_file(bin) {
-		'the previous build of it stays in use'
-	} else {
-		'scratchpad scripts are not checked this session'
+// build builds hooks/<name>.v into bin/<name>.exe when that is missing or stale. `what` names the
+// hook in a warning, and `unchecked` says what goes unchecked while it has no binary.
+fn build(name string, what string, unchecked string) {
+	src := os.join_path(root, 'hooks', name + '.v')
+	bin := os.join_path(root, 'bin', name + '.exe')
+	stamp := os.join_path(root, 'bin', name + '.src.sha256')
+	source := os.read_file(src) or {
+		println('review-tools: cannot read ${src}: ${err}; ${unchecked}')
+		return
 	}
-	println('review-tools: building the trace hook failed (exit ${res.exit_code}); ${then}:')
-	println(res.output.trim_space().split_into_lines()#[..10].join('\n'))
-	exit(0)
-}
-// On macOS and Linux the rename replaces the binary in one step. Where it cannot replace an
-// existing file (Windows), the old binary is removed first, and a hook that starts in between
-// finds no binary and checks nothing; a binary a running hook holds open is kept.
-os.mv(tmp, bin) or {
-	if os.is_file(bin) {
-		os.rm(bin) or {
+	want := sha256.hexhash(source)
+	if os.is_file(bin) && (os.read_file(stamp) or { '' }).trim_space() == want {
+		return
+	}
+	os.mkdir_all(os.dir(bin)) or {
+		println('review-tools: cannot make ${os.dir(bin)}: ${err}; ${unchecked}')
+		return
+	}
+	// The name ends in .exe, as V on Windows adds .exe to an output name without it.
+	tmp := os.join_path(os.dir(bin), '${name}.${os.getpid()}.tmp.exe')
+	res := os.exec([@VEXE, '-o', tmp, src])
+	if res.exit_code != 0 || !os.is_file(tmp) {
+		os.rm(tmp) or {}
+		then := if os.is_file(bin) { 'the previous build of it stays in use' } else { unchecked }
+		println('review-tools: building ${what} failed (exit ${res.exit_code}); ${then}:')
+		println(res.output.trim_space().split_into_lines()#[..10].join('\n'))
+		return
+	}
+	// On macOS and Linux the rename replaces the binary in one step. Where it cannot replace an
+	// existing file (Windows), the old binary is removed first, and a hook that starts in between
+	// finds no binary and checks nothing; a binary a running hook holds open is kept.
+	os.mv(tmp, bin) or {
+		if os.is_file(bin) {
+			os.rm(bin) or {
+				os.rm(tmp) or {}
+				println('review-tools: the binary of ${what} is in use and was not replaced: ${err}')
+				return
+			}
+		}
+		os.mv(tmp, bin) or {
 			os.rm(tmp) or {}
-			println('review-tools: the trace hook binary is in use and was not replaced: ${err}')
-			exit(0)
+			println('review-tools: cannot move the built ${what} into place: ${err}; ${unchecked}')
+			return
 		}
 	}
-	os.mv(tmp, bin) or {
-		os.rm(tmp) or {}
-		println('review-tools: cannot move the built trace hook into place: ${err}; scratchpad scripts are not checked')
-		exit(0)
-	}
+	// The stamp names the source the binary now holds; without it the next session rebuilds.
+	os.write_file(stamp, want + '\n') or {}
 }
-// The stamp names the source the binary now holds; without it the next session rebuilds.
-os.write_file(stamp, want + '\n') or {}
+
+build('require_trace', 'the trace hook', 'scratchpad scripts are not checked this session')
+build('require_code_review', 'the commit gate', 'commits and pushes are not gated this session')

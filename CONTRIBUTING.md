@@ -2,7 +2,7 @@
 
 Every change to a skill's rules is a **rev**. A rev is one commit that holds the rule, its entry
 on the reference page, and its corpus rows in both copies. The commit gate
-(`hooks/require_code_review.sh`) blocks a commit or push in this repo that leaves any of them
+(`hooks/require_code_review.v`) blocks a commit or push in this repo that leaves any of them
 out, including one made with `cd ~/repo/review-tools && git commit` or `git -C` from another
 checkout. Run the same check by hand first:
 

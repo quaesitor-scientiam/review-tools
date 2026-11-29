@@ -108,6 +108,17 @@ case per kind of target (no file, an Answer Format section in each position and 
 format under another heading, a code fence, CRLF lines, a link, a folder), and compares each
 result byte for byte. It needs only bash and awk, and exits with the number of failing checks.
 
+## The commit gate
+
+`v tests/require_code_review/run.vsh` runs the built gate (`bin/require_code_review.exe`, from
+`hooks/require_code_review.v`) on payloads for a commit or a push, in repositories it makes under the
+temp folder: plain ones, a clone of this repository that stands for the plugin, a work tree of each,
+and a copy of the plugin with no git. It covers which commands are gated, which checkout a command
+commits to (every folder command, and every way to write the path), the marker for each kind of
+diff, the format check, the closing keywords, the page check, and `--mark`. Markers are written by
+the shell pipeline, so the gate's fingerprint is compared with the system's own; it therefore needs
+bash (on Windows it finds Git's). Its first two cases are controls, and it stops when one is wrong.
+
 ## The rev check
 
 `tests/check_pr_rev/run.sh` runs `hooks/check_pr_rev.sh` on scratch repositories, one per way a PR

@@ -262,7 +262,7 @@ Every `${CLAUDE_PLUGIN_ROOT}` below is substituted by Claude Code with the plugi
 install directory, a Windows-style path with forward slashes on Windows. Detectors
 must run under WSL on Windows (per-line subshells hang on git-bash), so convert the
 root first: `wsl -e bash -lc 'root=$(wslpath -u "<expanded root>"); cd /mnt/s/repo/<checkout> && bash "$root"/skills/code-review/run_detectors.sh <files>'`.
-The commit gate (`${CLAUDE_PLUGIN_ROOT}/hooks/require_code_review.sh`) and the HTML
+The commit gate (`${CLAUDE_PLUGIN_ROOT}/hooks/require_code_review.v`) and the HTML
 reference (`${CLAUDE_PLUGIN_ROOT}/reference/code-review-reference.html`) live in the
 same plugin; nothing is read from the target repo's `.claude/` directory any more.
 All detectors are V programs in `${CLAUDE_PLUGIN_ROOT}/detectors/*.v`, run through the V
@@ -4880,19 +4880,34 @@ If `--comment` was passed: post findings as inline PR comments via:
 
 ## Phase M — record the review marker (REQUIRED, last step)
 
-The `require_code_review` PreToolUse hook (`${CLAUDE_PLUGIN_ROOT}/hooks/require_code_review.sh`,
-wired in `.claude/settings.local.json`) **blocks `git commit`/`git push` until the
+The `require_code_review` PreToolUse hook (`${CLAUDE_PLUGIN_ROOT}/hooks/require_code_review.v`,
+built to `bin/require_code_review.exe` at session start and wired by the plugin's `hooks/hooks.json`)
+**blocks `git commit`/`git push` until the
 current working-tree diff has been reviewed.** It checks a fingerprint the review
 must write. If you skip this step, every commit stays blocked.
 
-After the review completes (findings reported AND any `--fix` edits applied), run
-**exactly** this so the fingerprint matches the hook's computation byte-for-byte:
+After the review completes (findings reported AND any `--fix` edits applied), have the gate
+record the fingerprint itself (rev 151), naming the checkout that was reviewed:
+
+```
+"${CLAUDE_PLUGIN_ROOT}/bin/require_code_review.exe" --mark <checkout>
+```
+
+It prints the checkout it marked and the fingerprint: read the path, since a marker in another
+checkout than the one the commit lands in blocks the commit. It exits 1 and writes nothing when
+the folder is in no git checkout or the diff cannot be read. It runs the same from PowerShell and
+from a shell, and needs no bash. Where the binary is missing (no V on the machine, or its build
+failed), Claude Code runs the command unchecked, so commits are not gated either. The pipeline
+below writes the same marker, except where git is set to `color.ui=always`: there it hashes a
+coloured diff, which the gate refuses.
 
 ```
 git diff HEAD | sha256sum | cut -d' ' -f1 > "$(git rev-parse --absolute-git-dir)/.last_code_review"
 ```
 
-Use `--absolute-git-dir`, not `"$(git rev-parse --show-toplevel)/.git"` — in a
+`tests/require_code_review/run.vsh` holds the two to the same bytes for a diff with CR LF lines,
+with no line break at its end, with bytes that are no UTF-8, with a binary file and with a file of
+half a megabyte. In the pipeline use `--absolute-git-dir`, not `"$(git rev-parse --show-toplevel)/.git"` — in a
 git worktree, `.git` is a FILE (a gitdir pointer), not a directory, so that path
 is unwritable and every marker write silently fails there (caught 2026-07-04).
 `--absolute-git-dir` resolves correctly in both a normal checkout and a worktree.

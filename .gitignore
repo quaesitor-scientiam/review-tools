@@ -13,3 +13,4 @@ Thumbs.db
 /bin/
 /hooks/build_trace
 /tests/require_trace/run
+/tests/require_code_review/run

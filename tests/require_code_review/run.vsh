@@ -1,0 +1,758 @@
+#!/usr/bin/env -S v
+
+// Cases for hooks/require_code_review.v, the commit gate. Each case feeds the built gate a
+// PreToolUse payload for a Bash or PowerShell call, run in a session folder, and checks whether it
+// denies the call and with which words. The repositories are made fresh under the temp folder:
+// plain ones, a clone of this repository that stands for the plugin (the gate is copied into its
+// bin/, and finds the plugin from its own place), a work tree of each, and a copy of the plugin
+// with no git.
+//
+// Usage: v tests/require_code_review/run.vsh [--results file] [gate binary]
+//   gate binary     default bin/require_code_review.exe
+//   --results file  also writes one line per case (name, verdict, reason) to compare two runs
+//   --only a,b      runs only the gate cases whose names start with one of these (and the two
+//                   controls); the setup and the --mark cases still run. For a quick partial run.
+// Exits 1 when a case fails, 2 when it cannot start.
+//
+// A marker the cases need is written by the shell pipeline `git diff HEAD | sha256sum`, not by
+// the gate, so that the gate's fingerprint is compared with the system's own; the --mark cases
+// compare what the gate writes with that. So the cases need bash (on Windows: Git's).
+//
+// trace: case c_unmarked: session folder <work>/b, a repo with one changed file and no marker;
+//   payload {"cwd":"<work>/b","tool_name":"Bash","tool_input":{"command":"git commit -m x"}};
+//   the gate finds `git commit`, names no other folder, so the checkout is <work>/b; its diff is
+//   not empty and no marker exists, so it prints a deny whose reason holds "has not passed" and
+//   <work>/b; expect() finds "deny" in the output and the two texts in the reason.
+// controls: c_marked (same repo after the pipeline wrote the marker) must be allowed, c_unmarked
+//   must be denied. The run stops if either is wrong.
+import os
+import time
+import x.json2
+
+const root = os.real_path(os.join_path(@DIR, '..', '..')).replace('\\', '/')
+
+struct T {
+mut:
+	bash    string
+	only    []string
+	work    string
+	plugin  string // the clone that stands for the plugin
+	plain   string // a copy of the plugin with no git
+	home    string
+	n       int
+	fails   int
+	results []string
+}
+
+// sh runs `script` in bash with `args` as $1.., from `dir`, and returns its exit code and output.
+fn (t &T) sh(dir string, script string, args ...string) os.Result {
+	mut all := [t.bash, '-c',
+		'PATH="/usr/bin:/mingw64/bin:\$PATH"; cd "\$1" || exit 9; shift; ' + script, '_', dir]
+	all << args
+	return os.exec(all)
+}
+
+// must runs `script` in `dir` and stops the run when it fails.
+fn (t &T) must(dir string, script string, args ...string) string {
+	r := t.sh(dir, script, ...args)
+	if r.exit_code != 0 {
+		eprintln('setup failed in ${dir}: ${script}\n${r.output}')
+		exit(2)
+	}
+	return r.output.trim_space()
+}
+
+// repo makes a git repository at <work>/<name> with one commit and returns its path.
+fn (t &T) repo(name string) string {
+	d := t.work + '/' + name
+	os.mkdir_all(d) or { panic(err) }
+	t.must(d, 'git init -q . && git config user.email t@example.com && git config user.name t && git config core.autocrlf false && git config commit.gpgsign false && printf "one\\n" > a.txt && git add . && git commit -qm first')
+	return d
+}
+
+// pipeline_mark records the marker of the checkout at `d` with the shell pipeline.
+fn (t &T) pipeline_mark(d string) {
+	t.must(d, 'h() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }; git diff HEAD | h | cut -d" " -f1 > "\$(git rev-parse --absolute-git-dir)/.last_code_review"')
+}
+
+// marker returns the text of the marker of the checkout at `d`, or '<none>'.
+fn (t &T) marker(d string) string {
+	gd := t.must(d, 'git rev-parse --absolute-git-dir')
+	return os.read_file(gd + '/.last_code_review') or { '<none>' }
+}
+
+fn (t &T) unmark(d string) {
+	gd := t.must(d, 'git rev-parse --absolute-git-dir')
+	os.rm(gd + '/.last_code_review') or {}
+}
+
+// payload returns a PreToolUse payload for `command` run by `tool` in `cwd`.
+fn payload(tool string, command string, description string, cwd string) string {
+	mut tool_input := map[string]json2.Any{}
+	tool_input['command'] = json2.Any(command)
+	tool_input['description'] = json2.Any(description)
+	mut m := map[string]json2.Any{}
+	m['session_id'] = json2.Any('t')
+	m['cwd'] = json2.Any(cwd)
+	m['tool_name'] = json2.Any(tool)
+	m['tool_input'] = json2.Any(tool_input)
+	return json2.encode(m)
+}
+
+// verdict runs the gate of `plugin` on payload `p` in folder `cwd` and returns 'allow' or 'deny',
+// the reason, and the exit code. The gate is started directly, with the payload file as its
+// stdin, as Claude Code starts it.
+fn (t &T) verdict(plugin string, p string, cwd string) (string, string, int) {
+	f := t.work + '/payload.json'
+	os.write_file(f, p) or { panic(err) }
+	mut env := os.environ()
+	env['HOME'] = t.home
+	mut process := os.new_process(plugin + '/bin/require_code_review.exe')
+	process.set_work_folder(cwd)
+	process.set_environment(env)
+	process.set_stdin_path(f)
+	process.set_redirect_stdio()
+	process.run()
+	output := process.stdout_slurp()
+	errors := process.stderr_slurp()
+	process.wait()
+	code := process.code
+	process.close()
+	if !output.contains('"permissionDecision":"deny"') {
+		return 'allow', (output + errors).trim_space(), code
+	}
+	decoded := json2.decode[json2.Any](output) or { return 'deny', output.trim_space(), code }
+	hook := (decoded.as_map()['hookSpecificOutput'] or { json2.Any('') }).as_map()
+	return 'deny', (hook['permissionDecisionReason'] or { json2.Any('') }).str(), code
+}
+
+// expect_in checks that the gate of `plugin` gives `want` for `command` in session folder `cwd`,
+// and that a denial's reason holds every text of `has`.
+fn (mut t T) expect_in(plugin string, name string, want string, cwd string, command string, has ...string) {
+	tool := if t.n % 2 == 0 { 'Bash' } else { 'PowerShell' }
+	t.expect_payload(plugin, name, want, cwd, payload(tool, command, 'd', cwd), ...has)
+}
+
+fn (mut t T) expect_payload(plugin string, name string, want string, cwd string, p string, has ...string) {
+	if t.only.len > 0 && !name.starts_with('c_') && !t.only.any(name.starts_with(it)) {
+		return
+	}
+	got, reason, code := t.verdict(plugin, p, cwd)
+	t.n++
+	t.results << '${name}\t${got}\t${reason.replace('\n', '\\n').replace(t.work, '<work>')}'
+	mut wrong := []string{}
+	if code != 0 {
+		wrong << 'exit ${code}'
+	}
+	if got != want {
+		wrong << 'got ${got}, wanted ${want}'
+	}
+	if got == 'deny' {
+		for h in has {
+			if !reason.contains(h) {
+				wrong << 'the reason lacks "${h}"'
+			}
+		}
+	} else if reason != '' {
+		wrong << 'an allow that printed something'
+	}
+	if wrong.len == 0 {
+		println('  ok: ${name}')
+	} else {
+		println('  FAIL: ${name}: ${wrong.join('; ')}; printed: ${reason}')
+		t.fails++
+	}
+}
+
+// expect is expect_in for the plugin clone.
+fn (mut t T) expect(name string, want string, cwd string, command string, has ...string) {
+	t.expect_in(t.plugin, name, want, cwd, command, ...has)
+}
+
+// check records a row that is no gate verdict.
+fn (mut t T) check(name string, ok bool, detail string) {
+	t.n++
+	if ok {
+		println('  ok: ${name}')
+	} else {
+		println('  FAIL: ${name}: ${detail}')
+		t.fails++
+	}
+}
+
+// mark_run runs `--mark` with `args` from `cwd` and returns its exit code and output.
+fn (t &T) mark_run(cwd string, args ...string) os.Result {
+	mut process := os.new_process(t.plugin + '/bin/require_code_review.exe')
+	mut all := ['--mark']
+	all << args
+	process.set_args(all)
+	process.set_work_folder(cwd)
+	process.set_redirect_stdio()
+	process.run()
+	output := process.stdout_slurp() + process.stderr_slurp()
+	process.wait()
+	code := process.code
+	process.close()
+	return os.Result{
+		exit_code: code
+		output:    output
+	}
+}
+
+// git_bash returns Git's own bash on Windows (the `bash` on PATH may be the WSL one), else 'bash'.
+fn git_bash() string {
+	$if windows {
+		mut d := os.exec(['git', '--exec-path']).output.trim_space().replace('\\', '/')
+		for _ in 0 .. 5 {
+			if os.is_file(d + '/usr/bin/bash.exe') {
+				return d + '/usr/bin/bash.exe'
+			}
+			d = d.all_before_last('/')
+		}
+	}
+	return 'bash'
+}
+
+mut t := T{}
+mut gate_bin := os.join_path(root, 'bin', 'require_code_review.exe')
+mut results_file := ''
+mut i := 1
+for i < os.args.len {
+	match os.args[i] {
+		'--only' {
+			t.only = os.args[i + 1].split(',')
+			i += 2
+		}
+		'--results' {
+			results_file = os.args[i + 1]
+			i += 2
+		}
+		else {
+			gate_bin = os.real_path(os.args[i])
+			i++
+		}
+	}
+}
+t.bash = git_bash()
+if !os.is_file(gate_bin) {
+	eprintln('no gate binary at ${gate_bin}; build it with: v hooks/build_trace.vsh')
+	exit(2)
+}
+t.work = os.join_path(os.vtmp_dir(), 'gate_test_${os.getpid()}').replace('\\', '/')
+os.rmdir_all(t.work) or {}
+t.home = t.work + '/home'
+os.mkdir_all(t.home) or { panic(err) }
+os.mkdir_all(t.work + '/not a repo') or { panic(err) }
+
+// The plugin: a clone of this repository at its last commit, with a branch that has an upstream.
+t.plugin = t.work + '/plugin'
+t.must(t.work, 'git clone -q "\$1" plugin && cd plugin && git config user.email t@example.com && git config user.name t && git config core.autocrlf false && git config commit.gpgsign false && git update-ref refs/remotes/origin/base HEAD && git checkout -q -B t && git branch -q --set-upstream-to=origin/base',
+	root)
+os.mkdir_all(t.plugin + '/bin') or { panic(err) }
+os.cp(gate_bin, t.plugin + '/bin/require_code_review.exe') or { panic(err) }
+base_commit := t.must(t.plugin, 'git rev-parse HEAD')
+
+// Two plain repositories: `a` stays clean, `b` has one change and no marker.
+a := t.repo('a')
+b := t.repo('b')
+os.write_file(b + '/a.txt', 'one\ntwo\n') or { panic(err) }
+
+println('controls')
+t.pipeline_mark(b)
+t.expect('c_marked', 'allow', b, 'git commit -m x')
+t.unmark(b)
+t.expect('c_unmarked', 'deny', b, 'git commit -m x', 'has not passed', b)
+if t.fails > 0 {
+	println('a control failed; no other case means anything')
+	exit(1)
+}
+
+println('which commands are gated (session in a repo with an unreviewed change)')
+for name, command in {
+	'g_commit':        'git commit -m x'
+	'g_push':          'git push'
+	'g_two_spaces':    'git  commit'
+	'g_config_option': 'git -c user.name=x commit -m x'
+	'g_piped':         '\$m | git commit -F -'
+	'g_commit_tree':   'git commit-tree x'
+	'g_inside_a_word': 'legit push'
+	'g_second_line':   'echo hello\ngit commit -m x'
+	'g_after_a_tab':   'git\tcommit'
+	'g_bare_option':   'git -p commit'
+	'g_quoted_option': 'git -c "user.name=a b" push'
+	'g_single_quoted': "git -c 'user.name=a b' push"
+} {
+	t.expect(name, 'deny', b, command, 'has not passed')
+}
+for name, command in {
+	'n_status':      'git status'
+	'n_committed':   'git committed'
+	'n_long_option': 'git --no-pager commit'
+	'n_grep_word':   'git log --grep push'
+	'n_no_git':      'echo commit and push'
+	'n_pushx':       'git pushx'
+	'n_upper_case':  'GIT COMMIT'
+	'n_no_space':    'gitcommit'
+} {
+	t.expect(name, 'allow', b, command)
+}
+// The whole payload is read, not only the command: the description counts too.
+t.expect_payload(t.plugin, 'g_in_the_description', 'deny', b, payload('Bash', 'ls', 'then git commit',
+	b), 'has not passed')
+// An option's argument, read each way, finds no subcommand that is not there.
+for name, command in {
+	'n_lone_dash':             'git - commit'
+	'n_option_then_other':     'git -c a=b status; echo commit'
+	'n_quoted_then_other':     'git -c "a b" status; echo commit'
+	'n_argument_letter_again': 'git -c z=1 log; echo z commit'
+} {
+	t.expect(name, 'allow', b, command)
+}
+// The gate reads its input as text, so it must stand a text that stops anywhere.
+for name, text in {
+	'r_ends_after_git_spaces':   'echo commit ; git '
+	'r_ends_in_option':          'echo commit ; git -c'
+	'r_ends_after_option_space': 'echo commit ; git -c '
+	'r_ends_in_argument':        'echo commit ; git -c x'
+	'r_unclosed_quote':          ' commit ; git -c "x'
+} {
+	t.expect_payload(t.plugin, name, 'allow', b, text)
+}
+t.expect_payload(t.plugin, 'r_ends_in_subcommand', 'deny', b, 'git commit', 'has not passed')
+// A payload written on several lines: every line is read.
+t.expect_payload(t.plugin, 'g_payload_on_several_lines', 'deny', b, '{\n"tool_input":{"command":"git commit -m x"},\n"x":1\n}',
+	'has not passed')
+t.expect_payload(t.plugin, 'd_payload_on_several_lines', 'allow', b, '{\n"tool_input":{"command":"cd ${a}; git commit -m x"},\n"x":1\n}')
+
+println('which checkout a command commits to (session in the clean repo, command names the other)')
+sp := t.repo('b sp')
+os.write_file(sp + '/a.txt', 'changed\n') or { panic(err) }
+os.cp_all(b, t.home + '/hb', true) or { panic(err) }
+mut forms := {
+	'forward':       b
+	'backslash':     b.replace('/', '\\')
+	'relative':      '../b'
+	'double_quoted': '"${b}"'
+	'single_quoted': "'${b}'"
+}
+$if windows {
+	forms['msys'] = '/' + b[0..1].to_lower() + b[2..]
+}
+for form, path in forms {
+	t.expect('d_cd_${form}', 'deny', a, 'cd ${path}; git commit -m x', 'has not passed', b)
+}
+for form, path in {
+	'tilde':           '~/hb'
+	'home':            '\$HOME/hb'
+	'env_home':        '\$env:HOME/hb'
+	'env_userprofile': '\$env:USERPROFILE/hb'
+	'tilde_backslash': '~\\hb'
+} {
+	t.expect('d_cd_${form}', 'deny', a, 'cd ${path}; git commit -m x', 'has not passed', '/hb')
+}
+for word in ['cd', 'chdir', 'pushd', 'sl', 'Set-Location', 'Push-Location', 'CD', 'SET-LOCATION',
+	'set-location -Path', 'Set-Location -LiteralPath', 'Push-Location -path'] {
+	id := word.replace(' ', '_')
+	t.expect('d_${id}', 'deny', a, '${word} ${b}; git commit -m x', 'has not passed', b)
+	t.expect('d_${id}_space', 'deny', a, '${word} "${sp}"; git commit -m x', 'has not passed',
+		sp)
+}
+t.expect('d_git_C', 'deny', a, 'git -C ${b} commit -m x', 'has not passed', b)
+t.expect('d_git_C_space', 'deny', a, 'git -C "${sp}" commit -m x', 'has not passed', sp)
+t.expect('d_git_C_single', 'deny', a, "git -C '${sp}' push", 'has not passed', sp)
+t.expect('d_last_one_wins', 'deny', a, 'cd ${a}; cd ${b}; git commit', 'has not passed', b)
+t.expect('d_other_tools_C', 'deny', a, 'make -C ${b}; git commit', 'has not passed', b)
+t.expect('d_cd_then_and', 'deny', a, 'cd ${b}&&git commit', 'has not passed', b)
+t.expect('d_cd_in_parens', 'deny', a, '(cd ${b}); git commit', 'has not passed', b)
+t.expect('d_second_line', 'deny', a, 'cd ${b}\ngit commit', 'has not passed', b)
+for name, command in {
+	'e_last_one_clean':   'cd ${b}; cd ${a}; git commit'
+	'e_missing_folder':   'cd ${t.work}/nowhere; git commit'
+	'e_not_a_repo':       'cd "${t.work}/not a repo"; git commit'
+	'e_lower_c_option':   'git -c ${b} commit'
+	'e_part_of_a_word':   'xcd ${b}; git commit'
+	'e_abcd':             'abcd ${b}; git commit'
+	'e_empty_quotes':     'cd ""; git commit'
+	'e_no_closing_quote': 'cd "${b}; git commit'
+	'e_path_in_variable': '\$p = "x"; cd \$p; git commit'
+} {
+	t.expect(name, 'allow', a, command)
+}
+// The same from the other side: the session is in the changed repo, and a command that names
+// the clean one in a way that does not count is still denied for the changed one.
+for name, command in {
+	'e_digit_before_word':           'echo 9cd ${a}; git commit'
+	'e_underscore_before_word':      'echo _cd ${a}; git commit'
+	'e_dash_before_word':            'echo -cd ${a}; git commit'
+	'e_word_then_no_space':          'echo cd; git commit'
+	'e_path_word_is_no_option':      'cd xpath ${a}; git commit'
+	'e_dash_then_folder':            'cd - ${a}; git commit'
+	'e_option_like_name':            'cd -pathology; git commit'
+	'e_named_folder_is_no_checkout': 'cd "${t.work}/not a repo"; git commit'
+} {
+	t.expect(name, 'deny', b, command, 'has not passed', b)
+}
+for name, text in {
+	'r_folder_word_at_the_end': 'git commit ; cd '
+	'r_path_option_at_the_end': 'git commit ; cd -Path '
+	'r_quote_at_the_end':       'git commit ; cd "x'
+	'r_path_at_the_end':        'git commit ; cd x'
+} {
+	t.expect_payload(t.plugin, name, 'deny', b, text, 'has not passed', b)
+}
+t.expect_payload(t.plugin, 'd_first_word_of_the_text', 'allow', b, 'cd ${a}; git commit')
+t.expect('d_word_right_after_a_quote', 'allow', b, 'cd "${a}"cd ${b}; git commit')
+$if windows {
+	// Paths as Git Bash writes them, and near misses of that shape.
+	temp := os.temp_dir().replace('\\', '/').trim_right('/')
+	if a.to_lower().starts_with(temp.to_lower() + '/') {
+		t.expect('d_cd_msys_tmp', 'allow', b, 'cd /tmp${a[temp.len..]}; git commit')
+	} else {
+		println('  not run here: d_cd_msys_tmp (the work folder is not under ${temp})')
+	}
+	t.expect('d_cd_msys_dot', 'allow', b, 'cd /./${a[0..1].to_lower()}${a[2..]}; git commit')
+	t.expect('d_cd_two_letter_folder', 'allow', b, 'cd xy/../../a; git commit')
+	t.expect('e_cd_root', 'deny', b, 'cd /; git commit', 'has not passed', b)
+	t.expect('e_cd_drive_only', 'deny', b, 'cd /${b[0..1].to_lower()}; git commit', 'has not passed',
+		b)
+}
+t.expect('d_then_a_missing_folder', 'allow', b, 'cd ${a}; cd ${t.work}/nowhere; git commit')
+t.expect('e_session_not_a_repo', 'allow', t.work + '/not a repo', 'git commit -m x')
+t.expect('d_from_no_repo', 'deny', t.work + '/not a repo', 'cd ${b}; git commit', 'has not passed',
+	b)
+
+println('the marker and the diff')
+m := t.repo('m')
+os.mkdir_all(m + '/sub') or { panic(err) }
+os.write_file(m + '/a.txt', 'one\ntwo\n') or { panic(err) }
+t.pipeline_mark(m)
+t.expect('m_marked', 'allow', m, 'git commit -m x')
+t.expect('m_marked_push', 'allow', m, 'git push')
+t.expect('m_marked_from_subfolder', 'allow', m + '/sub', 'git commit -m x')
+os.write_file(m + '/a.txt', 'one\ntwo\nthree\n') or { panic(err) }
+t.expect('m_changed_after_the_mark', 'deny', m, 'git commit -m x', 'has not passed', m)
+t.pipeline_mark(m)
+good := t.marker(m)
+gd := t.must(m, 'git rev-parse --absolute-git-dir')
+os.write_file(gd + '/.last_code_review', good.trim_space()) or { panic(err) }
+t.expect('m_marker_without_line_break', 'allow', m, 'git commit -m x')
+os.write_file(gd + '/.last_code_review', good.trim_space() + '\r\n') or { panic(err) }
+t.expect('m_marker_with_cr', 'allow', m, 'git commit -m x')
+os.write_file(gd + '/.last_code_review', good.trim_space() + '\n\n') or { panic(err) }
+t.expect('m_marker_two_line_breaks', 'allow', m, 'git commit -m x')
+os.write_file(gd + '/.last_code_review', '') or { panic(err) }
+t.expect('m_empty_marker', 'deny', m, 'git commit -m x', 'has not passed')
+t.must(m, 'git add a.txt')
+t.pipeline_mark(m)
+t.expect('m_staged_only', 'allow', m, 'git commit -m x')
+t.expect('m_clean_repo_commit', 'allow', a, 'git commit -m x')
+t.expect('m_clean_repo_push', 'allow', a, 'git push')
+fresh := t.work + '/fresh'
+os.mkdir_all(fresh) or { panic(err) }
+t.must(fresh, 'git init -q . && printf "x\\n" > new.txt && git add new.txt')
+t.expect('m_no_commit_yet', 'allow', fresh, 'git commit -m x')
+// A git folder that cannot be written to: the diff cannot be read, and that is no empty diff.
+// Not run on Windows (no such mode there) or as root (which may write anyway).
+locked := t.repo('locked')
+os.write_file(locked + '/a.txt', 'changed\n') or { panic(err) }
+t.pipeline_mark(locked)
+if os.user_os() != 'windows' && os.getuid() != 0 {
+	os.chmod(locked + '/.git', 0o555) or { panic(err) }
+	t.expect('m_git_folder_not_writable', 'deny', locked, 'git commit -m x', 'cannot read the diff', locked)
+	r0 := t.mark_run(locked)
+	t.check('mark_git_folder_not_writable', r0.exit_code == 1 && r0.output.contains('cannot read the diff'),
+		'exit ${r0.exit_code}: ${r0.output}')
+	os.chmod(locked + '/.git', 0o755) or { panic(err) }
+} else {
+	println('  not run here: m_git_folder_not_writable, mark_git_folder_not_writable')
+}
+// Kinds of content: each is marked by the pipeline and must then pass, and fail after one more byte.
+kinds := t.repo('kinds')
+t.must(kinds, 'printf "a\\r\\nb\\r\\n" > crlf.txt && printf "x\\ny\\n" > end.txt && git add . && git commit -qm second')
+for kind, script in {
+	'crlf':            'printf "a\\r\\nB\\r\\nc\\r\\n" > crlf.txt'
+	'no_final_break':  'printf "x\\ny\\nz" > end.txt'
+	'not_utf8':        'printf "caf\\351 \\377\\376\\n" > latin.txt && git add latin.txt'
+	'binary':          'printf "a\\000b\\001\\n" > bin.dat && git add bin.dat'
+	'large':           'head -c 400000 /dev/urandom | base64 > big.txt && git add big.txt'
+	'name_with_space': 'printf "x\\n" > "a b.txt" && git add "a b.txt"'
+	'deleted':         'rm a.txt'
+} {
+	t.must(kinds, script)
+	t.pipeline_mark(kinds)
+	t.expect('k_${kind}_marked', 'allow', kinds, 'git commit -m x')
+	t.must(kinds, 'printf "more\\n" >> grow.txt && git add grow.txt')
+	t.expect('k_${kind}_then_changed', 'deny', kinds, 'git commit -m x', 'has not passed')
+}
+// A work tree keeps its own marker.
+t.must(m, 'git worktree add -q ../m_wt -b wt HEAD')
+m_wt := t.work + '/m_wt'
+os.write_file(m_wt + '/a.txt', 'in the work tree\n') or { panic(err) }
+t.expect('w_work_tree_unmarked', 'deny', m_wt, 'git commit -m x', 'has not passed', m_wt)
+t.pipeline_mark(m_wt)
+t.expect('w_work_tree_marked', 'allow', m_wt, 'git commit -m x')
+t.expect('w_named_from_the_main_one', 'allow', m, 'git -C ${m_wt} commit -m x')
+
+println('formatting, with a stand-in compiler at the root of the checkout')
+fake_src := t.work + '/fakev.v'
+os.write_file(fake_src, "import os\n\nfn main() {\n\ttext := os.read_file(os.args[os.args.len - 1]) or { '' }\n\tif os.args.len > 2 && os.args[1] == 'fmt' && text.contains('UNFORMATTED') {\n\t\tif text.contains('NOISY') {\n\t\t\teprintln('x'.repeat(300000))\n\t\t}\n\t\texit(1)\n\t}\n}\n") or {
+	panic(err)
+}
+fmt_repo := t.repo('fmt')
+compiler := fmt_repo + if os.user_os() == 'windows' { '/v.exe' } else { '/v' }
+built := os.exec([@VEXE, '-o', compiler, fake_src])
+if built.exit_code != 0 {
+	eprintln('cannot build the stand-in compiler: ${built.output}')
+	exit(2)
+}
+t.must(fmt_repo, 'printf "v\\nv.exe\\n" > .gitignore && printf "fn old() {}\\n" > old.v && git add .gitignore old.v && git commit -qm second')
+os.write_file(fmt_repo + '/good.v', 'fn good() {}\n') or { panic(err) }
+t.must(fmt_repo, 'git add good.v')
+t.pipeline_mark(fmt_repo)
+t.expect('f_formatted', 'allow', fmt_repo, 'git commit -m x')
+for name in ['bad.v', 'bad.vsh', 'bad.vv', 'sub dir/bad.v'] {
+	os.mkdir_all(os.dir(fmt_repo + '/' + name)) or { panic(err) }
+	os.write_file(fmt_repo + '/' + name, '// UNFORMATTED\n') or { panic(err) }
+	t.must(fmt_repo, 'git add "\$1"', name)
+	t.pipeline_mark(fmt_repo)
+	t.expect('f_unformatted_${name.replace(' ', '_').replace('/', '_')}', 'deny', fmt_repo,
+		'git commit -m x', "not vfmt'ed:", name, "run 'v fmt -w")
+	t.must(fmt_repo, 'git rm -qf "\$1"', name)
+}
+// A compiler that prints more on stderr than a pipe holds must not stall the gate.
+os.write_file(fmt_repo + '/noisy.v', '// UNFORMATTED NOISY\n') or { panic(err) }
+t.must(fmt_repo, 'git add noisy.v')
+t.pipeline_mark(fmt_repo)
+t.expect('f_compiler_prints_much_on_stderr', 'deny', fmt_repo, 'git commit -m x', "not vfmt'ed: noisy.v")
+t.must(fmt_repo, 'git rm -qf noisy.v')
+os.write_file(fmt_repo + '/note.txt', 'UNFORMATTED\n') or { panic(err) }
+t.must(fmt_repo, 'git add note.txt && git rm -q old.v')
+t.pipeline_mark(fmt_repo)
+t.expect('f_other_files_and_a_deleted_v', 'allow', fmt_repo, 'git commit -m x')
+// No compiler at the root: none at all, a folder named v, and (off Windows) a file v that
+// cannot be run. The format check is then left out, and the marker decides.
+for name in ['none', 'folder', 'not_executable'] {
+	if name == 'not_executable' && os.user_os() == 'windows' {
+		println('  not run here: f_no_compiler_not_executable')
+		continue
+	}
+	nc := t.repo('no_compiler_${name}')
+	if name == 'folder' {
+		os.mkdir_all(nc + '/v') or { panic(err) }
+		os.write_file(nc + '/v/keep.txt', 'x\n') or { panic(err) }
+	} else if name == 'not_executable' {
+		os.write_file(nc + '/v', '#!/bin/sh\nexit 1\n') or { panic(err) }
+		os.chmod(nc + '/v', 0o644) or { panic(err) }
+	}
+	os.write_file(nc + '/b.v', '// UNFORMATTED\n') or { panic(err) }
+	t.must(nc, 'git add b.v')
+	t.pipeline_mark(nc)
+	t.expect('f_no_compiler_${name}', 'allow', nc, 'git commit -m x')
+}
+
+println('in the plugin repository: closing keywords')
+for name, message in {
+	'x_fixes':       'x fixes #12'
+	'x_owner_repo':  'Fixes vlang/v#31407'
+	'x_colon_paren': 'closed: (#3)'
+	'x_bracket':     'resolves [a/b#4]'
+	'x_url_pull':    'resolve https://github.com/a/b/pull/3'
+	'x_url_issues':  'Close HTTPS://GitHub.com/a-b/c.d/issues/77'
+	'x_line_break':  'subject fix\n\n#9 was the report'
+	'x_upper':       'FIXED #1'
+	'x_semicolon':   'closes;#5'
+} {
+	t.expect(name, 'deny', t.plugin, 'git commit --allow-empty -m "${message}"', 'closing keyword',
+		'in the command: "')
+}
+t.expect('x_text_of_the_hit', 'deny', t.plugin, 'git commit --allow-empty -m "a fixes   vlang/v#31407 b"',
+	'in the command: "fixes vlang/v#31407"')
+for name, message in {
+	'y_fixing':                  'fixing #12'
+	'y_prefix':                  'prefix #12'
+	'y_word_between':            'fixes issue #12'
+	'y_underscore':              'fix_ #12'
+	'y_three_parts':             'closes a/b/c#1'
+	'y_no_number':               'fixes #x'
+	'y_other_site':              'fixes https://gitlab.com/a/b/pull/3'
+	'y_from':                    'fix. From vlang/v#1'
+	'y_digit_before':            '9fixes #12'
+	'y_underscore_before':       '_fixes #12'
+	'y_two_words_then_number':   'resolves abc def#12'
+	'y_owner_slash_space':       'fixes abc/ def'
+	'y_owner_repo_space_number': 'fixes abc/def 12'
+	'y_letter_then_number':      'fixes v12 of it'
+	'y_url_no_owner':            'fixes https://github.com//x'
+	'y_url_owner_space':         'fixes https://github.com/abc def/pull/12'
+	'y_url_repo_missing':        'fixes https://github.com/abc/ x'
+	'y_url_repo_space':          'fixes https://github.com/abc/def pull/12'
+	'y_url_number_only':         'fixes https://github.com/abc/def/12'
+} {
+	t.expect(name, 'allow', t.plugin, 'git commit --allow-empty -m "${message}"')
+}
+t.expect('y_in_another_repo', 'allow', a, 'git commit --allow-empty -m "x fixes #12"')
+// Another repository's own skills folder is not the plugin's.
+os.mkdir_all(a + '/skills') or { panic(err) }
+os.write_file(a + '/skills/x.md', 'x\n') or { panic(err) }
+t.expect('y_skills_folder_in_another_repo', 'allow', a, 'git commit -m x')
+os.rmdir_all(a + '/skills') or { panic(err) }
+t.must(t.plugin, 'git commit -q --allow-empty -m "subject that fixes" -m "vlang/v#77 is where it came from"')
+short := t.must(t.plugin, 'git log -1 --format=%h')
+t.expect('x_unpushed_commit', 'deny', t.plugin, 'git push', 'closing keyword', 'commit ${short}: "fixes vlang/v#77"')
+t.expect('y_commit_does_not_read_the_log', 'allow', t.plugin, 'git commit --allow-empty -m plain')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+t.must(t.plugin, 'git commit -q --allow-empty -m "a plain subject"')
+t.expect('y_unpushed_plain_commit', 'allow', t.plugin, 'git push')
+// Every unpushed commit is read, and every hit in one: the older of two holds both.
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+t.must(t.plugin, 'git commit -q --allow-empty -m "x fixes #5 and closes #6" && git commit -q --allow-empty -m "a later plain one"')
+older := t.must(t.plugin, 'git log -1 --format=%h HEAD~1')
+t.expect('x_older_unpushed_commit_both_hits', 'deny', t.plugin, 'git push', 'commit ${older}: "fixes #5"',
+	'commit ${older}: "closes #6"')
+_, push_reason, _ := t.verdict(t.plugin, payload('Bash', 'git push # resolves #9', 'd', t.plugin),
+	t.plugin)
+t.check('x_push_reports_commits_not_the_command', push_reason.contains('commit ${older}')
+	&& !push_reason.contains('in the command'), push_reason)
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+t.expect('x_two_in_the_command', 'deny', t.plugin, 'git commit --allow-empty -m "fixes #5, closes #6"',
+	'in the command: "fixes #5"', 'in the command: "closes #6"')
+// A text that stops inside a reference.
+for name, text in {
+	'r_ends_in_keyword':    'git commit -m fixes'
+	'r_ends_in_a_name':     'git commit -m fixes abc'
+	'r_ends_in_owner_repo': 'git commit -m fixes abc/def'
+	'r_ends_in_url_owner':  'git commit -m fixes https://github.com/abc'
+	'r_ends_in_url_repo':   'git commit -m fixes https://github.com/abc/def'
+} {
+	t.expect_payload(t.plugin, name, 'allow', t.plugin, text)
+}
+t.expect_payload(t.plugin, 'r_ends_in_number', 'deny', t.plugin, 'git commit -m fixes #12', 'closing keyword')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+
+println('in the plugin repository: the page and the skills')
+skill := t.plugin + '/skills/vreview/SKILL.md'
+page := t.plugin + '/reference/code-review-reference.html'
+os.write_file(skill, os.read_file(skill)! + '\nanother line\n')!
+t.expect('p_skill_changed_page_not', 'deny', t.plugin, 'git commit -m x', 'review docs changed (uncommitted change: skills/vreview/SKILL.md)')
+t.expect('p_same_for_a_push', 'deny', t.plugin, 'git push', 'review docs changed')
+os.write_file(page, os.read_file(page)! + '\n<!-- touched -->\n')!
+t.expect('p_both_changed_unmarked', 'deny', t.plugin, 'git commit -m x', 'has not passed')
+t.pipeline_mark(t.plugin)
+t.expect('p_both_changed_marked', 'allow', t.plugin, 'git commit -m x')
+t.expect('p_rev_not_on_the_page', 'deny', t.plugin, 'git commit -m "vreview: rev 99999 - x"',
+	'not in step', 'this change is rev 99999')
+// The checker's own lines and nothing else: a tool it could not start adds a line of its own.
+rev_cmd := 'git commit -m "vreview: rev 99999 - x"'
+_, rev_reason, _ := t.verdict(t.plugin, payload('Bash', rev_cmd, 'd', t.plugin), t.plugin)
+t.check('p_rev_message_holds_only_checker_lines', rev_reason.split_into_lines()#[1..].all(it.starts_with('- '))
+	&& !rev_reason.contains('review docs changed'),
+	rev_reason)
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+t.unmark(t.plugin)
+os.write_file(t.plugin + '/detectors/detect_zz_new.v', 'fn main() {}\n')!
+t.expect('p_new_detector', 'deny', t.plugin, 'git commit -m x', 'review docs changed (uncommitted change: detectors/detect_zz_new.v)')
+os.rm(t.plugin + '/detectors/detect_zz_new.v')!
+os.write_file(t.plugin + '/detectors/detect_zz_new.bin', 'x')!
+t.expect('p_other_new_file_in_detectors', 'allow', t.plugin, 'git commit -m x')
+os.rm(t.plugin + '/detectors/detect_zz_new.bin')!
+os.write_file(skill, os.read_file(skill)! + '\nanother line\n')!
+t.must(t.plugin, 'git commit -qam "a skill change with no page change"')
+late := t.must(t.plugin, 'git log -1 --format=%h')
+t.expect('p_skill_commit_after_the_page', 'deny', t.plugin, 'git push', 'commit ${late} touched skills/ or detectors/ after the last change to reference/code-review-reference.html')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+t.must(t.plugin, 'git worktree add -q ../plugin_wt -b pwt HEAD')
+plugin_wt := t.work + '/plugin_wt'
+os.write_file(plugin_wt + '/skills/vreview/SKILL.md', os.read_file(skill)! + '\nin a work tree\n')!
+t.expect('p_work_tree_of_the_plugin', 'deny', plugin_wt, 'git commit -m x', 'review docs changed (uncommitted change: skills/vreview/SKILL.md)')
+t.expect('p_work_tree_keyword', 'deny', a, 'cd ${plugin_wt}; git commit -m "fixes #1"', 'closing keyword')
+t.expect('p_clean_plugin', 'allow', t.plugin, 'git commit -m x')
+t.expect('p_rev_word_without_a_number', 'allow', t.plugin, 'git commit --allow-empty -m "vreview: rev next"')
+
+println('a copy of the plugin with no git: the page against file times, in every checkout')
+t.plain = t.work + '/plain'
+for d in ['bin', 'hooks', 'reference', 'skills/vreview', 'detectors'] {
+	os.mkdir_all(t.plain + '/' + d)!
+}
+os.cp(gate_bin, t.plain + '/bin/require_code_review.exe')!
+plain_page := t.plain + '/reference/code-review-reference.html'
+plain_skill := t.plain + '/skills/vreview/SKILL.md'
+plain_detector := t.plain + '/detectors/detect_x.v'
+os.write_file(plain_page, 'page')!
+os.write_file(plain_skill, 'skill')!
+os.write_file(plain_detector, 'fn main() {}')!
+now := int(time.now().unix())
+os.utime(plain_page, now - 100, now - 100)!
+os.utime(plain_skill, now - 200, now - 200)!
+os.utime(plain_detector, now - 200, now - 200)!
+t.expect_in(t.plain, 'q_page_is_newest', 'allow', a, 'git commit -m x')
+os.utime(plain_skill, now - 50, now - 50)!
+t.expect_in(t.plain, 'q_skill_is_newer', 'deny', a, 'git commit -m x', 'SKILL.md is newer than the HTML')
+os.utime(plain_skill, now - 200, now - 200)!
+os.utime(plain_detector, now - 50, now - 50)!
+t.expect_in(t.plain, 'q_detector_is_newer', 'deny', a, 'git commit -m x', 'detect_x.v is newer than the HTML')
+os.utime(plain_detector, now - 200, now - 200)!
+t.expect_in(t.plain, 'q_no_keyword_check_outside_the_repo', 'allow', a, 'git commit --allow-empty -m "fixes #1"')
+// The corpus file counts by its time too, and a copy with no page checks nothing.
+plain_misses := t.plain + '/reference/code-review-misses.md'
+os.write_file(plain_misses, 'rows')!
+os.utime(plain_misses, now - 300, now - 300)!
+t.expect_in(t.plain, 'q_corpus_is_older', 'allow', a, 'git commit -m x')
+os.utime(plain_misses, now - 50, now - 50)!
+t.expect_in(t.plain, 'q_corpus_is_newer', 'deny', a, 'git commit -m x', 'code-review-misses.md is newer than the HTML')
+os.rm(plain_page)!
+t.expect_in(t.plain, 'q_no_page_checks_nothing', 'allow', a, 'git commit -m x')
+
+println('--mark writes what the pipeline writes')
+for name, d in {
+	'kinds':     kinds
+	'work_tree': m_wt
+	'plugin':    t.plugin
+} {
+	t.pipeline_mark(d)
+	want := t.marker(d)
+	t.unmark(d)
+	r := t.mark_run(d)
+	t.check('mark_${name}', r.exit_code == 0 && t.marker(d) == want && r.output.contains(want.trim_space()),
+		'exit ${r.exit_code}, wrote "${t.marker(d).trim_space()}", the pipeline "${want.trim_space()}", printed: ${r.output}')
+}
+t.pipeline_mark(m)
+want_m := t.marker(m)
+t.unmark(m)
+r1 := t.mark_run(m + '/sub')
+t.check('mark_from_a_subfolder', r1.exit_code == 0 && t.marker(m) == want_m, 'exit ${r1.exit_code}: ${r1.output}')
+t.unmark(m)
+r2 := t.mark_run(t.work + '/not a repo', m)
+t.check('mark_a_named_folder', r2.exit_code == 0 && t.marker(m) == want_m && r2.output.contains(m),
+	'exit ${r2.exit_code}: ${r2.output}')
+r3 := t.mark_run(t.work + '/not a repo')
+t.check('mark_outside_a_repo', r3.exit_code == 1 && r3.output.contains('no git checkout')
+	&& os.ls(t.work + '/not a repo')!.len == 0, 'exit ${r3.exit_code}: ${r3.output}')
+t.pipeline_mark(a)
+want_a := t.marker(a)
+t.unmark(a)
+r4 := t.mark_run(a)
+t.check('mark_nothing_uncommitted', r4.exit_code == 0 && t.marker(a) == want_a
+	&& r4.output.contains('nothing uncommitted'), 'exit ${r4.exit_code}: ${r4.output}')
+t.unmark(b)
+t.mark_run(b)
+t.expect('mark_then_the_gate_allows', 'allow', b, 'git commit -m x')
+t.check('mark_leaves_no_other_file', t.must(b, 'git status --porcelain --ignored') == 'M a.txt',
+	t.must(b, 'git status --porcelain --ignored'))
+// git set to colour every diff: the gate and --mark agree with each other, and the pipeline's
+// marker, of the coloured diff, is refused (a stated difference from the shell gate).
+t.must(b, 'git config color.ui always')
+t.unmark(b)
+t.mark_run(b)
+t.expect('mark_with_colour_always', 'allow', b, 'git commit -m x')
+t.pipeline_mark(b)
+t.expect('m_pipeline_marker_with_colour_always', 'deny', b, 'git commit -m x', 'has not passed')
+t.must(b, 'git config --unset color.ui')
+
+if results_file != '' {
+	os.write_file(results_file, t.results.join('\n') + '\n')!
+}
+os.rmdir_all(t.work) or {}
+println('${t.n} cases, failures: ${t.fails}')
+if t.fails > 0 {
+	exit(1)
+}

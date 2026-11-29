@@ -48,7 +48,7 @@ in-place local plugin a `git pull` plus `/reload-plugins` is the whole update.
 | --- | --- |
 | `~/.claude/skills/{vreview,code-review,...}` and repo-local copies | `skills/` in this repo |
 | `S:\repo\vlang\.claude\skills\code-review` junction | not needed; delete at cutover |
-| `.claude/hooks/require_code_review.sh` wired in settings | `hooks/hooks.json` in the plugin wires `hooks/require_code_review.sh` |
+| `.claude/hooks/require_code_review.sh` wired in settings | `hooks/hooks.json` in the plugin wires `bin/require_code_review.exe`, built at session start from `hooks/require_code_review.v` (a shell script until 2026-11-28) |
 | `.claude/hooks/sync_skills.sh` | deleted; `git pull` |
 | `S:\Code Review\code-review-reference.html` + `code-review-misses-data.js` | `reference/` in this repo |
 | `bash .claude/skills/code-review/run_detectors.sh` | `bash "${CLAUDE_PLUGIN_ROOT}"/skills/code-review/run_detectors.sh` |

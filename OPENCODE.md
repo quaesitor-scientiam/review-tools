@@ -3,7 +3,7 @@
 This repo is a Claude Code plugin, but the same skills and detectors run under
 OpenCode with two shims: a `skills` config entry and slash-command files. This
 is additive only on purpose: no `skills/*/SKILL.md` rule text is touched, so a
-change here never trips the `require_code_review.sh` doc-sync gate (that gate
+change here never trips the `require_code_review.v` doc-sync gate (that gate
 watches `skills/` and `detectors/`, and a skill edit without a reference-page
 rev is blocked).
 
@@ -84,7 +84,7 @@ Related consequences:
   `$DETECT_V`, else `v` on `PATH`, else the target repo's own `./v`.
 - On Windows PowerShell do not run `bash skills/code-review/run_detectors.sh`;
   use the V runner (no bash/WSL needed).
-- `hooks/hooks.json` and `hooks/require_code_review.sh` are Claude Code wiring
+- `hooks/hooks.json` and `hooks/require_code_review.v` are Claude Code wiring
   only. There is no OpenCode commit gate in this repo; if you want a manual
   one, set `permissions` to `ask` on `shell` with a `git commit`/`git push`
   resource.

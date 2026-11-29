@@ -9,7 +9,7 @@
             "command": "v",
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/build_trace.vsh"],
             "timeout": 180,
-            "statusMessage": "review-tools: building the trace hook..."
+            "statusMessage": "review-tools: building the hooks..."
           }
         ]
       }
@@ -20,7 +20,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/hooks/require_code_review.sh",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/require_code_review.exe",
+            "args": [],
             "timeout": 60,
             "statusMessage": "review-tools: checking commit gate..."
           }

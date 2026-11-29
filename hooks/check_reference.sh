@@ -9,7 +9,7 @@
 #               commit message); the newest rev named in a SKILL.md is used too
 #
 # Prints one problem per line and exits 1 when anything is wrong, else exits 0.
-# Called by require_code_review.sh before a commit or push in the repo; runnable
+# Called by the commit gate (require_code_review.v) before a commit or push in the repo; runnable
 # by hand before committing. Needs only bash, git, grep, sed and awk; the JS
 # parse check runs when node is on PATH.
 set -uo pipefail
