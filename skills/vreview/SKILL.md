@@ -1027,6 +1027,21 @@ platform makes this wrong?
   every index level let `get().table[0][1](3)` reach the global unique-name
   tier as a method call `table`; a `starts_with('fn')` gate admitted a global
   typed `fnv1a.Sum` as callable.
+- **A redirect that reaches further reaches code holding half a pair (rev 150).** When a change
+  widens what a renaming macro, wrapper or interposer reaches (a `#define` moved above more
+  includes, a wrapper applied to more call sites, a symbol interposed in more units), list every
+  name it renames and the pairs among them: create and join, open and close, lock and unlock,
+  alloc and free, register and unregister. A site the change newly reaches can call one half for
+  an object the other half never saw, made by code the redirect still does not reach (a separately
+  compiled file, a library, a prebuilt object). Give each renamed name a base-vs-head row with
+  that object, and state the result in the docs or the commit message: the motivating case (an
+  unredirected create beside a redirected join) is only one cell of the table. Missed on vlang
+  commit `11e97c8a30` (adversarial round of 2026-11-28, confirmed by 3 of 3): FastC's GC thread
+  redirects were moved above every source include so that `pthread_helper.h`'s create reaches the
+  collector. A header's own `pthread_join` of a thread that a `#flag` file started with plain
+  `pthread_create` then went to `GC_pthread_join` and crashed (signal 11), where base ran it. The
+  brief's risks named renamed system headers and a header that redefines the name, never the
+  other half of a pair.
 - **An empty result proves only what its producer can see.** When new code
   concludes something from an empty or missing result ("no instances", "no
   callers", "nothing matched"), read the code that fills it and list everything
@@ -3230,6 +3245,18 @@ changes:
   kept when "a directory is in the way" of the lock, true of `claim()` alone but not of a full
   wipe, which sorts the directory first and removes it; it named `HOME`, which Windows ignores;
   it said relative paths are ignored, and `\cache\roots` was accepted.
+- **The commit message and the PR body are docs too (rev 150).** Each sentence of them that says
+  what another tool does ("the C backend does not include the header") or that the output did not
+  change ("byte-identical") gets a comment-ledger row, checked like a comment: a claim about
+  another tool against every mode of that tool that reaches the case (its default output, its
+  portable or object output), and "identical" against the diff of the two outputs, which names
+  every remaining difference (a build hash counts). The detector reads files only, so write these
+  rows by hand from `git log -1 --format=%B` and the PR body. Missed on vlang commit `11e97c8a30`
+  (adversarial round of 2026-11-28, 2 findings, confirmed by 3 of 3): the message said the C
+  backend does not include `pthread_helper.h`, true of its default output while its portable
+  output writes the header's text; it called the C backend's output byte-identical over a measured
+  one-line difference in the embedded build hash. The fix of the first then said "as under the C
+  backend's gc.h", and the C backend writes its own `v_gc_` redirects instead; a run caught that.
 - **A subsystem is one consumer per operation (rev 104).** When a comment says what a
   subsystem of another tool does with the input ("V's ORM skips it", "json ignores it"), each
   operation that reads the input is a consumer of its own: `create table`, `insert`, `select`
