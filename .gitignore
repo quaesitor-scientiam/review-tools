@@ -12,6 +12,8 @@ Thumbs.db
 # The trace hook's build (hooks/build_trace.vsh), and the binaries `v x.vsh` leaves beside a script.
 /bin/
 /hooks/build_trace
+/hooks/check_pr_rev
+/tests/check_pr_rev/run
 /tests/require_trace/run
 /tests/require_code_review/run
 /tests/install_answer_rules/run
