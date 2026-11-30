@@ -544,7 +544,10 @@ fn test_generate_mutants_names_the_first_function_that_is_not_there() {
 	spec := os.join_path(dir, 'spec.json')
 	os.write_file(src, 'fn a() {\n}\n') or { panic(err) }
 	os.write_file(empty, '') or { panic(err) }
-	os.write_file(spec, '{"build": "true", "test": "true", "source": "${src}", "functions": ["a", "gone_one", "gone_two"], "changed_from": "${empty}", "mutants": []}') or {
+	// A Windows path holds backslashes, which a JSON string must escape.
+	src_json := src.replace('\\', '\\\\')
+	empty_json := empty.replace('\\', '\\\\')
+	os.write_file(spec, '{"build": "true", "test": "true", "source": "${src_json}", "functions": ["a", "gone_one", "gone_two"], "changed_from": "${empty_json}", "mutants": []}') or {
 		panic(err)
 	}
 	vprobe := os.join_path(os.dir(@FILE), 'vprobe.v')
