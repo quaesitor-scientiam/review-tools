@@ -37,18 +37,13 @@ jobs:
         # check_reference.sh compares the corpus copies with the upstream of the branch, and skips
         # the comparison when there is none.
         run: git checkout -q -b pr-check && git branch --set-upstream-to=origin/main
-      - name: Rev
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: bash hooks/check_pr_rev.sh . origin/main "$TITLE"
       - name: Reference page and corpus
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           rev="$(printf '%s' "$TITLE" | grep -oE '^vreview: rev [0-9]+' | awk '{print $NF}')" || true
           bash hooks/check_reference.sh . "$rev"
-      - name: Cases of the rev check
-        run: bash tests/check_pr_rev/run.sh
+      # The steps after this one need V.
       - name: Build V
         run: |
           git init -q "$RUNNER_TEMP/v" && cd "$RUNNER_TEMP/v"
@@ -63,6 +58,12 @@ jobs:
           make local=1
           ./v version
           echo "$PWD" >> "$GITHUB_PATH"
+      - name: Rev
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: v hooks/check_pr_rev.vsh . origin/main "$TITLE"
+      - name: Cases of the rev check
+        run: v tests/check_pr_rev/run.vsh
       - name: Detector fixtures
         run: bash tests/run_fixtures.sh
       - name: Build and test the two hooks, and run the installer's cases

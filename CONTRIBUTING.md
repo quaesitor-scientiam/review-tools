@@ -105,7 +105,7 @@ branch keeps `origin/main` as its upstream, which the corpus comparison of the g
 
 The title of a rev's PR is the commit subject (`vreview: rev N - ...`); other PRs have a title of
 their own. `.github/workflows/check.yml` runs on every PR: the rev against `main`
-(`hooks/check_pr_rev.sh`), `hooks/check_reference.sh`, and the detector fixtures with a pinned V. It
+(`hooks/check_pr_rev.vsh`), `hooks/check_reference.sh`, and the detector fixtures with a pinned V. It
 runs no probe self-test and nothing on Windows or macOS; run those by hand where they apply.
 
 Merge one PR at a time, with a squash whose subject is the PR title. When `main` moved, rebase

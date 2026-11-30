@@ -124,6 +124,7 @@ bash (on Windows it finds Git's). Its first two cases are controls, and it stops
 
 ## The rev check
 
-`tests/check_pr_rev/run.sh` runs `hooks/check_pr_rev.sh` on scratch repositories, one per way a PR
-can stand to `main`: no rev, the next one, a skipped, lower or taken one, and titles
-that do not match.
+`v tests/check_pr_rev/run.vsh` runs `hooks/check_pr_rev.vsh` on scratch repositories, one per way a
+PR can stand to `main`: no rev, the next one, a skipped, lower or taken one, titles that do not
+match, a page with no rev or a rev written with a zero in front, and missing arguments. Its first
+two cases are controls, and it stops when one is wrong. It needs `v` and `git`, and no bash.
