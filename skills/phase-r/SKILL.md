@@ -90,7 +90,7 @@ that passes proves nothing. The user has corrected this violation three times
      limitation) when a detector doesn't fit;
    - sync `${CLAUDE_PLUGIN_ROOT}/reference/code-review-reference.html` for a new rule: subtitle
      rev, changelog entry, angle card and panel (CONTRIBUTING.md section 3); check with
-     `bash "${CLAUDE_PLUGIN_ROOT}"/hooks/check_reference.sh <checkout> <rev>`.
+     `v "${CLAUDE_PLUGIN_ROOT}"/hooks/check_reference.vsh <checkout> <rev>`.
 
 Phase R alone does NOT satisfy the commit gate — run the full `/vreview`
 before committing (the PreToolUse hook enforces both the review fingerprint and

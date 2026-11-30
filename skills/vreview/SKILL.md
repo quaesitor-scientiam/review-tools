@@ -4799,7 +4799,7 @@ the review.
    (with "Existing rule" and "Why it failed") | Detector / check (the "New:"
    enforcement). A new rule is a rev: page subtitle, changelog entry, angle card
    and panel, in the same commit. Recipe: `${CLAUDE_PLUGIN_ROOT}/CONTRIBUTING.md`;
-   check with `bash "${CLAUDE_PLUGIN_ROOT}"/hooks/check_reference.sh <checkout> <rev>`.
+   check with `v "${CLAUDE_PLUGIN_ROOT}"/hooks/check_reference.vsh <checkout> <rev>`.
 7. **A draft rule that a blind rerun does not apply is not kept (rev 130).** When a blind
    `/vreview` of the state that missed a defect, run with a draft rule or detector in place, still
    does not find it, do not add more rule text: drop the draft, log the row with "None new", and

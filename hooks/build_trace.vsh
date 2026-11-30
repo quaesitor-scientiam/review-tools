@@ -2,7 +2,10 @@
 
 // build_trace builds the plugin's two hook programs, hooks/require_trace.v and
 // hooks/require_code_review.v, into bin/require_trace.exe and bin/require_code_review.exe (those
-// names on every system). Each is built when its binary is missing or was built from other source
+// names on every system), and hooks/check_reference.vsh, which the commit gate starts for a commit
+// in the review-tools repository itself, into bin/check_reference.exe. Each is built, and none is
+// run (-skip-running: V runs a .vsh it is told to build), when its binary is missing or was built
+// from other source
 // text: the SHA-256 of the source it was built from is kept beside it, in bin/<name>.src.sha256.
 // (A modification time counts whole seconds, and a checkout can give older text an older time.)
 // hooks.json runs it at session start, with `v` started directly, so the PreToolUse hooks that run
@@ -19,10 +22,12 @@ import os
 
 const root = os.real_path(os.join_path(@DIR, '..'))
 
-// build builds hooks/<name>.v into bin/<name>.exe when that is missing or stale. `what` names the
-// hook in a warning, and `unchecked` says what goes unchecked while it has no binary.
-fn build(name string, what string, unchecked string) {
-	src := os.join_path(root, 'hooks', name + '.v')
+// build builds hooks/<file> into bin/<name>.exe, <name> being <file> without its extension, when
+// that is missing or stale. `what` names the program in a warning, and `unchecked` says what
+// follows while it has no binary.
+fn build(file string, what string, unchecked string) {
+	name := file.all_before_last('.')
+	src := os.join_path(root, 'hooks', file)
 	bin := os.join_path(root, 'bin', name + '.exe')
 	stamp := os.join_path(root, 'bin', name + '.src.sha256')
 	source := os.read_file(src) or {
@@ -39,7 +44,7 @@ fn build(name string, what string, unchecked string) {
 	}
 	// The name ends in .exe, as V on Windows adds .exe to an output name without it.
 	tmp := os.join_path(os.dir(bin), '${name}.${os.getpid()}.tmp.exe')
-	res := os.exec([@VEXE, '-o', tmp, src])
+	res := os.exec([@VEXE, '-skip-running', '-o', tmp, src])
 	if res.exit_code != 0 || !os.is_file(tmp) {
 		os.rm(tmp) or {}
 		then := if os.is_file(bin) { 'the previous build of it stays in use' } else { unchecked }
@@ -68,5 +73,6 @@ fn build(name string, what string, unchecked string) {
 	os.write_file(stamp, want + '\n') or {}
 }
 
-build('require_trace', 'the trace hook', 'scratchpad scripts are not checked this session')
-build('require_code_review', 'the commit gate', 'commits and pushes are not gated this session')
+build('require_trace.v', 'the trace hook', 'scratchpad scripts are not checked this session')
+build('require_code_review.v', 'the commit gate', 'commits and pushes are not gated this session')
+build('check_reference.vsh', 'the reference check', 'the commit gate blocks commits and pushes in the review-tools repository itself until it is built')

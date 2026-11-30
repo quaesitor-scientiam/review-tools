@@ -1,0 +1,304 @@
+#!/usr/bin/env -S v
+
+// check_reference: mechanical checks that a review-tools change kept the reference page and both
+// copies of the miss corpus in step. CONTRIBUTING.md describes the full recipe; this script
+// checks the parts a script can see.
+//
+// Usage: v hooks/check_reference.vsh <checkout> [rev]
+//   <checkout>  a checkout of the review-tools repo (main clone or worktree)
+//   [rev]       the rev being committed, if known (from a "vreview: rev N" commit message); the
+//               newest rev named in a SKILL.md is used too
+//
+// Prints one problem per line on stdout and exits 1 when anything is wrong, else exits 0. A
+// checkout with no reference page has nothing to check: exit 0. A missing checkout argument
+// prints the usage on stderr and exits 1.
+//
+// Started by the commit gate (require_code_review.v) before a commit or push in the repo, as the
+// program hooks/build_trace.vsh builds from this file; runnable by hand before committing. It
+// needs git, and says so when there is none; the JavaScript parse checks and the <div> count run
+// when node is on PATH.
+//
+// A rev is compared as a decimal number and looked up on the page as it is written. A rev of
+// more than nine digits, on the page or in a SKILL.md, is a problem, and so is a [rev] that is
+// not a number of at most nine digits.
+//
+// It is the V form of hooks/check_reference.sh, which it replaced.
+import os
+
+const usage = 'usage: check_reference.vsh <checkout> [rev]'
+const html_rel = 'reference/code-review-reference.html'
+const md_rel = 'reference/code-review-misses.md'
+const js_rel = 'reference/code-review-misses-data.js'
+const changelog_open = '<div class="changelog-body"><strong>rev '
+const item_ends = ['</strong>', '</div>', '</li>', '.', "'"]
+const node_program = '
+    const fs = require("fs"), [js, html] = process.argv.slice(1);
+    try { const r = new Function(fs.readFileSync(js, "utf8") + ";return MISS_ROWS")();
+          if (!Array.isArray(r)) throw new Error("MISS_ROWS is not an array"); }
+    catch (e) { console.log("- " + js + " does not parse: " + e.message); }
+    const h = fs.readFileSync(html, "utf8");
+    for (const m of h.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)) {
+      try { new Function(m[1]); } catch (e) { console.log("- page script does not parse: " + e.message); }
+    }
+    const o = (h.match(/<div[\\s>]/g) || []).length, c = (h.match(/<\\/div>/g) || []).length;
+    if (o !== c) console.log("- page has " + o + " <div> and " + c + " </div>");
+  '
+
+// stderr_of reads the stderr of `p` to its end.
+fn stderr_of(mut p os.Process) string {
+	return p.stderr_slurp()
+}
+
+// run starts the program at `exe` with `args` and returns its exit code, its stdout and its
+// stderr, the two read at once.
+fn run(exe string, args []string) (int, string, string) {
+	mut p := os.new_process(exe)
+	p.set_args(args)
+	p.set_redirect_stdio()
+	p.run()
+	reader := spawn stderr_of(mut p)
+	text := p.stdout_slurp()
+	errors := reader.wait()
+	p.wait()
+	code := p.code
+	p.close()
+	return code, text, errors
+}
+
+// git runs git in `root` and returns its exit code and its stdout; -1 and no text when git is
+// not on PATH.
+fn git(root string, args []string) (int, string) {
+	exe := os.find_abs_path_of_executable('git') or { return -1, '' }
+	mut all := ['-C', root]
+	all << args
+	code, text, _ := run(exe, all)
+	return code, text
+}
+
+// digits_at returns how many bytes of `text` from `at` on are digits, or dashes too when
+// `dashes` is set.
+fn digits_at(text string, at int, dashes bool) int {
+	mut n := 0
+	for at + n < text.len && (text[at + n].is_digit() || (dashes && text[at + n] == `-`)) {
+		n++
+	}
+	return n
+}
+
+// first_rev returns the digits of the first `Generated DATE, rev N` in `text`, where DATE is one
+// or more digits and dashes, or '' when there is none.
+fn first_rev(text string) string {
+	word := 'Generated '
+	mut from := 0
+	for from < text.len {
+		found := text[from..].index(word) or { return '' }
+		start := from + found
+		from = start + 1
+		date := start + word.len
+		rest := date + digits_at(text, date, true)
+		if rest == date || !text[rest..].starts_with(', rev ') {
+			continue
+		}
+		rev := rest + ', rev '.len
+		n := digits_at(text, rev, false)
+		if n > 0 {
+			return text[rev..rev + n]
+		}
+	}
+	return ''
+}
+
+// revs_named returns the digits after every `rev ` in `text`, in the order they stand: '' where
+// no digit follows, which is no rev and never the newer of two.
+fn revs_named(text string) []string {
+	word := 'rev '
+	mut out := []string{}
+	mut from := 0
+	for from < text.len {
+		found := text[from..].index(word) or { break }
+		at := from + found + word.len
+		n := digits_at(text, at, false)
+		out << text[at..at + n]
+		from = at + n
+	}
+	return out
+}
+
+// newer reports whether the rev `a` is to be used in place of `b`: the larger number, and of two
+// spellings of one number the one that sorts last. No rev at all, '', is below every rev.
+fn newer(a string, b string) bool {
+	return a.int() > b.int() || (a.int() == b.int() && a > b)
+}
+
+// skill_files returns `skills/<name>/SKILL.md` for every entry of the skills folder of `root`, by
+// name, whether or not that file is there: one that is not reads as empty. An entry whose name
+// starts with a dot is passed over.
+fn skill_files(root string) []string {
+	mut names := os.ls(os.join_path(root, 'skills')) or { return []string{} }
+	names.sort()
+	return names.filter(!it.starts_with('.')).map('skills/${it}/SKILL.md')
+}
+
+// first_runes returns the first `n` characters of `text`.
+fn first_runes(text string, n int) string {
+	runes := text.runes()
+	if runes.len <= n {
+		return text
+	}
+	return runes[..n].string()
+}
+
+// is_row reports whether `line`, a line of a diff of the corpus table, is a table row that the
+// diff marks with `sign`: a pipe and a space after the sign, which the separator under the header
+// does not have, and not the header row.
+fn is_row(line string, sign string) bool {
+	return line.starts_with(sign + '| ') && !line.starts_with(sign + '| Class |')
+}
+
+// cells_of returns how many cells the table row `row` has: the pieces between its pipes, without
+// the pipe that opens it, which every row has, and the one that closes it. A pipe written `\|`
+// separates nothing.
+fn cells_of(row string) int {
+	mut line := row.replace('\\|', '')[1..].trim(' ')
+	if line.ends_with('|') {
+		line = line[..line.len - 1].trim_right(' ')
+	}
+	if line == '' {
+		return 0
+	}
+	return line.split('|').len
+}
+
+// rev_problems returns the problems of the page text `page` for a change at rev `rev`, the rev
+// as it is written.
+fn rev_problems(page string, rev string) []string {
+	mut out := []string{}
+	page_rev := first_rev(page)
+	if page_rev == '' {
+		out << "page subtitle has no 'Generated DATE, rev N'"
+	} else if page_rev.len > 9 {
+		out << 'page subtitle says rev ${page_rev}, which is too long to be a rev'
+	} else if page_rev.int() < rev.int() {
+		out << "page subtitle says rev ${page_rev}; this change is rev ${rev} (set 'Generated DATE, rev ${rev}')"
+	}
+	if !page.contains('${changelog_open}${rev}</strong>') {
+		out << "no changelog entry '${changelog_open}${rev}</strong>' (insert it before the previous rev's entry)"
+	}
+	if !item_ends.any(page.contains('(rev ${rev})' + it)) {
+		out << "no page item marked '(rev ${rev})': an angle card check-item and angleData panel entry per new bullet, or a Phase R <li> for a process rule"
+	}
+	return out
+}
+
+// corpus_problems returns the problems of the rows this change adds to the corpus: a row of the
+// Markdown table that is not four cells, and a different number of rows gained by the two
+// copies. It compares the uncommitted change, or the unpushed commits when the two files have
+// none. A branch with no upstream has no such diff, and a diff git cannot make reads as empty:
+// nothing is compared then. With no git on PATH that is the problem it returns.
+fn corpus_problems(root string) []string {
+	mut out := []string{}
+	code, dirty := git(root, ['status', '--porcelain', '--untracked-files=no', '--', md_rel, js_rel])
+	if code == -1 {
+		return ['git is not on PATH, so the corpus rows were not compared']
+	}
+	range := if dirty != '' { 'HEAD' } else { '@{upstream}...HEAD' }
+	_, md_diff := git(root, ['diff', range, '--', md_rel])
+	_, js_diff := git(root, ['diff', range, '--', js_rel])
+	mut md_net := 0
+	for line in md_diff.split('\n') {
+		if is_row(line, '+') {
+			md_net++
+			n := cells_of(line[1..])
+			if n != 4 {
+				out << '${md_rel} row has ${n} cells: ${first_runes(line[1..], 90)} (need 4: Class | Angle | What was missed | Detector / check; escape a pipe in code as \\|)'
+			}
+		} else if is_row(line, '-') {
+			md_net--
+		}
+	}
+	mut js_net := 0
+	for line in js_diff.split('\n') {
+		if line.starts_with('+"<tr>') {
+			js_net++
+		} else if line.starts_with('-"<tr>') {
+			js_net--
+		}
+	}
+	if md_net != js_net {
+		out << 'corpus copies disagree: ${md_rel} gains ${md_net} row(s), ${js_rel} gains ${js_net} (a new row goes in both)'
+	}
+	return out
+}
+
+// check returns the problem lines of the checkout at `root` for a change at rev `want_rev` ('' when
+// not known), each without the `- ` it is printed with; lines that node prints come as they are.
+fn check(root string, want_rev string) []string {
+	mut out := []string{}
+	html := root + '/' + html_rel
+	page := os.read_file(html) or { '' }
+
+	// The rev the page must be at: the highest of the rev being committed and every "rev N" a
+	// SKILL.md names. A rev's skill text does not always name itself, so the commit message rev
+	// is the main source.
+	skills := skill_files(root)
+	mut rev := ''
+	for rel in skills {
+		for named in revs_named(os.read_file(os.join_path(root, rel)) or { '' }) {
+			if named.len > 9 {
+				out << '${rel} names rev ${named}, which is too long to be a rev'
+			} else if newer(named, rev) {
+				rev = named
+			}
+		}
+	}
+	if rev == '' || want_rev.int() > rev.int() {
+		rev = want_rev
+	}
+	if rev != '' {
+		out << rev_problems(page, rev)
+	}
+
+	// Skill text: Claude Code replaces a dollar sign and a digit in a SKILL.md with a word of the
+	// skill's arguments when it loads, so `ret` and such a pair reached the reader as `ret rev`
+	// (rev 105). The word ARGUMENTS after a dollar sign is meant and is left alone.
+	for rel in skills {
+		lines := (os.read_file(os.join_path(root, rel)) or { '' }).split('\n')
+		for i, line in lines {
+			at := line.index('$') or { continue }
+			if line[at..].split('$').any(it.len > 0 && it[0].is_digit()) {
+				out << '${rel}:${i + 1} has a $ and a digit, which skill loading replaces with an argument; reword it: ${first_runes(line, 80)}'
+			}
+		}
+	}
+
+	out << corpus_problems(root)
+	return out
+}
+
+if os.args.len < 2 || os.args[1] == '' {
+	eprintln('check_reference: ${usage}')
+	exit(1)
+}
+root := os.args[1]
+want_rev := if os.args.len > 2 { os.args[2] } else { '' }
+if !os.is_file(root + '/' + html_rel) {
+	exit(0)
+}
+if want_rev != '' && (want_rev.len > 9 || want_rev.bytes().any(!it.is_digit())) {
+	println('- the rev given, "${want_rev}", is not a number of at most nine digits')
+	exit(1)
+}
+mut problems := check(root, want_rev).map('- ' + it)
+if node := os.find_abs_path_of_executable('node') {
+	// Captured, not written to a temp file: a fixed name in a shared folder follows a link
+	// planted there.
+	_, said, errors := run(node, ['-e', node_program, root + '/' + js_rel, root + '/' + html_rel])
+	told := (said + errors).trim_right('\n')
+	if told != '' {
+		problems << told
+	}
+}
+if problems.len > 0 {
+	println(problems.join('\n'))
+	exit(1)
+}

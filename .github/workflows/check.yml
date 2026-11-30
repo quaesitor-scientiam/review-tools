@@ -34,15 +34,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Track main
-        # check_reference.sh compares the corpus copies with the upstream of the branch, and skips
+        # check_reference.vsh compares the corpus copies with the upstream of the branch, and skips
         # the comparison when there is none.
         run: git checkout -q -b pr-check && git branch --set-upstream-to=origin/main
-      - name: Reference page and corpus
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          rev="$(printf '%s' "$TITLE" | grep -oE '^vreview: rev [0-9]+' | awk '{print $NF}')" || true
-          bash hooks/check_reference.sh . "$rev"
       # The steps after this one need V.
       - name: Build V
         run: |
@@ -62,8 +56,16 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: v hooks/check_pr_rev.vsh . origin/main "$TITLE"
-      - name: Cases of the rev check
-        run: v tests/check_pr_rev/run.vsh
+      - name: Reference page and corpus
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          rev="$(printf '%s' "$TITLE" | grep -oE '^vreview: rev [0-9]+' | awk '{print $NF}')" || true
+          v hooks/check_reference.vsh . "$rev"
+      - name: Cases of the rev check and of the reference check
+        run: |
+          v tests/check_pr_rev/run.vsh
+          v tests/check_reference/run.vsh
       - name: Detector fixtures
         run: bash tests/run_fixtures.sh
       - name: Build and test the two hooks, and run the installer's cases
@@ -72,6 +74,7 @@ jobs:
           test -x bin/require_trace.exe
           v tests/require_trace/run.vsh
           test -x bin/require_code_review.exe
+          test -x bin/check_reference.exe
           v tests/require_code_review/run.vsh
           v tests/install_answer_rules/run.vsh
       # Every step above runs in the checkout, so a binary `v x.vsh` leaves with no line in

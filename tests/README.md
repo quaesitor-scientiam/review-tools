@@ -128,3 +128,13 @@ bash (on Windows it finds Git's). Its first two cases are controls, and it stops
 PR can stand to `main`: no rev, the next one, a skipped, lower or taken one, titles that do not
 match, a page with no rev or a rev written with a zero in front, and missing arguments. Its first
 two cases are controls, and it stops when one is wrong. It needs `v` and `git`, and no bash.
+
+## The reference check
+
+`v tests/check_reference/run.vsh` runs `hooks/check_reference.vsh` on scratch repositories that
+start in step, each with one thing changed: the rev a skill names or the one given, the page's
+subtitle, changelog entry and item, a `$` and a digit in a skill, corpus rows in one copy or with
+the wrong number of cells (uncommitted, and committed against an upstream), and the arguments.
+The cases of what node finds run when node is on `PATH`; the case of a machine with no node is
+left out on Windows. It prints what it left out. Its first two cases are controls, and it stops
+when one is wrong. It needs `v` and `git`, and no bash.

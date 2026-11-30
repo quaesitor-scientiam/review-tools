@@ -250,6 +250,13 @@ t.must(t.work, 'git clone -q "\$1" plugin && cd plugin && git config user.email 
 	root)
 os.mkdir_all(t.plugin + '/bin') or { panic(err) }
 os.cp(gate_bin, t.plugin + '/bin/require_code_review.exe') or { panic(err) }
+// The reference check the gate starts in the plugin's repository, built beside the gate.
+check_bin := os.dir(gate_bin).replace('\\', '/') + '/check_reference.exe'
+if !os.is_file(check_bin) {
+	eprintln('no reference check at ${check_bin}; build it with: v hooks/build_trace.vsh')
+	exit(2)
+}
+os.cp(check_bin, t.plugin + '/bin/check_reference.exe') or { panic(err) }
 base_commit := t.must(t.plugin, 'git rev-parse HEAD')
 
 // Two plain repositories: `a` stays clean, `b` has one change and no marker.
@@ -647,6 +654,33 @@ _, rev_reason, _ := t.verdict(t.plugin, payload('Bash', rev_cmd, 'd', t.plugin),
 t.check('p_rev_message_holds_only_checker_lines', rev_reason.split_into_lines()#[1..].all(it.starts_with('- '))
 	&& !rev_reason.contains('review docs changed'),
 	rev_reason)
+// With no reference check beside the gate, a commit in the plugin's repository is denied: a
+// check that did not run is not one that passed. The same commit is allowed with it back.
+os.mv(t.plugin + '/bin/check_reference.exe', t.plugin + '/bin/check_reference.away')!
+t.expect('p_no_reference_check_built', 'deny', t.plugin, 'git commit -m x', 'not in step',
+	'the reference check is not built', 'v hooks/build_trace.vsh')
+os.write_file(t.plugin + '/bin/check_reference.exe', 'not a program')!
+t.expect('p_reference_check_that_cannot_start', 'deny', t.plugin, 'git commit -m x', 'not in step')
+os.rm(t.plugin + '/bin/check_reference.exe')!
+// A check that ends with a failure and says nothing is still a failed check.
+os.write_file(t.work + '/silent.v', 'fn main() {\n\texit(3)\n}\n')!
+silent := os.exec([@VEXE, '-o', t.plugin + '/bin/check_reference.exe', t.work + '/silent.v'])
+if silent.exit_code != 0 {
+	eprintln('cannot build the stand-in check: ${silent.output}')
+	exit(2)
+}
+t.expect('p_reference_check_that_fails_in_silence', 'deny', t.plugin, 'git commit -m x', 'not in step',
+	'the reference check ended with exit 3 and no message')
+// Windows can hold a program that has just ended for a moment.
+for _ in 0 .. 100 {
+	os.rm(t.plugin + '/bin/check_reference.exe') or {
+		time.sleep(50 * time.millisecond)
+		continue
+	}
+	break
+}
+os.mv(t.plugin + '/bin/check_reference.away', t.plugin + '/bin/check_reference.exe')!
+t.expect('p_reference_check_back', 'allow', t.plugin, 'git commit -m x')
 t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
 t.unmark(t.plugin)
 os.write_file(t.plugin + '/detectors/detect_zz_new.v', 'fn main() {}\n')!
@@ -664,6 +698,10 @@ t.must(t.plugin, 'git worktree add -q ../plugin_wt -b pwt HEAD')
 plugin_wt := t.work + '/plugin_wt'
 os.write_file(plugin_wt + '/skills/vreview/SKILL.md', os.read_file(skill)! + '\nin a work tree\n')!
 t.expect('p_work_tree_of_the_plugin', 'deny', plugin_wt, 'git commit -m x', 'review docs changed (uncommitted change: skills/vreview/SKILL.md)')
+// The reference check is the plugin's program, and what it checks is the work tree committed to.
+os.write_file(plugin_wt + '/skills/vreview/SKILL.md', os.read_file(skill)! + '\nret $4 in a work tree\n')!
+t.expect('p_work_tree_is_what_the_reference_check_reads', 'deny', plugin_wt, 'git commit -m x',
+	'skills/vreview/SKILL.md:', 'has a $ and a digit')
 t.expect('p_work_tree_keyword', 'deny', a, 'cd ${plugin_wt}; git commit -m "fixes #1"', 'closing keyword')
 t.expect('p_clean_plugin', 'allow', t.plugin, 'git commit -m x')
 t.expect('p_rev_word_without_a_number', 'allow', t.plugin, 'git commit --allow-empty -m "vreview: rev next"')

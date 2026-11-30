@@ -38,7 +38,8 @@
 //      -s, -d, -es, -ed forms) before an issue or PR reference, in the command and, for a push,
 //      in each unpushed commit message. GitHub would close that PR.
 //   4. In the review-tools repository itself: the reference page is in step with skills/ and
-//      detectors/, and hooks/check_reference.sh passes. That script is still bash.
+//      detectors/, and the reference check passes: bin/check_reference.exe beside this program,
+//      built from hooks/check_reference.vsh. With no such program the commit is denied.
 //   5. Nothing uncommitted: allowed.
 //   6. Each added or changed .v, .vsh or .vv file passes `fmt -verify` of the checkout's own
 //      compiler (`vnew`, `vnew.exe`, `v`, `v.exe` at its root), when it has one.
@@ -114,31 +115,6 @@ fn collect(mut p os.Process) (int, string, string) {
 // stderr_of reads the stderr of `p` to its end.
 fn stderr_of(mut p os.Process) string {
 	return p.stderr_slurp()
-}
-
-// run_both is run with the program's stderr added after its stdout; -1 and a note when it could
-// not be started.
-fn run_both(cmd string, args []string) Out {
-	exe := if os.is_abs_path(cmd) {
-		cmd
-	} else {
-		os.find_abs_path_of_executable(cmd) or { return Out{-1, 'cannot start ${cmd}: not found'} }
-	}
-	mut p := os.new_process(exe)
-	p.set_args(args)
-	$if windows {
-		// Git's bash, started with no login shell, has Windows' own sort and find before its
-		// own on PATH; a script needs the ones beside bash.
-		mut env := os.environ()
-		for k, v in env {
-			if k.to_upper() == 'PATH' {
-				env[k] = os.dir(exe) + ';' + v
-			}
-		}
-		p.set_environment(env)
-	}
-	code, text, errors := collect(mut p)
-	return Out{code, text + errors}
 }
 
 // git runs git in `dir` and returns its exit code and stdout without the line break at its end.
@@ -535,17 +511,6 @@ fn msys_tool(name string) string {
 	return ''
 }
 
-// bash_program returns the bash to start a script of the plugin with.
-fn bash_program() string {
-	$if windows {
-		found := msys_tool('bash.exe')
-		if found != '' {
-			return found
-		}
-	}
-	return 'bash'
-}
-
 // is_same_repo reports whether the checkout at `repo_root` is the plugin's own repository: the
 // same folder, or (the plugin being a git checkout) a work tree of the same repository.
 fn is_same_repo(plugin_root string, repo_root string, plugin_is_git bool) bool {
@@ -731,20 +696,14 @@ fn page_problem(payload string, plugin_root string, repo_root string, plugin_is_
 				}
 			}
 		}
-		check := os.join_path(plugin_root, 'hooks', 'check_reference.sh')
-		if os.is_file(check) {
-			o := run_both(bash_program(), [check, repo_root, commit_rev(payload)])
-			if o.code != 0 {
-				problems = o.text.trim_right('\r\n')
-			}
-		}
+		problems = reference_problems(plugin_root, repo_root, commit_rev(payload))
 	} else {
 		stale = newer_than_page(plugin_root, html)
 	}
 	if stale == '' && problems == '' {
 		return ''
 	}
-	mut msg := 'Blocked by require_code_review: the reference page or corpus is not in step with this change. Follow CONTRIBUTING.md in the review-tools repo (page subtitle rev, changelog entry, angle cards and angleData panels, corpus rows in both copies), commit the page with the skill change, then retry. Check by hand with: bash hooks/check_reference.sh . <rev>'
+	mut msg := 'Blocked by require_code_review: the reference page or corpus is not in step with this change. Follow CONTRIBUTING.md in the review-tools repo (page subtitle rev, changelog entry, angle cards and angleData panels, corpus rows in both copies), commit the page with the skill change, then retry. Check by hand with: v hooks/check_reference.vsh . <rev>'
 	if stale != '' {
 		msg += '\n- review docs changed (${stale}) but the page was not updated'
 	}
@@ -752,6 +711,30 @@ fn page_problem(payload string, plugin_root string, repo_root string, plugin_is_
 		msg += '\n' + problems
 	}
 	return msg
+}
+
+// reference_problems returns what the plugin's reference check prints about the checkout at
+// `repo_root` for a change at rev `rev` ('' when the command names none), or '' when it passes.
+// The check is the program hooks/build_trace.vsh builds into the plugin's bin/. When that
+// program is missing or cannot be started, that is the problem returned: a check that did not
+// run is not a check that passed.
+fn reference_problems(plugin_root string, repo_root string, rev string) string {
+	check := os.join_path(plugin_root, 'bin', 'check_reference.exe')
+	if !os.is_file(check) {
+		return '- the reference check is not built (no ${check.replace('\\', '/')}); build it with: v hooks/build_trace.vsh'
+	}
+	// os.exec, not os.Process: a program that cannot be started comes back as a failed result
+	// here, where os.Process ends this gate, and a gate that ends denies nothing.
+	o := os.exec([check, repo_root, rev])
+	if o.exit_code == 0 {
+		return ''
+	}
+	text := o.output.trim_right('\r\n')
+	return if text == '' {
+		'- the reference check ended with exit ${o.exit_code} and no message'
+	} else {
+		text
+	}
 }
 
 // commit_rev returns the number in the first `vreview: rev N` of `payload`, or ''.

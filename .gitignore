@@ -13,6 +13,8 @@ Thumbs.db
 /bin/
 /hooks/build_trace
 /hooks/check_pr_rev
+/hooks/check_reference
+/tests/check_reference/run
 /tests/check_pr_rev/run
 /tests/require_trace/run
 /tests/require_code_review/run
