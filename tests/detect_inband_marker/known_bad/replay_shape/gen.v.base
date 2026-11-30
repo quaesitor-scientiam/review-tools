@@ -1,0 +1,15 @@
+module gen
+
+fn (mut g Gen) directive(d string) {
+	mut c := d
+	if c.starts_with('preinclude ') {
+		c = 'include ' + c['preinclude '.len..]
+	}
+	if c.contains('atomic.h') {
+		g.out.writeln('#define inline __attribute((weak)) inline')
+		g.out.writeln('#${c}')
+		g.out.writeln('#undef inline')
+		return
+	}
+	g.out.writeln('#${c}')
+}

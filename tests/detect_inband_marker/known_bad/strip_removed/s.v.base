@@ -1,0 +1,7 @@
+module m
+
+const mark = '/* m */'
+
+fn clean(s string) string {
+	return s.all_before(mark)
+}

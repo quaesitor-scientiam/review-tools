@@ -449,3 +449,106 @@ fn test_changed_constant_mutants_halve_and_double_each_new_integer_constant() {
 	}
 	assert changed_constant_mutants(empty, base).map(it.line) == [1, 1, 2, 2, 4, 4, 5, 5]
 }
+
+fn test_generate_mutants_cuts_and_reverses_each_loop_of_a_named_function() {
+	path := os.join_path(os.vtmp_dir(), 'vprobe_loops_${os.getpid()}.v')
+	os.write_file(path, "fn take(groups []string) string {\n\tmut out := ''\n\tfor line in groups[0].split_into_lines() {\n\t\tout += line\n\t}\n\treturn out\n}\n")!
+	defer {
+		os.rm(path) or {}
+	}
+	loops := generate_mutants(path, ['take']).filter(it.note.contains(': the loop sees '))
+	assert loops.map(it.line) == [3, 3, 3]
+	assert loops.map(it.replace) == [' in groups[0].split_into_lines()#[..1] {',
+		' in groups[0].split_into_lines()#[-1..] {', ' in groups[0].split_into_lines().reverse() {']
+	// The order of the items matters to a loop that writes them out: a test that sees one item,
+	// or items that are all alike, passes with the order reversed (vlang/v PR 33063, round 3).
+	assert loops[2].note.ends_with(': the loop sees the items in reverse order')
+}
+
+fn test_generate_mutants_stops_a_loop_with_skips_after_its_first_full_pass() {
+	path := os.join_path(os.vtmp_dir(), 'vprobe_stop_${os.getpid()}.v')
+	os.write_file(path, "fn take(mut groups []string) {\n\tfor i, group in groups {\n\t\tif group == '' {\n\t\t\tcontinue\n\t\t}\n\t\tgroups[i] = group.trim_space()\n\t}\n\tfor g in groups {\n\t\tprintln(g)\n\t}\n}\n")!
+	defer {
+		os.rm(path) or {}
+	}
+	// Only the loop with a skip gets the mutant: without one it is the first-item cut again.
+	stops := generate_mutants(path, ['take']).filter(it.note.contains('after the first item'))
+	assert stops.map(it.line) == [7]
+	assert stops.map(it.find) == ['}']
+	assert stops.map(it.replace) == ['break }']
+	// A test whose items all sit in one group passes it: vlang/v PR 33063, adversarial round 3
+	// (2026-11-30), preincludes moved out of the first tagged group only.
+	assert stops[0].note.ends_with(': the loop stops after the first item that gets past its skips')
+}
+
+// gen_from writes `text` to a temporary file and returns the mutants generated for `names`.
+fn gen_from(tag string, text string, names []string) []Mutant {
+	path := os.join_path(os.vtmp_dir(), 'vprobe_${tag}_${os.getpid()}.v')
+	os.write_file(path, text) or { panic(err) }
+	defer {
+		os.rm(path) or {}
+	}
+	return generate_mutants(path, names)
+}
+
+fn test_generate_mutants_takes_a_pub_fn_and_keeps_the_clause_order() {
+	ms := gen_from('pubfn', 'pub fn p(a bool, b bool) {\n\tif a && b {\n\t\treturn\n\t}\n}\n', [
+		'p',
+	])
+	drops := ms.filter(it.note.ends_with(': clause dropped'))
+	assert drops.map(it.find) == ['a && ', ' && b']
+	assert ms.any(it.note.ends_with(': guard always fires'))
+}
+
+fn test_generate_mutants_forces_off_only_an_if_guard_that_skips_or_returns() {
+	text := 'fn f(a bool, o ?int) int {\n\tfor a {\n\t\treturn 1\n\t}\n\tif a { x = 2 }\n\treturn 3\n\tif v := o {\n\t\treturn v\n\t}\n\tif a {\n\t\ty := 2\n\t}\n\tif a {\n\t\tcontinue\n\t}\n\tif a {\n\t\t// a comment\n\t\tbreak\n\t}\n\treturn 0\n}\n'
+	never := gen_from('never', text, ['f']).filter(it.note.ends_with(': guard never fires'))
+	assert never.map(it.line) == [13, 16]
+}
+
+fn test_generate_mutants_stops_at_the_end_of_a_file_that_ends_inside_a_guard() {
+	// No line after the guard, and only comments after another: nothing to read past the end.
+	last := gen_from('lastif', 'fn f(a bool) {\n\tif a {', ['f'])
+	assert last.any(it.note.ends_with(': guard always fires'))
+	comments := gen_from('cmtif', 'fn f(a bool) {\n\tif a {\n\t\t// one\n\t\t// two', ['f'])
+	assert comments.any(it.note.ends_with(': guard always fires'))
+}
+
+fn test_generate_mutants_drops_each_wrapper_call_in_order_and_none_in_a_comment() {
+	text := 'fn norm(s string) string {\n\treturn trim2(s) + other(s) + norm(s)\n}\n\nfn trim2(s string) string {\n\treturn s\n}\n\nfn other(s string) string {\n\treturn s\n}\n\nfn f(a string, b string) string {\n\t// z := norm(a)\n\treturn norm(a) + trim2(norm(b))\n}\n'
+	in_f := gen_from('wrap', text, ['f']).filter(it.note.contains('() dropped'))
+	assert in_f.map(it.note.all_after(': ')) == ['norm() dropped', 'norm() dropped', 'trim2() dropped']
+	assert in_f.all(it.line == 15)
+	assert in_f.map(it.find) == ['norm(a)', 'norm(b)', 'trim2(norm(b))']
+	// Inside a wrapper, its own calls are left alone and every other wrapper's are dropped.
+	in_norm := gen_from('wrap2', text, ['norm']).filter(it.note.contains('() dropped'))
+	assert in_norm.map(it.note.all_after(': ')) == ['trim2() dropped', 'other() dropped']
+}
+
+fn test_generate_mutants_answers_a_lone_comparison_both_ways_and_leaves_a_compound_one() {
+	ms := gen_from('lone', 'fn f(a int, b int, c bool) {\n\tok := a == b\n\tboth := a == b && c\n}\n',
+		['f'])
+	answers := ms.filter(it.note.contains(': the answer is always '))
+	assert answers.map(it.line) == [2, 2]
+	assert answers.map(it.replace) == ['true', 'false']
+}
+
+fn test_generate_mutants_names_the_first_function_that_is_not_there() {
+	dir := os.join_path(os.vtmp_dir(), 'vprobe_names_${os.getpid()}')
+	os.mkdir_all(dir) or { panic(err) }
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	src := os.join_path(dir, 'src.v')
+	empty := os.join_path(dir, 'empty.v')
+	spec := os.join_path(dir, 'spec.json')
+	os.write_file(src, 'fn a() {\n}\n') or { panic(err) }
+	os.write_file(empty, '') or { panic(err) }
+	os.write_file(spec, '{"build": "true", "test": "true", "source": "${src}", "functions": ["a", "gone_one", "gone_two"], "changed_from": "${empty}", "mutants": []}') or {
+		panic(err)
+	}
+	vprobe := os.join_path(os.dir(@FILE), 'vprobe.v')
+	res := os.execute('${os.quoted_path(@VEXE)} -w run ${os.quoted_path(vprobe)} mutate ${os.quoted_path(spec)} --list')
+	assert res.exit_code == 2, res.output
+	assert res.output.contains('no function gone_one in'), res.output
+}

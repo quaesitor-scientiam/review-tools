@@ -1,0 +1,3 @@
+module w
+
+fn other() {}

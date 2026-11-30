@@ -68,6 +68,7 @@ const manifest = {
 	'detect_numeric_text_compare':                     '*.v'
 	'detect_in_place_file_write':                      '*.v'
 	'detect_misplaced_doc_comment':                    '*.v'
+	'detect_inband_marker':                            '*.v'
 	'detect_error_scope':                              'h2_*.v'
 	'detect_hpack_decode_scope':                       'h2_*.v'
 	'detect_swallowed_write':                          'h2_*.v'

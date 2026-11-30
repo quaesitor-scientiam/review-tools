@@ -93,10 +93,13 @@
 //                early-return guard (it never fires), one per `if` guard of any body (it always
 //                fires), two per lone comparison that is stored or returned (always true, always
 //                false), and one per call of a local `fn name(x string) string` (the argument as it
-//                came), two per `for x in items {` loop (it sees only the first item, only the
-//                last), and one per statement that only releases a resource (a close, a free, an
-//                unlock), with that statement dropped, and one per statement that only stores a
-//                value in a field (`a.b = x`), with that statement dropped.
+//                came), three per `for x in items {` loop (it sees only the first item, only the
+//                last, the items in reverse order), one more for a loop with a `continue` of its
+//                own (it stops after the first item that gets past the skips), and one per
+//                statement that only releases a
+//                resource (a close, a free, an unlock), with that statement dropped, and one per
+//                statement that only stores a value in a field (`a.b = x`), with that statement
+//                dropped.
 //                `--list` prints them unrun.
 //   changed_from mutate: the same file at the revision the last mutation run covered (the merge
 //                base for the first run). Every function whose text differs is added to
@@ -2063,6 +2066,28 @@ fn loop_iterable(line string) ?string {
 	return iterable
 }
 
+// loop_stop_line returns the 0-based line of the `}` that closes the `for` loop on line `at`, when
+// the loop skips items with a `continue` of its own: a mutant that ends the loop there acts on the
+// first item that gets past the skips and leaves the rest alone. A test whose acting items all sit
+// in one item of the loop passes it (vlang/v PR 33063, adversarial round 3, 2026-11-30: the
+// preincludes were moved out of the first tagged directive group only). A loop with no skip is
+// left out: there the mutant is the first-item cut again.
+fn loop_stop_line(lines []string, at int) ?int {
+	line := lines[at].trim_right('\r')
+	indent := line[..line.len - line.trim_left('\t').len]
+	mut skips := false
+	for j in at + 1 .. lines.len {
+		code := lines[j].trim_right('\r')
+		if code == indent + '}' {
+			return if skips { j } else { none }
+		}
+		if code == indent + '\t\tcontinue' {
+			skips = true
+		}
+	}
+	return none
+}
+
 // field_write returns the statement on `line` when all it does is store a value in a field
 // (`a.b = x`, `a.b[k] = x`). Dropping it is a mutant no condition-based kind lists: a field another
 // function reads later, such as a flag or a timestamp, can be left unset and every test still pass
@@ -2230,16 +2255,29 @@ fn generate_mutants(path string, names []string) []Mutant {
 			}
 		}
 		if iterable := loop_iterable(line) {
-			for slice, what in {
-				'#[..1]':  'the first item'
-				'#[-1..]': 'the last item'
+			// The reversed order catches a loop whose output order matters when every test gives
+			// it one item, or items that are all alike (vlang/v PR 33063, adversarial round 3,
+			// 2026-11-30: preincludes written in reverse passed both tests).
+			for cut, what in {
+				'#[..1]':     'the first item only'
+				'#[-1..]':    'the last item only'
+				'.reverse()': 'the items in reverse order'
 			} {
 				out << Mutant{
 					file:    path
 					line:    i + 1
 					find:    ' in ${iterable} {'
-					replace: ' in ${iterable}${slice} {'
-					note:    '${current}: the loop sees ${what} only'
+					replace: ' in ${iterable}${cut} {'
+					note:    '${current}: the loop sees ${what}'
+				}
+			}
+			if stop := loop_stop_line(lines, i) {
+				out << Mutant{
+					file:    path
+					line:    stop + 1
+					find:    '}'
+					replace: 'break }'
+					note:    '${current}: the loop stops after the first item that gets past its skips'
 				}
 			}
 		}

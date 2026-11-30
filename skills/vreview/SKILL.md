@@ -712,7 +712,7 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Sibling sites (Phase 0 step 7, rev 110): <`vprobe siblings` command, markers, each "NOT in" row with its answer; per function that takes a flag, each exit path and where the flag is honoured> (or "N/A — the diff adds no check at a site of a shared situation")
 - [ ] Written doubts (hard rule 5, rev 113, rev 137): <each sentence of yours in this session, of an earlier pass on this branch or set aside by a reviewing agent that calls a case untested, a limit, "only costs X", "not run" or not worth following: the command run for it and its result on base and head, or the question asked; the notes and artifact files of earlier passes that were read> (or "none written"; or "first pass on the branch")
 - [ ] Model ledger (Angle K): <one row per function that models another tool: rounds with confirmed findings, added/removed clauses; two in a row means ask the allow-list question before fixing> (or "no model of another tool in this diff")
-- [ ] Accepted-vocabulary inventory (Angle K): <n entries, from which old-code lists> (or "no new or widened rejection in this diff")
+- [ ] Accepted-vocabulary inventory (Angle K): <n entries, from which old-code lists; since rev 152 also every kind of input that writes a line the diff moves, reorders, rewrites or drops, with its base and head build> (or "no new or widened rejection, and no generated output moved, in this diff")
 - [ ] Reference-grammar trace (Angle K, rev 101): <reference function and its full line range, one row per consuming branch with adjacency and nesting probe results, plus the caller's line range and a leftover row per token class (rev 104)> (or "no model of another tool's grammar in this diff")
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists, and per comment line a rerun's fix adds> (or "no new comment states what another tool does")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
@@ -1432,6 +1432,25 @@ two findings): qualifying selective-import static calls changed `Edge.to`, and
 `call_result` (which types `x := Foo.new()`) and `generated_enum_mod` both
 took the qualified path and lost what the bare form had resolved; only the
 resolver the diff was written for got a compensating fallback.
+
+**An in-band marker reaches every reader, on every path it is not removed (rev 152).** A
+diff that appends a marker to text so that a later pass can find it (a trailing comment on a
+generated line, a tag on a key) changes the representation on every path where the marker is
+not removed: the lines the pass keeps in place, the lines it never visits (a conditional block,
+another output stream), and every line written while the pass is off. Write those paths down,
+grep the RAW shape of the marked text across the whole tree for its readers (`trim('"')`,
+`all_after('include')`, `split(' ')`), not the readers you know, and run each with a marked line
+that reaches it: a reader cleared by reading is unverified (hard rule 4). A marked line that the
+producer writes together with other lines (a `#define` before it and an `#undef` after) is moved
+alone by a pass that picks lines by the marker. Prefer a channel outside the text (a flag, a
+separate list); when the marker stays, the pass removes it from every line it writes.
+`detect_inband_marker` (in the batch) lists the appended marker nothing removes, the marked value
+written in a run of writes, and a line picked by the marker together with another condition.
+Missed on vlang/v PR 33063 (adversarial round 3, 2026-11-30, 4 of 7): `/* v:preinclude */` stayed
+on the Objective-C lines the pass kept in place and on preincludes inside a C conditional, so the
+TinyCC bridge's `arg.trim('"')` lost the path and TinyCC compiled the `.m` file; and the atomic.h
+include was moved away from the `#define inline` and `#undef inline` written around it. The pass
+before it checked four readers by reading and called the tag harmless.
 
 **A tightened check replaces every copy of the loose one (rev 103).** When a fix
 writes a stricter version of a test the code already makes (a name shape for a
@@ -4098,7 +4117,14 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   spec with `source` and no `changed_from` (use an empty file for a new file). It also
   generates two mutants per `for x in items {` loop: the loop sees only the first item, and
   only the last. A loop that looks at every word of a line and is tested only with the word
-  that matters first passes either cut. Missed on vlang/v PR 31407 (adversarial round 15,
+  that matters first passes either cut. **Since rev 152 two more:** the loop sees the items in
+  reverse order, and a loop that skips items with a `continue` of its own stops after the first
+  item that gets past the skips. **The generated mutants of a new or changed function run even
+  when the mutation run is limited to changed lines; hand-picked mutants do not replace them.**
+  Missed on vlang/v PR 33063 (adversarial round 3, 2026-11-30, 2 of 7): of nine hand mutants of
+  `fastc_take_preinclude_directives` eight were killed and one changed nothing, while writing the moved lines in reverse,
+  or moving those of the first tagged group only, passed both tests: each test had one
+  preinclude to move, in one group. Missed on vlang/v PR 31407 (adversarial round 15,
   2026-11-14, 2 of 4): the last sweep named three functions by hand, so the dropped
   `words.all(...)` clause of the `rep_pending` line in `check_inline_asm_raw_clobbers` was
   never generated, and no kind cut `inline_asm_raw_has_unread_prefix`'s loop over the
@@ -4380,6 +4406,17 @@ on the old build and were rejected by the PR. None was exotic: each was a word
 from the input vocabulary the old build already accepted that nobody had
 enumerated, because every lens was pointed at the new check and none at the
 old acceptance surface.
+
+**A diff that moves, reorders, rewrites or drops generated output gets this angle too (rev
+152).** Output that used to compile in one order is accepted input as well: a program whose
+moved line depended on what came before it (an earlier header, a `#define` a build flag writes,
+the wrapper lines written around it) builds on base and fails on head, with no new diagnostic
+anywhere. Enumerate, from the producer's code, every kind of input that writes a line the diff
+moves and every line that can stand next to it, write the smallest program per kind, and build
+it with base and with head. Missed on vlang/v PR 33063 (adversarial round 3, 2026-11-30, 1 of
+7, with two shapes): moving `#preinclude` lines ahead of the other includes broke a preinclude that needs a type
+from an earlier `#include`, and moved it ahead of the `#define` a `#flag -D` writes; the angle
+was not run because the diff added no rejection.
 
 For every diff that adds or widens a rejection:
 

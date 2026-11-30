@@ -19,6 +19,9 @@
 #   expect_out  an extended regex the detector's combined stdout+stderr must match
 #               (known_bad) or must NOT match (known_good).
 #
+# A case whose output has a line starting `V panic: ` fails, whatever its exit code: a V
+# program that panics exits 1, the code for "flagged" (rev 152).
+#
 # Usage: bash tests/run_fixtures.sh [detector-name ...]
 #   No args: run every fixtured detector AND fail if any detect_*.sh/.ps1 in
 #   skills/code-review has neither a tests/ dir nor an entry in tests/UNFIXTURED.md.
@@ -113,6 +116,9 @@ run_case() { # $1=detector-name $2=known_bad|known_good $3=case-dir $4=implement
     local ok=1 why=""
     [ "$rc" -eq 124 ] && { ok=0; why="timed out after ${timeout_s}s"; }
     [ "$rc" -ne "$expect_rc" ] && [ -z "$why" ] && { ok=0; why="exit $rc, expected $expect_rc"; }
+    # A V program that panics exits 1, the code a detector uses for "flagged", so a known_bad
+    # case would pass on a crash; a panic fails every case, whatever it was expected to exit.
+    printf '%s\n' "$out" | grep -q '^V panic: ' && { ok=0; why="${why:+$why; }the detector panicked"; }
     if [ -n "$expect_out" ]; then
         if [ "$kind" = known_bad ]; then
             printf '%s\n' "$out" | grep -qE -- "$expect_out" || { ok=0; why="${why:+$why; }output did not match /$expect_out/"; }

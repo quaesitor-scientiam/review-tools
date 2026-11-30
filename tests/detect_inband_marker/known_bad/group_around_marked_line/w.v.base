@@ -1,0 +1,9 @@
+module w
+
+import strings
+
+fn emit(mut sb strings.Builder, item string) {
+	sb.writeln('{')
+	sb.writeln(item)
+	sb.writeln('}')
+}

@@ -1,0 +1,6 @@
+module q
+
+fn audit(stmt string) string {
+	mut s := stmt
+	return s
+}
