@@ -1958,6 +1958,23 @@ when `bytes_in_flight == 0`, but a client's ACK-only Initial is padded and so
 in flight without being ack-eliciting; the timer then fired at time 0. The
 matrix row it was fixing said "with nothing ack-eliciting in flight" and
 named that ACK-only case, and the inline pass never compared the two.
+**A call in RFC pseudocode happens at every place the RFC makes it
+(rev 154):** when the code keeps its own copy of something an RFC procedure
+computes or reads (a timestamp standing for `SetLossDetectionTimer()`'s
+`now()`, a cached deadline, a flag one step raises), that copy stands in for
+the call. Grep the pseudocode for every call of the procedure and write one
+row per call site: the RFC section, and the `file:line` where the code updates
+its copy, or the reason it never needs to (a server-only branch, a state this
+endpoint never enters). A list of writers in a comment or doc is a claim, not
+the list: build it from the RFC text. A matrix row marked CONFORMS before the
+diff added the copy is checked again against the call it covers, because that
+call did nothing in the code until the copy existed. Missed on vlang/v#32765
+(medvednikov, review 6124464284, 2026-12-01, P2): `timer_set_at` stood for the
+time of `SetLossDetectionTimer()` and was written at Appendix A.5, A.7 and A.9
+but not at A.11. An ACK-only first Handshake packet discards the Initial keys
+without moving it, so the anti-deadlock probe kept counting from the earlier
+ACK and fired early. The field's doc comment listed three writers from memory,
+and the matrix's A.11 row stayed CONFORMS for its byte and `pto_count` resets.
 
 The specific H2 checks below are the high-frequency subset:
 
