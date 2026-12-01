@@ -2115,6 +2115,52 @@ fn field_write(line string) ?string {
 	return code
 }
 
+// literal_field returns the field on `line` when the line is one whole field of a literal written one
+// field per line (`copy: copy_of(s.file, roots)`). Dropping it leaves the field at its default, a
+// mutant no other kind lists: a value that a new caller reads from a table the change fills can be
+// left out with every test still passing (graphify gc-giant-blocks, adversarial round 1, 2026-12-01:
+// the `copy:` of each C declaration, which keeps a call in its own copy of V, rev 154). A label
+// (`outer: for`), a value that goes on to a further line, and a key that is no name are left alone.
+// A one-line literal (`Foo{a: x}`) is not covered.
+fn literal_field(line string) ?string {
+	code := line.trim_space()
+	at := code.index(': ') or { return none }
+	// A comment is no field: its key starts with `/`, which the check below refuses.
+	key := code[..at]
+	// Never empty: `code` is trimmed, so something follows the `: `.
+	value := code[at + 2..].trim_space()
+	// (a label, `outer: for x in xs {`, opens a bracket it does not close, below)
+	if key == '' || !(key[0].is_letter() || key[0] == `_`) {
+		return none
+	}
+	for ch in key {
+		if !(ch.is_letter() || ch.is_digit() || ch == `_`) {
+			return none
+		}
+	}
+	// The brackets of the value close on this line; text in quotes does not count.
+	mut depth := 0
+	mut quote := u8(0)
+	for ch in value {
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		match ch {
+			`'`, `"`, `\`` { quote = ch }
+			`(`, `[`, `{` { depth++ }
+			`)`, `]`, `}` { depth-- }
+			else {}
+		}
+	}
+	if depth != 0 || quote != 0 || value[value.len - 1] == `,` {
+		return none
+	}
+	return code
+}
+
 // release_statement returns the statement on `line` when all it does is give a resource back: close
 // a handle, free memory, release a lock. Dropping it is a mutant no condition-based kind lists, and
 // a test that only compares results passes without it (vlang branch
@@ -2148,8 +2194,9 @@ fn release_statement(line string) ?string {
 // one per `if` guard, whatever its body, forced to always fire (not a smart cast or binding);
 // both constant answers for every lone comparison that is stored or returned; for every call
 // of a local function that respells a string, the argument as it came; one per statement that
-// only releases a resource, with that statement dropped; and one per statement that only stores
-// a value in a field, with that statement dropped.
+// only releases a resource, with that statement dropped; one per statement that only stores
+// a value in a field, with that statement dropped; and one per field line of a literal written one
+// field per line, dropped so the field takes its default (rev 154).
 fn generate_mutants(path string, names []string) []Mutant {
 	text := os.read_file(path) or {
 		fail('cannot read ${path}: ${err}')
@@ -2239,6 +2286,16 @@ fn generate_mutants(path string, names []string) []Mutant {
 					replace: ''
 					note:    '${current}: the field write is dropped'
 				}
+			}
+		}
+		// The field is the whole trimmed line, so it occurs on the line once.
+		if field := literal_field(line) {
+			out << Mutant{
+				file:    path
+				line:    i + 1
+				find:    field
+				replace: ''
+				note:    '${current}: the field is left out of the literal'
 			}
 		}
 		if drops.len == 0 {

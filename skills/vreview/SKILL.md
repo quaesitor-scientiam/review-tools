@@ -175,6 +175,16 @@ memory, because memory does not sync.
    running (GNU's `gnutimeout` ends it). A test whose processes ignore SIGTERM can therefore still
    hang a vprobe run on that system: wrap such a test in a shorter GNU limit in the spec
    (`gnutimeout -k 10 580 v test ...`), which ends the whole group before vprobe's own limit.
+   **An output diff is split by what each row lost, and every loss is a row (rev 154).** When a
+   pass compares what base and head produce on a real input (a graph, generated code, a report),
+   a count of the rows only in each and a sentence about what most of them are is no triage.
+   Group the rows by kind of change, and list one by one every row where head gives less than
+   base: a target that became none, a link that became "unknown" or "undeclared", a value that
+   went missing. Each such row gets the run of base and head on its shape, as above. Missed on
+   graphify gc-giant-blocks (adversarial round 1, 2026-12-01, blocking): rounds 4 and 5 diffed
+   the vlang tree's graphs, 1230 edges only in base and 918 only in head, and wrote "nearly all
+   are C calls moving to the nearest declaration". Exactly one of the 918 had become undeclared,
+   a call V links through an import of an import, and it was the regression.
 5. **A doubt you wrote down is a row to run, not a disclosure (rev 113).** Naming a weakness
    does not settle it. Before a pass is reported, go through everything you wrote in this
    session that says a case is untested, not covered, "not run", "a limit", "only costs X",
@@ -3334,6 +3344,16 @@ changes:
   it drops them from the last name only, and one dot from any other (`C:\r\mid \leaf` keeps its
   space). The detector listed neither, and round 12 had found another false sentence in the
   first one.
+  **C itself is another tool, and a comment that did not change can stop being true (rev
+  154).** A comment that says what the C language or its compiler does ("C has one namespace")
+  is listed by the detector (`C has`, `C's`, `in C`, `C namespace`, `C compiler`, `C standard`;
+  not the bare word C, which binding code uses in most comments). And a function whose body
+  changed under a doc comment that did not is listed by `detect_misplaced_doc_comment`: its doc
+  gets a ledger row read against the new body. Missed on graphify gc-giant-blocks (adversarial
+  round 1, 2026-12-01, 2 findings): "C has one namespace, so ... one the caller can see none of
+  is undeclared" was listed by no run (V refuses a C call no file declares), and
+  `c_binding_callee` returned none for split ids under a base comment saying the call reaches
+  each copy through variants_of.
   **A workflow's and a script's comments are claims too, and so are the garbage collector's
   (rev 146).** The detector reads the `#` comments of `.yml`, `.yaml` and `.sh` targets, and the
   batch selects those files; it lists Boehm, libgc and `GC` as another tool. A comment about what a
@@ -3521,6 +3541,21 @@ adds or changes:
   2026-11-28, 2 findings): the pass ran a hand list of 13 planted bugs. `vprobe`'s own list held
   `g.symbols = with_cap(...)` dropped, which leaves the library step's arrays growing by doubling
   and passes every test; no list held `stale_temp_age = 3600` changed, and 1800, 60 and 1 all pass.
+  Since rev 154 `vprobe` also drops each field line of a literal written one field per line in a
+  changed function, so the field takes its default (the zero value unless the struct declares one): a value a new caller reads from a table
+  the change fills (`copy: copy_of(s.file, roots)`) had no planted bug. A one-line literal is not
+  covered, and a field that cannot be left out (a required one) shows as INVALID. Missed on
+  graphify gc-giant-blocks (adversarial round 1, 2026-12-01): with `copy:` removed from both
+  entries of the C call table, all 629 tests passed.
+- **A new test is run on base (rev 154).** Run each test the change adds on the base revision
+  (copy the test and the helpers it needs into a base tree). A test of behaviour the change
+  claims to alter that passes on base cannot tell head from base: it names the planted bug it
+  catches, or its assertion is made to hold on head only. The test discrimination table gets a
+  column for it. A kill count does not show this: each single planted bug can be caught by some
+  other test while base's behaviour needs two of them at once. Missed on graphify gc-giant-blocks
+  (adversarial round 1, 2026-12-01): the C.DWORD conversion test asserted
+  `starts_with('C.DWORD@')`, which base's first declaration passes as well as head's nearest
+  one; of the round's seven C-step tests four passed on base, and that one claimed a change.
 - **An expected value the code under test builds is no oracle (rev 145).** For each new test,
   read where its expected value comes from. When it is computed by a helper that calls the
   function under test (or a function the change also rewrote), the comparison checks the code
@@ -4402,7 +4437,7 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
 **Artifact: test discrimination table.** One row per new gate, clause, branch
 or choice: `condition — mode/configuration reaching it — passing-side test —
 rejecting-side test (or GAP, with the observables considered) — plausible-wrong
-mutation tried — result — fixture lines that failed`. State "no new conditions"
+mutation tried — result — fixture lines that failed — passes on base? (rev 154)`. State "no new conditions"
 explicitly when the diff adds none.
 
 ### Angle K — Acceptance regression (what the old build accepted that this diff now rejects)
@@ -4880,7 +4915,7 @@ Absence-search checklist:
 <requirement/check/path — present (file:line) or GAP — fixed/logged> (or "none applicable to this diff")
 
 Test discrimination table (Angle J):
-<condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed> (or "no new conditions")
+<condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
 
 Class ledger (hard rule 3, rev 107):
 <round — class — confirmed count — design question asked?> (or "first round")

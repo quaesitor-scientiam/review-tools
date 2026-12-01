@@ -269,6 +269,40 @@ fn test_generate_mutants_drops_each_field_write_of_a_named_function() {
 	assert writes.all(it.replace == '')
 }
 
+fn test_literal_field_takes_only_a_whole_field_line_of_a_literal() {
+	assert literal_field('\t\tcopy: copy_of(s.file, roots)') or { '' } == 'copy: copy_of(s.file, roots)'
+	assert literal_field('\t\tmod:  s.parent') or { '' } == 'mod:  s.parent'
+	assert literal_field("\t\tnote: 'a: b'") or { '' } == "note: 'a: b'"
+	assert literal_field('\t\t_x1: 1') or { '' } == '_x1: 1'
+	// A label, a value that goes on to a further line, a key that is no name.
+	assert literal_field('\touter: for x in xs {') == none
+	assert literal_field('\t\tstate: Foo{') == none
+	assert literal_field('\t\tids:   ids.filter(f(a,') == none
+	assert literal_field("\t\tnote: 'a string that goes on") == none
+	assert literal_field('\t\tid: 1,') == none
+	assert literal_field("\t\t'a': 1") == none
+	assert literal_field('\t\ta.b: 1') == none
+	assert literal_field('\t\t1: x') == none
+	assert literal_field(': x') == none
+	assert literal_field("\tprintln('x: y')") == none
+	// A section of a struct declaration, a comment, a declaration.
+	assert literal_field('pub mut:') == none
+	assert literal_field('\t// copy: copy_of(f)') == none
+	assert literal_field('\tx := a') == none
+}
+
+fn test_generate_mutants_leaves_each_literal_field_of_a_named_function_out() {
+	path := os.join_path(os.vtmp_dir(), 'vprobe_litfield_${os.getpid()}.v')
+	os.write_file(path, 'fn add(mut out []Cand, s Sym) {\n\tout << Cand{\n\t\tid:   s.id\n\t\tcopy: copy_of(s.file)\n\t}\n}\n\nfn other() Cand {\n\treturn Cand{\n\t\tid: 1\n\t}\n}\n')!
+	defer {
+		os.rm(path) or {}
+	}
+	fields := generate_mutants(path, ['add']).filter(it.note.contains('the field is left out of the literal'))
+	assert fields.map(it.line) == [3, 4]
+	assert fields.map(it.find) == ['id:   s.id', 'copy: copy_of(s.file)']
+	assert fields.all(it.replace == '')
+}
+
 fn test_generate_mutants_forces_each_guard_of_a_named_function_to_fire() {
 	path := os.join_path(os.vtmp_dir(), 'vprobe_always_${os.getpid()}.v')
 	os.write_file(path, 'fn sent(mut c Conn, in_flight bool, now u64) {\n\tif in_flight {\n\t\tc.at = now\n\t}\n\tif c.n > 0 && c.open {\n\t\treturn\n\t}\n\tif x := c.next {\n\t\tc.at = x\n\t}\n\tif c.v is Foo {\n\t\tc.at = 1\n\t}\n\tif true {\n\t\tc.at = 2\n\t}\n\tfor v in c.items {\n\t\tc.at = v\n\t}\n\tif c.n == 0 { return }\n}\n\nfn other(mut c Conn, b bool) {\n\tif b {\n\t\tc.at = 0\n\t}\n}\n')!
@@ -458,6 +492,7 @@ fn test_generate_mutants_cuts_and_reverses_each_loop_of_a_named_function() {
 	}
 	loops := generate_mutants(path, ['take']).filter(it.note.contains(': the loop sees '))
 	assert loops.map(it.line) == [3, 3, 3]
+	assert loops.all(it.find == ' in groups[0].split_into_lines() {')
 	assert loops.map(it.replace) == [' in groups[0].split_into_lines()#[..1] {',
 		' in groups[0].split_into_lines()#[-1..] {', ' in groups[0].split_into_lines().reverse() {']
 	// The order of the items matters to a loop that writes them out: a test that sees one item,
@@ -520,6 +555,7 @@ fn test_generate_mutants_drops_each_wrapper_call_in_order_and_none_in_a_comment(
 	assert in_f.map(it.note.all_after(': ')) == ['norm() dropped', 'norm() dropped', 'trim2() dropped']
 	assert in_f.all(it.line == 15)
 	assert in_f.map(it.find) == ['norm(a)', 'norm(b)', 'trim2(norm(b))']
+	assert in_f.map(it.replace) == ['a', 'b', 'norm(b)']
 	// Inside a wrapper, its own calls are left alone and every other wrapper's are dropped.
 	in_norm := gen_from('wrap2', text, ['norm']).filter(it.note.contains('() dropped'))
 	assert in_norm.map(it.note.all_after(': ')) == ['trim2() dropped', 'other() dropped']
@@ -531,6 +567,30 @@ fn test_generate_mutants_answers_a_lone_comparison_both_ways_and_leaves_a_compou
 	answers := ms.filter(it.note.contains(': the answer is always '))
 	assert answers.map(it.line) == [2, 2]
 	assert answers.map(it.replace) == ['true', 'false']
+	assert answers.all(it.find == 'a == b')
+}
+
+fn test_generate_mutants_names_the_file_of_each_mutant_and_finds_it_on_its_line() {
+	// One line of each kind: clause, guard (both ways), release, field write, literal field, lone
+	// comparison, loop with a skip, wrapper call.
+	text := "fn norm(s string) string {\n\treturn s\n}\n\nfn f(mut c Conn, a bool, b bool, xs []string) bool {\n\tif a && b {\n\t\treturn false\n\t}\n\tC.free(c.p)\n\tc.at = 1\n\tc.st = St{\n\t\tid: 1\n\t}\n\tok := c.n == 2\n\tfor x in xs {\n\t\tif x == '' {\n\t\t\tcontinue\n\t\t}\n\t\tc.add(norm(x))\n\t}\n\treturn ok\n}\n"
+	path := os.join_path(os.vtmp_dir(), 'vprobe_files_${os.getpid()}.v')
+	os.write_file(path, text)!
+	defer {
+		os.rm(path) or {}
+	}
+	lines := text.split('\n')
+	ms := generate_mutants(path, ['f'])
+	kinds := ['clause dropped', 'guard always fires', 'guard never fires', 'the release is dropped',
+		'the field write is dropped', 'the field is left out of the literal', 'the answer is always',
+		'the loop sees', 'the loop stops', 'norm() dropped']
+	for kind in kinds {
+		assert ms.any(it.note.contains(kind)), kind
+	}
+	for m in ms {
+		assert m.file == path, m.note
+		assert m.find != '' && lines[m.line - 1].contains(m.find), m.note
+	}
 }
 
 fn test_generate_mutants_names_the_first_function_that_is_not_there() {

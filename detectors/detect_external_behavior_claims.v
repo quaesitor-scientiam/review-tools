@@ -111,7 +111,34 @@ fn claim_lines(lines []string, markdown bool, hash bool) map[int]string {
 	return out
 }
 
+// c_phrases say what the C language or its compiler does (rev 154). The bare word C is
+// left out: code that binds C names it in most comments (`C.puts`, a C type). Missed on
+// graphify gc-giant-blocks (adversarial round 1, 2026-12-01): "C has one namespace, so its
+// nearest declarations are the ones ... one the caller can see none of is undeclared" was
+// listed by no run, and V refuses a C call that no file declares.
+const c_phrases = ['C has', "C's", 'in C ', 'C namespace', 'C compiler', 'C standard']
+
+// names_c_language reports whether `text` holds a phrase of c_phrases at the start of a word:
+// `ABC has` is no claim about C.
+fn names_c_language(text string) bool {
+	for phrase in c_phrases {
+		mut from := 0
+		for from < text.len {
+			at := text.index_after(phrase, from) or { break }
+			if at == 0 || !(text[at - 1].is_letter() || text[at - 1].is_digit()
+				|| text[at - 1] in [`_`, `.`]) {
+				return true
+			}
+			from = at + 1
+		}
+	}
+	return false
+}
+
 fn names_another_tool(text string) bool {
+	if names_c_language(text) {
+		return true
+	}
 	for phrase in tool_phrases {
 		if text.contains(phrase) {
 			return true

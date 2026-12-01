@@ -12,6 +12,13 @@
 // the public `build_graph_with_library` was left with none. vreview's doc-comment rule covered a
 // `pub fn` the diff adds or whose signature it changes; this one's signature did not change.
 //
+// It also lists a function whose body differs from the base copy's while its doc comment is the
+// same (rev 154): the comment describes the old body until it is read against the new one. Only a
+// function declared once in each copy is compared, so a renamed one is not. Missed on graphify
+// gc-giant-blocks (adversarial round 1, 2026-12-01): c_binding_callee was made to return none for
+// split ids, and its unchanged doc comment still said the call reaches each copy through
+// variants_of.
+//
 // Usage: detect_misplaced_doc_comment <file> [base_copy_or_empty]
 // Exit: 1 = at least one function listed; 0 = none; 2 = usage error.
 module main
@@ -19,10 +26,28 @@ module main
 import os
 
 struct Doc {
-	key   string // the declaration up to the name: `fn (mut o Out) spill`, `pub fn save`
-	name  string
-	line  int    // 1-based line of the `fn`
-	first string // the first line of its comment block, '' when it has none
+	key         string // the declaration up to the name: `fn (mut o Out) spill`, `pub fn save`
+	name        string
+	line        int    // 1-based line of the `fn`
+	first       string // the first line of its comment block, '' when it has none
+	block       string // the whole comment block, '' when it has none
+	block_start int    // 1-based lines of the block's first and last comment line
+	block_end   int
+	body        string // the `fn` line through the first line that is `}` alone
+}
+
+// body_of is the text of the function whose `fn` line is lines[i]: through the first later line
+// that is `}` alone, or the `fn` line only when it closes its own body (`fn f() {}`).
+fn body_of(lines []string, i int) string {
+	if lines[i].trim_right('\r').ends_with('}') {
+		return lines[i].trim_right('\r')
+	}
+	mut j := i + 1
+	for j < lines.len && lines[j].trim_right('\r') != '}' {
+		j++
+	}
+	end := if j < lines.len { j } else { lines.len - 1 }
+	return lines[i..end + 1].map(it.trim_right('\r')).join('\n')
 }
 
 // fn_header gives the key and name of a top-level `fn` or `pub fn` line, or none.
@@ -57,7 +82,8 @@ fn fn_header(line string) ?(string, string) {
 	return lead + receiver + name, name
 }
 
-// docs lists every top-level function of `lines` with the first line of its comment block.
+// docs lists every top-level function of `lines` with its comment block (its first line, the whole
+// block and where it stands) and its body.
 fn docs(lines []string) []Doc {
 	mut out := []Doc{}
 	for i, raw in lines {
@@ -67,6 +93,7 @@ fn docs(lines []string) []Doc {
 		for j >= 0 && lines[j].trim_space().starts_with('@[') {
 			j--
 		}
+		last := j // the block's last comment line, when there is a block
 		mut start := j + 1
 		for j >= 0 && lines[j].trim_space().starts_with('//') {
 			start = j
@@ -78,11 +105,20 @@ fn docs(lines []string) []Doc {
 		} else {
 			''
 		}
+		block := if first != '' {
+			lines[start..last + 1].map(it.trim_space()).join('\n')
+		} else {
+			''
+		}
 		out << Doc{
-			key:   key
-			name:  name
-			line:  i + 1
-			first: first
+			key:         key
+			name:        name
+			line:        i + 1
+			first:       first
+			block:       block
+			block_start: start + 1
+			block_end:   last + 1
+			body:        body_of(lines, i)
 		}
 	}
 	return out
@@ -113,10 +149,12 @@ fn main() {
 	mut old_wrong := map[string]bool{} // key + first line of a block that was already another's
 	mut old_doc := map[string]bool{} // keys that had a block in the base copy
 	mut old_count := map[string]int{}
+	mut old_of := map[string]Doc{}
 	if base != '' {
 		base_lines := os.read_lines(base) or { []string{} }
 		for d in docs(base_lines) {
 			old_count[d.key]++
+			old_of[d.key] = d
 			if d.first != '' {
 				old_doc[d.key] = true
 				// every block is recorded: a head block with the same key and first line gets the
@@ -147,11 +185,22 @@ fn main() {
 			println('  line ${d.line}: `${d.key}`: its comment block starts `${d.first}`, not with `${d.name}`')
 			found++
 		}
+		// A body that changed under a comment that did not (rev 154): the comment describes the
+		// old body until someone reads it against the new one. Missed on graphify gc-giant-blocks
+		// (adversarial round 1, 2026-12-01): c_binding_callee returned none for split ids, and its
+		// doc comment still said the call reaches each copy through variants_of.
+		if count[d.key] == 1 && old_count[d.key] == 1 {
+			old := old_of[d.key] or { continue }
+			if old.block == d.block && old.body != d.body {
+				println('  line ${d.line}: `${d.key}`: its body changed and its doc comment did not; read lines ${d.block_start}-${d.block_end} against the new body')
+				found++
+			}
+		}
 	}
 	if found == 0 {
-		println('RESULT: no function lost its doc comment or got another one.')
+		println('RESULT: no function lost its doc comment, got another one, or changed under an unchanged one.')
 		exit(0)
 	}
-	println('RESULT: ${found} function(s) with a misplaced doc comment; read each block.')
+	println('RESULT: ${found} function(s) with a misplaced or unread doc comment; read each block.')
 	exit(1)
 }
