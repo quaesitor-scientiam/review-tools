@@ -1959,7 +1959,7 @@ in flight without being ack-eliciting; the timer then fired at time 0. The
 matrix row it was fixing said "with nothing ack-eliciting in flight" and
 named that ACK-only case, and the inline pass never compared the two.
 **A call in RFC pseudocode happens at every place the RFC makes it
-(rev 154):** when the code keeps its own copy of something an RFC procedure
+(rev 153):** when the code keeps its own copy of something an RFC procedure
 computes or reads (a timestamp standing for `SetLossDetectionTimer()`'s
 `now()`, a cached deadline, a flag one step raises), that copy stands in for
 the call. Grep the pseudocode for every call of the procedure and write one
