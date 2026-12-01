@@ -694,6 +694,53 @@ t.must(t.plugin, 'git commit -qam "a skill change with no page change"')
 late := t.must(t.plugin, 'git log -1 --format=%h')
 t.expect('p_skill_commit_after_the_page', 'deny', t.plugin, 'git push', 'commit ${late} touched skills/ or detectors/ after the last change to reference/code-review-reference.html')
 t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+// CI checks a pull request on the merge of its branch into main, so the merges below are the
+// shapes CI sees. A merge only joins commits: the check reads the commits it brought in, one by
+// one. The branch commits are dated 2001 so that each merge is made later than they are, as on
+// CI; with every commit in one second git lists no merge as a change, and the first case below
+// passed under the gate of rev 151 too, which denied it on CI.
+// The branch's last commit changes the skill and the page together: in step.
+t.must(t.plugin, 'git checkout -q -b pmerge')
+os.write_file(skill, os.read_file(skill)! + '\nfirst merged line\n')!
+t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:01 git commit -qam "a skill change"')
+os.write_file(skill, os.read_file(skill)! + '\nsecond merged line\n')!
+os.write_file(page, os.read_file(page)! + '<!-- merged -->\n')!
+t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:02 git commit -qam "a skill change with its page change"')
+t.must(t.plugin, 'git checkout -q t && git merge -q --no-ff -m "merge pmerge" pmerge && git branch -q -D pmerge')
+t.expect('p_merge_of_a_skill_and_page_change', 'allow', t.plugin, 'git push')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+// The branch ends with a skill change after its page change: the merge brings in a late commit.
+for late_i, ends_late in [false, true] {
+	t.must(t.plugin, 'git checkout -q -b pmerge')
+	if ends_late {
+		os.write_file(skill, os.read_file(skill)! + '\nan early line\n')!
+		t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:01 git commit -qam "an early skill change"')
+	}
+	os.write_file(skill, os.read_file(skill)! + '\na paired line\n')!
+	os.write_file(page, os.read_file(page)! + '<!-- paired -->\n')!
+	t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:02 git commit -qam "a skill change with its page change"')
+	os.write_file(skill, os.read_file(skill)! + '\na late line\n')!
+	t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:03 git commit -qam "a late skill change"')
+	late_in_branch := t.must(t.plugin, 'git log -1 --format=%h')
+	t.must(t.plugin, 'git checkout -q t && git merge -q --no-ff -m "merge pmerge" pmerge && git branch -q -D pmerge')
+	t.expect('p_merge_of_a_branch_ending_late_${late_i}', 'deny', t.plugin, 'git push',
+		'commit ${late_in_branch} touched skills/ or detectors/ after the last change to reference/code-review-reference.html')
+	t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+}
+// Main, in step, merged into a feature branch whose skill change has no page change.
+t.must(t.plugin, 'git checkout -q -b pfeature')
+os.write_file(skill, os.read_file(skill)! + '\na feature line\n')!
+t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:01 git commit -qam "a feature skill change"')
+feature_late := t.must(t.plugin, 'git log -1 --format=%h')
+t.must(t.plugin, 'git checkout -q t')
+os.write_file(skill, 'a main line\n' + os.read_file(skill)!)!
+os.write_file(page, '<!-- main -->\n' + os.read_file(page)!)!
+t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:02 git commit -qam "a main skill change with its page change"')
+t.must(t.plugin, 'git checkout -q pfeature && git merge -q --no-ff -m "merge t" t')
+t.expect('p_main_merged_into_a_feature_out_of_step', 'deny', t.plugin, 'git push',
+	'commit ${feature_late} touched skills/ or detectors/ after the last change to reference/code-review-reference.html')
+t.must(t.plugin, 'git checkout -q t && git branch -q -D pfeature')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
 t.must(t.plugin, 'git worktree add -q ../plugin_wt -b pwt HEAD')
 plugin_wt := t.work + '/plugin_wt'
 os.write_file(plugin_wt + '/skills/vreview/SKILL.md', os.read_file(skill)! + '\nin a work tree\n')!

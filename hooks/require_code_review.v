@@ -686,9 +686,11 @@ fn page_problem(payload string, plugin_root string, repo_root string, plugin_is_
 		} else {
 			last_html := git(repo_root, ['log', '-1', '--format=%H', '--', html_rel]).text
 			if last_html != '' {
-				// --first-parent: a merge counts by what it changes against the branch it was
-				// merged into.
-				late := git(repo_root, ['rev-list', '-1', '--first-parent', '${last_html}..HEAD',
+				// --no-merges: a merge only joins commits, and those commits are checked
+				// one by one, on every branch the merge brought in. Counted by what it changes
+				// against its first parent, the merge of a branch whose own commits are in step
+				// read as a late change to skills/.
+				late := git(repo_root, ['rev-list', '-1', '--no-merges', '${last_html}..HEAD',
 					'--', 'skills', 'detectors']).text
 				if late != '' {
 					short := git(repo_root, ['log', '-1', '--format=%h', late]).text
