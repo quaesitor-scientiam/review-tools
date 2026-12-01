@@ -13,7 +13,7 @@ rev is blocked).
 | --- | --- |
 | `@vreview`, `@phase-r`, `@review-respond` (skills) | `/review-tools:vreview`, `/review-tools:phase-r`, `/review-tools:review-respond` |
 | `/vreview`, `/phase-r`, `/review-respond` (commands in `.opencode/commands/`) | same, invoked as `/review-tools:<name>` via the plugin |
-| V runner `detectors/run_detectors.v` | same (preferred on Windows PowerShell in both runtimes) |
+| V runner `detectors/run_detectors.v` | same (the only runner in both runtimes; it needs no bash) |
 
 No shim is shipped for `adversarial-review`: Step 3 of
 `skills/adversarial-review/SKILL.md` (lines 37-38, 159-204) is a Claude Code
@@ -25,7 +25,7 @@ array, but under OpenCode only its Steps 1-2 (scope, lenses) are executable.
 No shim is shipped for `advreview` either: it only runs `adversarial-review`.
 
 `skills/code-review/` holds no `SKILL.md`, so it registers no skill — as in
-Claude Code, it is content the `vreview` skill reads (matrices, `run_detectors.sh`).
+Claude Code, it is content the `vreview` skill reads (the matrices).
 
 ## Install
 
@@ -82,8 +82,8 @@ Related consequences:
   folder (`~/.cache/review-tools-bin`, or under `XDG_CACHE_HOME`). From the target
   repo: `v run <clone>/detectors/run_detectors.v <files>`. The compiler is
   `$DETECT_V`, else `v` on `PATH`, else the target repo's own `./v`.
-- On Windows PowerShell do not run `bash skills/code-review/run_detectors.sh`;
-  use the V runner (no bash/WSL needed).
+- The V runner needs no bash or WSL on Windows. The bash runner
+  `skills/code-review/run_detectors.sh` is gone since 2026-11-30.
 - `hooks/hooks.json` and `hooks/require_code_review.v` are Claude Code wiring
   only. There is no OpenCode commit gate in this repo; if you want a manual
   one, set `permissions` to `ask` on `shell` with a `git commit`/`git push`

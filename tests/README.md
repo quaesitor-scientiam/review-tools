@@ -15,7 +15,7 @@ tests/<detector-name>/known_good/<case>/...  expected exit 0
 A case directory is a miniature working tree. The runner `cd`s into it and runs
 the detector with each regular file in the case as an argument (sorted, relative
 paths). A single-file case also gets a second argument, mirroring the
-`<file> <base_copy_or_empty>` contract of `run_detectors.sh`: the empty string
+`<file> <base_copy_or_empty>` contract of `detectors/run_detectors.v`: the empty string
 for known_bad, and for known_good a decoy (the detector's first known_bad file),
 so a detector that scans `$2` as a target fails its known_good case. Detectors whose
 target path is hardcoded (e.g. `vlib/net/http/h2_server.v`) get the file at that relative path inside the case and an empty `args` file.
@@ -45,7 +45,7 @@ git-bash: `wsl -e bash -lc 'cd /mnt/s/repo/review-tools && bash tests/run_fixtur
 With no arguments the runner also fails for any detector on disk that has neither a
 `tests/<name>/` directory nor a row in `UNFIXTURED.md`, so a new detector cannot be
 added without a fixture or a written reason; for any detector that calls `git`
-(the runner owns all git access); and it runs a smoke test of `run_detectors.sh`
+(the runner owns all git access); and it runs a smoke test of `detectors/run_detectors.v`
 itself on throwaway repos (no-arg change detection, `--at <rev>`, path
 normalisation; and for rev 120, `.md` files changed on the branch and in the
 working tree that must reach the claims detector with their base copies, a changed
@@ -75,8 +75,8 @@ per-detector cases, for a mutation run over `run_detectors.v`.
 Every detector is a V program in `detectors/<name>.v`, compiled once per run
 (cases are labelled `[v]`); a `.sh`/`.ps1` twin in `skills/code-review/`, if one
 still exists, is tested too. The compiler is `$DETECT_V` or `v` on PATH; without
-one the `[v]` cases are skipped. The runner smoke test exercises both
-`run_detectors.sh` and the compiled `run_detectors.v`.
+one the `[v]` cases are skipped. The runner smoke test exercises the compiled
+`run_detectors.v`; without a compiler, or when the runner does not compile, it fails.
 
 ## Writing a fixture
 

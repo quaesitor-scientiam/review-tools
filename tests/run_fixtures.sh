@@ -68,7 +68,7 @@ run_case() { # $1=detector-name $2=known_bad|known_good $3=case-dir $4=implement
         while IFS= read -r line || [ -n "$line" ]; do [ -n "$line" ] && args+=("$line"); done < "$case/args"
     else
         while IFS= read -r f; do args+=("$f"); done < <(cd "$case" && eval find . -type f $control_files | sed 's|^\./||' | sort)
-        # Contract check: run_detectors.sh passes the base-revision copy as $2
+        # Contract check: the batch runner passes the base-revision copy as $2
         # and a detector must never scan it. For a known_good case the decoy
         # is the detector's first known_bad file (absolute path), so a detector
         # that treats $2 as a target flips to exit 1 and fails the case; for a
@@ -207,7 +207,7 @@ if [ "$check_coverage" -eq 1 ]; then
     done
 fi
 
-# ---- runner smoke test: run_detectors.sh end to end on throwaway repos ---------
+# ---- runner smoke test: detectors/run_detectors.v end to end on throwaway repos ---------
 # The main repo: master holds the known_good lenient-parse fixture, feature the
 # known_bad one. No-arg mode must select the changed file and FLAG it; --at master
 # must scan the old content and pass; a CRLF/backslash-polluted path must be
@@ -270,20 +270,13 @@ path_without() {
     printf '%s' "$res"
 }
 no_v_path="$(path_without v "$PATH")"
-no_sha_path="$(path_without sha256sum "$PATH")"
-no_hash_path="$(path_without shasum "$no_sha_path")"
 # plant <dir> <stem> <source> <shell line>: an executable named as the runner names
 # its cached build of <source>, so a case can see whether the runner runs it. The
 # old file is removed first: one that was just run cannot be rewritten in place
 # (ETXTBSY). A plant that fails is a failure, never a silently real build.
 plant() {
     local key f
-    if [ "$2" = run_detectors ]; then
-        # The runner's key covers the folder of its source too, as run_detectors.sh computes it.
-        key="$( { printf '%s\n' "$(cd "$(dirname "$3")" && pwd -P)" "$vid"; cat "$3"; } | sha256sum | cut -c1-16)"
-    else
-        key="$( { cat "$3"; printf '\n%s' "$vid"; } | sha256sum | cut -c1-16)"
-    fi
+    key="$( { cat "$3"; printf '\n%s' "$vid"; } | sha256sum | cut -c1-16)"
     f="$1/$2-$key"
     if ! { mkdir -p "$1" && rm -f "$f" && printf '#!/bin/sh\n%s\n' "$4" > "$f" && chmod +x "$f"; }; then
         fail=$((fail+1)); failures+=("runner-smoke: could not plant $f")
@@ -326,10 +319,9 @@ runner_cases() {
         fail=$((fail+1)); failures+=("runner-smoke/$p/cold-cache-holds-one-detector: $n detector builds, expected 1")
         echo "  [FAIL] runner-smoke/$p/cold-cache-holds-one-detector: $n detector builds, expected 1"
     fi
-    # Builds already in the shared temp folder are never run: both caches lived there
+    # Builds already in the shared temp folder are never run: the cache lived there
     # before rev 122, under names anyone could predict from the sources.
     plant "$work/tmp-$p/review-tools-bin" detect_lenient_parse "$lp" 'echo PLANTED; exit 7'
-    plant "$work/tmp-$p/review-tools-bin" run_detectors "$root/detectors/run_detectors.v" 'echo PLANTED; exit 7'
     runner=(env "TMPDIR=$work/tmp-$p" "XDG_CACHE_HOME=$work/cache-$p" "${saved[@]}")
     smoke $p/shared-temp-builds-are-not-run 1 'FLAG\] detect_lenient_parse' --only lenient_parse vlib/x/parse.v
     # The per-run folder is new and private: a build in the user's own cache reports it.
@@ -388,23 +380,7 @@ runner_cases() {
     runner=(env "TMPDIR=" "XDG_CACHE_HOME=$work/cache-$p" "${saved[@]}")
     smoke $p/empty-temp-is-the-system-temp 0 "TMPREAL $(cd -P /tmp && pwd -P)/run_detectors_" \
         --at master --only lenient_parse vlib/x/parse.v
-    # Two copies of review-tools with the same runner text each run their own detectors: the
-    # runner finds them beside the source it was built from, so run_detectors.sh must not
-    # hand one copy's cached build to the other (rev 129). Only the sh entry point caches it.
-    if [ "$p" = sh ]; then
-        local copy="$work/rt-copy"
-        rm -rf "$copy" "$work/xc"
-        mkdir -p "$copy/skills/code-review"
-        cp -r "$root/detectors" "$copy/"
-        cp "$detdir/run_detectors.sh" "$copy/skills/code-review/"
-        printf 'module main\n\nfn main() {\n\tprintln("FROM THE COPY")\n}\n' > "$copy/detectors/detect_lenient_parse.v"
-        runner=(env "XDG_CACHE_HOME=$work/xc" bash "$copy/skills/code-review/run_detectors.sh")
-        smoke $p/a-copy-runs-its-own-detectors 0 'FROM THE COPY' --only lenient_parse vlib/x/parse.v
-        runner=(env "XDG_CACHE_HOME=$work/xc" "${saved[@]}")
-        smoke $p/the-checkout-runs-its-own-detectors-after-a-copy 1 'FLAG\] detect_lenient_parse' \
-            --only lenient_parse vlib/x/parse.v
-    fi
-    # The compiler is part of both build keys (rev 131): a build is reused only with the same
+    # The compiler is part of a detector's build key (rev 131): a build is reused only with the same
     # compiler, whatever path it is named by. Each wrapper logs its own tag and what it built.
     local vw="$work/vw-$p" vl="$work/vlog-$p" vc
     rm -f "$vl"
@@ -415,8 +391,6 @@ runner_cases() {
     done
     check_eq $p/another-compiler-rebuilds-and-the-same-one-does-not "$(log_of "$vl" detect_)" \
         'one detect_lenient_parse;two detect_lenient_parse;'
-    [ "$p" = sh ] && check_eq $p/another-compiler-rebuilds-the-runner "$(log_of "$vl" run_detectors)" \
-        'one run_detectors;two run_detectors;'
     # A compiler that cannot be read ends the run, builds in the cache or not.
     # Not a FIFO either, or any other special file: reading one would hang the run.
     mkfifo "$vw/fifo"
@@ -458,33 +432,17 @@ runner_cases() {
     smoke $p/a-file-that-cannot-run-is-no-compiler 2 'no V compiler found' --only lenient_parse vlib/x/parse.v
     rm -f "$r/v"
     smoke $p/no-compiler-at-all 2 'no V compiler found' --only lenient_parse vlib/x/parse.v
-    # Where sha256sum is missing the script hashes with shasum; without either it says so. An
-    # empty hash would give every runner text and compiler one key.
-    if [ "$p" = sh ]; then
-        if PATH="$no_sha_path" type -P shasum >/dev/null; then
-            runner=(env "PATH=$no_sha_path" "XDG_CACHE_HOME=$work/vh-$p" "${saved[@]}")
-            smoke $p/shasum-stands-in-for-sha256sum 1 'FLAG\] detect_lenient_parse' --only lenient_parse vlib/x/parse.v
-            check_eq $p/the-shasum-key-is-a-key "$(ls "$work/vh-$p/review-tools-bin" | grep -cE '^run_detectors-[0-9a-f]{16}$')" 1
-        fi
-        runner=(env "PATH=$no_hash_path" "XDG_CACHE_HOME=$work/vi-$p" "${saved[@]}")
-        smoke $p/no-hash-program 2 'neither sha256sum nor shasum' --only lenient_parse vlib/x/parse.v
-    fi
     # A detector that does not build is named and the run exits 2; before rev 131 it was left
     # out and the run could exit 0. In this copy one detector does not compile, one is gone.
     local br="$work/rt-broken"
     if [ ! -d "$br" ]; then
-        mkdir -p "$br/skills/code-review"
+        mkdir -p "$br"
         cp -r "$root/detectors" "$br/"
-        cp "$detdir/run_detectors.sh" "$br/skills/code-review/"
         printf 'module main\n\nfn main() {\n\tno_such_function()\n}\n' > "$br/detectors/detect_info_leak.v"
         rm "$br/detectors/detect_unsafe_blocks.v"
     fi
-    if [ "$p" = sh ]; then
-        runner=(env "XDG_CACHE_HOME=$work/xb" bash "$br/skills/code-review/run_detectors.sh")
-    else
-        "$vexe" -o "$work/bin/rd-broken" "$br/detectors/run_detectors.v" >/dev/null 2>&1
-        runner=(env "XDG_CACHE_HOME=$work/xb" "$work/bin/rd-broken")
-    fi
+    "$vexe" -o "$work/bin/rd-broken" "$br/detectors/run_detectors.v" >/dev/null 2>&1
+    runner=(env "XDG_CACHE_HOME=$work/xb" "$work/bin/rd-broken")
     smoke $p/unbuilt-detector-is-named 2 'summary: 1 detector runs, 1 flagged, 1 not built: detect_info_leak ===' --only _le vlib/x/parse.v
     smoke $p/unbuilt-detector-leaves-the-others-running 2 'FLAG\] detect_lenient_parse' --only _le vlib/x/parse.v
     smoke $p/unbuilt-detector-is-not-a-pass 2 'summary: 1 detector runs, 0 flagged, 1 not built: detect_info_leak ===' \
@@ -500,11 +458,7 @@ runner_cases() {
     # A detector that ends in any other way than exit 0 or 1 gave no verdict: it is named, once
     # however many targets it failed on, and the run exits 2 (rev 131; it could exit 0 before).
     plant "$work/xe-$p/review-tools-bin" detect_lenient_parse "$lp" 'echo CRASHED; exit 7'
-    if [ "$p" = sh ]; then
-        runner=(env "XDG_CACHE_HOME=$work/xe-$p" bash "$br/skills/code-review/run_detectors.sh")
-    else
-        runner=(env "XDG_CACHE_HOME=$work/xe-$p" "$work/bin/rd-broken")
-    fi
+    runner=(env "XDG_CACHE_HOME=$work/xe-$p" "$work/bin/rd-broken")
     smoke $p/unbuilt-and-failed-detectors-are-both-named 2 \
         ', 1 not built: detect_info_leak, 1 ended in error: detect_lenient_parse ===' --only _le vlib/x/parse.v
     runner=(env "XDG_CACHE_HOME=$work/xe-$p" "${saved[@]}")
@@ -558,7 +512,8 @@ if [ "$check_coverage" -eq 1 ]; then
          && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk \
          && git checkout -q -b feature \
          && printf 'Docs line added on feature.\n' >> doc/docs.md && commit_all feature ); then
-        # Both runners: the shell one, and the V one compiled once (when V is available).
+        # The V runner, compiled once. With no compiler, or a runner that does not compile, the
+        # smoke checks fail: a skip would let the suite pass having run none of them.
         # The docs cases: 1 new line in doc/docs.md, 2 in doc/wt.md and 3 in doc/aa.md mean
         # each got its base copy (one more without it); no-arg mode has 4 targets, 5 if it
         # took notes.txt, 3 if it lost one of the two working-tree files.
@@ -567,13 +522,15 @@ if [ "$check_coverage" -eq 1 ]; then
         wt_flag='FLAG\] detect_external_behavior_claims\.v +RESULT: 2 new'
         noarg_count='run_detectors: 4 target file\(s\), base '
         docs_at_ok='\[ OK \] detect_external_behavior_claims\.v'
-        runner=(bash "$detdir/run_detectors.sh")
-        runner_cases sh
-        if [ -n "$vexe" ] && "$vexe" -o "$(to_native "$work/bin/run_detectors")" "$(to_native "$root/detectors/run_detectors.v")" >/dev/null 2>&1; then
+        if [ -z "$vexe" ]; then
+            echo "  [FAIL] runner-smoke/v: no V compiler (set DETECT_V or put v on PATH)"
+            fail=$((fail+1)); failures+=("runner-smoke/v: no V compiler")
+        elif "$vexe" -o "$(to_native "$work/bin/run_detectors")" "$(to_native "$root/detectors/run_detectors.v")" >/dev/null 2>&1; then
             runner=("$work/bin/run_detectors")
             runner_cases v
         else
-            echo "  [SKIP] runner-smoke/v: no V compiler or run_detectors.v did not compile"; skip=$((skip+1))
+            echo "  [FAIL] runner-smoke/v: detectors/run_detectors.v did not compile"
+            fail=$((fail+1)); failures+=("runner-smoke/v: detectors/run_detectors.v did not compile")
         fi
     else
         echo "  [FAIL] runner-smoke: could not build repo"; fail=$((fail+1)); failures+=("runner-smoke: repo")

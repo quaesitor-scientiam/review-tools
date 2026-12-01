@@ -51,8 +51,8 @@ in-place local plugin a `git pull` plus `/reload-plugins` is the whole update.
 | `.claude/hooks/require_code_review.sh` wired in settings | `hooks/hooks.json` in the plugin wires `bin/require_code_review.exe`, built at session start from `hooks/require_code_review.v` (a shell script until 2026-11-28) |
 | `.claude/hooks/sync_skills.sh` | deleted; `git pull` |
 | `S:\Code Review\code-review-reference.html` + `code-review-misses-data.js` | `reference/` in this repo |
-| `bash .claude/skills/code-review/run_detectors.sh` | `bash "${CLAUDE_PLUGIN_ROOT}"/skills/code-review/run_detectors.sh` |
-| `detect_x.sh <file> <gitrev>` | `run_detectors.sh --at <rev> <file>` (detectors never call git) |
+| `bash .claude/skills/code-review/run_detectors.sh` | `v run "${CLAUDE_PLUGIN_ROOT}"/detectors/run_detectors.v` (a bash runner in the plugin until 2026-11-30) |
+| `detect_x.sh <file> <gitrev>` | `v run "${CLAUDE_PLUGIN_ROOT}"/detectors/run_detectors.v --at <rev> <file>` (detectors never call git) |
 | bash-only detectors + WSL | `detectors/*.v` and `detectors/run_detectors.v`, run natively: `S:\\repo\\vlang\\v.exe run <plugin>/detectors/run_detectors.v <files>` from PowerShell, or `v run ...` on WSL/macOS. The shell twins are gone; bash is no longer required on Windows |
 
 The commit gate still writes its marker to `$(git rev-parse --absolute-git-dir)/

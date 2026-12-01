@@ -1,5 +1,5 @@
-// run_detectors — V port of skills/code-review/run_detectors.sh: run every
-// applicable mechanical review detector in one shot, with no bash involved.
+// run_detectors: run every applicable mechanical review detector in one shot, with no bash
+// involved. (A port of skills/code-review/run_detectors.sh, which is deleted.)
 //
 // The runner OWNS ALL GIT ACCESS. It computes the target file list and the base
 // revision once, extracts base-revision copies into a new private folder (mode
@@ -50,8 +50,7 @@ import crypto.rand
 import crypto.sha256
 
 // Manifest: detector stem -> space-separated basename globs (one `*` each)
-// the detector applies to. A detector runs once per matching target file. See the shell runner's manifest for the
-// rationale behind each scope.
+// the detector applies to. A detector runs once per matching target file.
 const manifest = {
 	'detect_lenient_parse':                            '*.v'
 	'detect_info_leak':                                '*.v'

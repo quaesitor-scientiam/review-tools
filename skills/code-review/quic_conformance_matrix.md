@@ -730,7 +730,7 @@ committed scope (Phase 13 is server-only, not proxy).
    protocol, matching H2's convention.
 4. Rows without a mechanical detector are verified by reading — this matrix
    itself is the detector for "missing MUST" findings; there is no script
-   equivalent to `run_detectors.sh` for QUIC yet (the H2 detectors are keyed
+   equivalent to `run_detectors.v` for QUIC yet (the H2 detectors are keyed
    to H2-specific bug shapes and don't generalize).
 
 ## Server role (Phase 13) — added 2026-09-08, reconstructed FROM external findings

@@ -9,7 +9,7 @@ WSL and macOS. Git is the sync mechanism; nothing is copied by hand.
 | Path | Contents |
 | --- | --- |
 | `skills/vreview/` | The `/vreview` review process (SKILL.md) |
-| `skills/code-review/` | `run_detectors.sh` (thin bash runner kept for WSL/macOS habit; same manifest), H2/QUIC conformance matrices, `rfc-texts/`. The shell detectors were retired once their V ports passed the same fixtures |
+| `skills/code-review/` | H2/QUIC conformance matrices, `rfc-texts/`. The shell detectors were retired once their V ports passed the same fixtures, and the bash runner `run_detectors.sh` on 2026-11-30: from the checkout under review, run `v run <this repo>/detectors/run_detectors.v` |
 | `skills/phase-r/`, `skills/review-respond/`, `skills/adversarial-review/`, `skills/advreview/` | Companion skills (see below) |
 | `skills/v-write/`, `skills/design-brief/` | Write-time skills, used before the code exists: the V write-time sheet (with the programs behind each fact in `vfacts/`) and the one-page design brief (see below) |
 | `detectors/` | The detectors, one V program each (`detect_*.v`, same `<file> <base_copy_or_empty>` contract), and `run_detectors.v`, the batch runner: computes targets and base revision with git, compiles the detectors a run needs once into a cache in the user's own cache folder (`~/.cache/review-tools-bin`), keyed by each detector's source and the compiler, dispatches by a basename manifest. No bash needed |
@@ -187,4 +187,4 @@ The first commit is a verbatim copy of the canonical files as of 2026-10-18:
 
 Later commits (in order): fixture suite (`tests/`), Claude Code plugin packaging
 (`.claude-plugin/`), retirement of `sync_skills.sh`, runner-owns-git rewrite of
-`run_detectors.sh`, and the port of detectors to V (`detectors/*.v`).
+`run_detectors.sh` (deleted on 2026-11-30), and the port of detectors to V (`detectors/*.v`).

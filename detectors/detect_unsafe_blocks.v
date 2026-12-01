@@ -4,7 +4,7 @@
 // by optional whitespace and `{`); lists each file and line. Exits 0 otherwise.
 //
 // Usage: detect_unsafe_blocks <file> [base_copy_or_empty] [file...]
-//   run_detectors.sh passes one changed file per call plus the base-revision
+//   run_detectors.v passes one changed file per call plus the base-revision
 //   copy as the second argument, which is never scanned. Further arguments that
 //   are existing files are scanned too.
 module main

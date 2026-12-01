@@ -85,7 +85,7 @@ that passes proves nothing. The user has corrected this violation three times
    - Angle bullet in `${CLAUDE_PLUGIN_ROOT}/skills/vreview/SKILL.md` if the class is new;
    - mechanical detector in `${CLAUDE_PLUGIN_ROOT}/skills/code-review/` if mechanizable
      (verify: exit 1 on buggy rev, exit 0 on fixed tree) + add it to
-     `run_detectors.sh`'s manifest — or the non-detector remediation from
+     `detectors/run_detectors.v`'s manifest — or the non-detector remediation from
      step 3 (matrix row, artifact/table column, checklist rule, documented
      limitation) when a detector doesn't fit;
    - sync `${CLAUDE_PLUGIN_ROOT}/reference/code-review-reference.html` for a new rule: subtitle

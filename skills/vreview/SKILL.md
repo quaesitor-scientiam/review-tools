@@ -10,7 +10,7 @@ description: >
   that diff-only review misses. Detector scripts and the conformance matrices
   (H2, QUIC) remain at ${CLAUDE_PLUGIN_ROOT}/skills/code-review/ so every embedded path
   stays valid; run detectors all at once with
-  `bash "${CLAUDE_PLUGIN_ROOT}"/skills/code-review/run_detectors.sh`.
+  `v run "${CLAUDE_PLUGIN_ROOT}"/detectors/run_detectors.v`.
   Usage: /vreview [PR#|branch|--fix|--comment] [low|medium|high|max]
   [lite|standard|high-risk|regression]
 disable-model-invocation: false
@@ -259,9 +259,9 @@ memory, because memory does not sync.
 ## Plugin paths
 This skill ships in the `review-tools` plugin (git repo, installed at user scope).
 Every `${CLAUDE_PLUGIN_ROOT}` below is substituted by Claude Code with the plugin's
-install directory, a Windows-style path with forward slashes on Windows. Detectors
-must run under WSL on Windows (per-line subshells hang on git-bash), so convert the
-root first: `wsl -e bash -lc 'root=$(wslpath -u "<expanded root>"); cd /mnt/s/repo/<checkout> && bash "$root"/skills/code-review/run_detectors.sh <files>'`.
+install directory, a Windows-style path with forward slashes on Windows. To run the
+detectors under WSL from Windows, convert the root first:
+`wsl -e bash -lc 'root=$(wslpath -u "<expanded root>"); cd /mnt/s/repo/<checkout> && v run "$root"/detectors/run_detectors.v <files>'`.
 The commit gate (`${CLAUDE_PLUGIN_ROOT}/hooks/require_code_review.v`) and the HTML
 reference (`${CLAUDE_PLUGIN_ROOT}/reference/code-review-reference.html`) live in the
 same plugin; nothing is read from the target repo's `.claude/` directory any more.
@@ -275,7 +275,8 @@ They are built with `DETECT_V`, else `v` on `PATH`, else the checkout's own `./v
 a worktree uses the installed compiler rather than the worktree's, and a build is reused only with
 a compiler of the same content (rev 131). The compiler is read once, before the builds, so one
 replaced during a run can leave a build under the old one's key.
-On WSL/macOS `v run ...` or the thin `run_detectors.sh` work the same. Past revisions:
+On WSL/macOS `v run ...` works the same (the bash runner `run_detectors.sh` is gone since
+2026-11-30). Past revisions:
 `--at <rev> <file>`; detectors themselves never call git.
 
 ## Input
@@ -744,7 +745,7 @@ not the same exercise as Angle D's full-file read below — Angle D still asks a
 list of specific sub-questions; this pass asks none.
 
 **Run the full detector batch next, before working the angles by hand.**
-`bash "${CLAUDE_PLUGIN_ROOT}"/skills/code-review/run_detectors.sh` runs every applicable
+`v run "${CLAUDE_PLUGIN_ROOT}"/detectors/run_detectors.v` runs every applicable
 mechanical check against the diff in one pass. Detector output is a set of
 candidates requiring verification, not automatic findings — a flag still
 needs a triaged CONFIRMED/PLAUSIBLE/REFUTED disposition in Phase 2 like
@@ -895,7 +896,7 @@ platform makes this wrong?
   a zero-value and proceed? Missed on PR #27413: `all_digits(f.value)` guard added
   to `:status` parsing in `h2_conn.v`, but `got_headers = true` still fired on
   rejection — caller received `status == 0` with no error. Run the detector:
-  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_status_fallthrough.v <file>` (for a past revision: `run_detectors.sh --at <rev> <file>`)
+  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_status_fallthrough.v <file>` (for a past revision: `run_detectors.v --at <rev> <file>`)
   (exits 1 if `:status` guard is present but `got_headers = true` is reachable
   without an error return when the guard fails).
 - **Singleton wire field extracted in a loop (validate EVERY occurrence):** when a
@@ -2289,7 +2290,7 @@ declared lock. Pay special attention to:
     `c.fcv.broadcast()` — upload goroutines blocked in `fcv.wait()` on
     `s.send_dead` never woke when the server reset the stream (commit 4390e1773f).
   Run the mechanical detector for the send_window case:
-  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_missing_fcv_broadcast.v <file>` (for a past revision: `run_detectors.sh --at <rev> <file>`)
+  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_missing_fcv_broadcast.v <file>` (for a past revision: `run_detectors.v --at <rev> <file>`)
   (exits 1 if `send_window += excess` appears in `send_body_on_stream` without
   `fcv.broadcast()` before the following `fmu.unlock()`). For the broader check,
   list the full predicate of every `cv.wait()` call in the file and verify every
@@ -2390,7 +2391,7 @@ declared lock. Pay special attention to:
   `pending_ping_acks`/`pending_settings_acks` grew unbounded while a peer held the
   connection pre-preface. Missed on #28129 (dead_request_streams, 2026-08-21, see
   reference/code-review-misses.md): the detector was scoped to H2 only (`^h2_.*\.v` in
-  `run_detectors.sh`'s manifest — now `.*\.v`) AND hardcoded to receiver `c` with
+  the batch runner's manifest — now `.*\.v`) AND hardcoded to receiver `c` with
   no map-assignment pattern, so it matched literally nothing in h3_conn.v; the
   SAME bug class had already been found and fixed twice in the same function, on
   the two fields sitting right next to the missed one — an inline comment
@@ -2514,7 +2515,7 @@ declared lock. Pay special attention to:
   acquired `wmu` to write DATA — reader could shrink `peer_max_frame` + send
   SETTINGS ACK in the window, causing an oversized DATA frame after the peer
   started enforcing the new limit. Run the mechanical detector:
-  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_fmu_scope.v <file>` (for a past revision: `run_detectors.sh --at <rev> <file>`)
+  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_fmu_scope.v <file>` (for a past revision: `run_detectors.v --at <rev> <file>`)
   (exits 1 if `c.fmu.unlock()` precedes `c.wmu.lock()+H2DataFrame` in
   `send_body_on_stream` with no intervening `return` or `fmu.lock()`).
 - **wmu→fmu recheck completeness (all fmu-protected state) — a Matrix 3 instance:** When a `wmu→fmu`
@@ -2529,7 +2530,7 @@ declared lock. Pay special attention to:
   not `s.send_window`; an INITIAL_WINDOW_SIZE reduction in the window drove
   `s.send_window` negative after the debit, causing DATA to exceed the peer's new
   stream window → FLOW_CONTROL_ERROR. Run the mechanical detector:
-  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_initial_window_recheck.v <file>` (for a past revision: `run_detectors.sh --at <rev> <file>`)
+  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_initial_window_recheck.v <file>` (for a past revision: `run_detectors.v --at <rev> <file>`)
   (exits 1 if the wmu→fmu block in `send_body_on_stream` lacks an `s.send_window < 0`
   guard).
 - **A reader-side recheck only closes a TOCTOU if the WRITER serializes too —
@@ -2559,7 +2560,7 @@ declared lock. Pay special attention to:
   per-iteration `fmu.lock/read/unlock` re-reads — but the first multi-frame HEADERS
   write (immediately before the loop) still used the stale `max` snapshot from
   function entry. Run the mechanical detector:
-  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_headers_max_reread.v <file>` (for a past revision: `run_detectors.sh --at <rev> <file>`)
+  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_headers_max_reread.v <file>` (for a past revision: `run_detectors.v --at <rev> <file>`)
   (exits 1 if the first multi-frame HEADERS write in `send_header_block_locked` has
   no `fmu` re-read between the function-entry snapshot and the write).
 - **Swallowed write-error windows:** For each `or {}` on a write/IO operation, ask:

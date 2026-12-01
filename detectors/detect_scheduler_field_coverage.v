@@ -9,7 +9,7 @@
 //
 // Usage:
 //   detect_scheduler_field_coverage <file> [base_copy_or_empty]
-//     auto-detect mode (what run_detectors.sh calls): finds the aggregator fn and
+//     auto-detect mode (what run_detectors.v calls): finds the aggregator fn and
 //     infers its receiver struct.
 //   detect_scheduler_field_coverage <file> <struct_name> <fn_name> [base_copy]
 //     explicit mode, for Phase-R testing against a specific struct/fn pair.

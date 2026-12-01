@@ -6,7 +6,7 @@
 // (an entry containing `'<file>',`). Otherwise docker-ubuntu-musl CI fails to compile it.
 //
 // Files outside vlib/net/quic/*_test.v are a no-op pass. The skip list is read
-// relative to the CURRENT DIRECTORY (run_detectors.sh cd's to the repo root).
+// relative to the CURRENT DIRECTORY (run_detectors.v cd's to the repo root).
 //
 // Usage: detect_quic_test_missing_openssl_gate <file> [base_copy_or_empty]
 //   The second argument is accepted and never scanned.
