@@ -5,5 +5,6 @@
   "author": {
     "name": "Richard Wheeler"
   },
+  "license": "MIT",
   "keywords": ["vlang", "code-review", "detectors", "http2", "quic"]
 }

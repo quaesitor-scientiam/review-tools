@@ -188,3 +188,9 @@ The first commit is a verbatim copy of the canonical files as of 2026-10-18:
 Later commits (in order): fixture suite (`tests/`), Claude Code plugin packaging
 (`.claude-plugin/`), retirement of `sync_skills.sh`, runner-owns-git rewrite of
 `run_detectors.sh` (deleted on 2026-11-30), and the port of detectors to V (`detectors/*.v`).
+
+## License
+
+MIT; see [LICENSE](LICENSE). The RFC texts in `skills/code-review/rfc-texts/` are
+copies of IETF documents and keep their own terms (the IETF Trust's Legal Provisions,
+<https://trustee.ietf.org/license-info>); the MIT license does not cover them.
