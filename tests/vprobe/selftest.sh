@@ -26,43 +26,7 @@ if ! grep -q '^const limit_secs = 3$' "$tmp/vprobe_short.v" ||
   echo "FAIL: cannot build probes/vprobe.v with a 3 s limit (is it still \`const limit_secs = 600\`?)"
   exit 1
 fi
-fails=0
-cases=0
-
-# expect <case> <wanted exit> <output file> <actual exit>
-expect_exit() {
-  cases=$((cases + 1))
-  if [ "$4" != "$2" ]; then
-    echo "FAIL $1: exit $4, wanted $2"
-    sed 's/^/    | /' "$3" | head -12
-    fails=$((fails + 1))
-  fi
-}
-# has <case> <output file> <extended regex that must match>
-has() {
-  cases=$((cases + 1))
-  if ! grep -Eq -- "$3" "$2"; then
-    echo "FAIL $1: no line matches: $3"
-    sed 's/^/    | /' "$2" | head -12
-    fails=$((fails + 1))
-  fi
-}
-# lacks <case> <output file> <extended regex that must not match>
-lacks() {
-  cases=$((cases + 1))
-  if grep -Eq -- "$3" "$2"; then
-    echo "FAIL $1: a line matches: $3"
-    grep -E -- "$3" "$2" | sed 's/^/    | /' | head -4
-    fails=$((fails + 1))
-  fi
-}
-same_file() {
-  cases=$((cases + 1))
-  if [ "$(cat "$2")" != "$3" ]; then
-    echo "FAIL $1: $2 was not restored"
-    fails=$((fails + 1))
-  fi
-}
+. "$here/checks.sh"
 
 # ---------------------------------------------------------------- mutate
 m="$tmp/m"
@@ -343,6 +307,20 @@ echo '{"base": "'$x'/base.sh", "head": "'$x'/head.sh", "cmd": "sh {bin} {root}",
 "$P" matrix "$x/control.json" > "$x/control.out" 2>&1
 expect_exit control 1 "$x/control.out" $?
 has control "$x/control.out" 'DIFF exit: base 0, head 3'
+
+# With `prepare` every cell starts from a copy of the tree it built, with that tree's content at
+# the root itself, not one folder down. The command fails where the marker is missing.
+cat > "$x/marker.sh" <<'EOF'
+[ -f "$1/tree_marker" ] || { echo "marker missing"; exit 3; }
+rm -rf "$1/cache"
+EOF
+echo '{"base": "'$x'/marker.sh", "head": "'$x'/marker.sh", "cmd": "sh {bin} {root}",
+  "prepare": "mkdir -p {root}/cache && echo m > {root}/tree_marker", "work": "'$x'/work_prepare",
+  "places": ["private: cache"]}' > "$x/prepare.json"
+"$P" matrix "$x/prepare.json" > "$x/prepare.out" 2>&1
+expect_exit prepare 0 "$x/prepare.out" $?
+has prepare "$x/prepare.out" 'user: base exit 0, removed [1-9][0-9]* paths; head exit 0'
+has prepare "$x/prepare.out" '\(0 flagged, [1-9][0-9]* same\)'
 
 # The work folder must be the probe's own: an existing `root` in a foreign folder is not deleted.
 mkdir -p "$x/foreign/root"

@@ -173,7 +173,8 @@ was not run in that config folder; the names are as a session shows them on the 
 written on, which was installed the same way. Not tried: a machine with no V.
 
 [MIGRATION.md](MIGRATION.md) has what the plugin replaced. Run the detector fixture suite with `bash tests/run_fixtures.sh` (see `tests/README.md`). Run the
-probe self-test with `bash tests/vprobe/selftest.sh [path/to/v]` on Linux, WSL or macOS.
+probe self-test with `bash tests/vprobe/selftest.sh [path/to/v]` on Linux, WSL or macOS, and its
+root-mode cases as root with `bash tests/vprobe/root_selftest.sh <account> [path/to/v]`.
 
 For OpenCode (skills + `/vreview` slash commands, no Claude Code needed),
 see [OPENCODE.md](OPENCODE.md).

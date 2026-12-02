@@ -95,8 +95,20 @@ that changed since a base file, a held-open window, a line one copy prints about
 not there, a per-caller gap, a check one sibling site has and the other lacks. Since rev 129 it
 also checks the work folder vprobe makes when a spec names none, for `matrix` and `asm`: mode
 700, a random part in its name, a folder or link planted at the old name `vprobe_<pid>` left
-alone, and the folder gone after a run and after a failed one. The kinds that need root (another
-account's file, folder or link) are not run by it.
+alone, and the folder gone after a run and after a failed one. It also checks that a spec with
+`prepare` starts every cell from a copy of that tree. The kinds that need root (another account's
+file, folder or link) are not run by it.
+
+`tests/vprobe/root_selftest.sh <account> [path/to/v]`, run as root, runs a matrix spec in root
+mode with `<account>` as its `user`, and checks what only root mode does:
+
+- the account's commands run with its own ids;
+- the tree, down to the file outside the place, and every folder object with the file in it, are
+  handed to their owner;
+- every kind, the other account's and root's included, is placed and run.
+
+`selftest.sh` cannot run as root, since its specs have no `user`. Neither script runs in CI.
+
 Every case states the line the probe must print and its exit code, so a probe that gives the wrong
 verdict, or ends "nothing flagged" for something it did not run, fails. It needs a POSIX shell
 (Linux, WSL or macOS). It is separate from `run_fixtures.sh`, which covers the detectors only.
