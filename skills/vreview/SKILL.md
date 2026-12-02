@@ -4165,6 +4165,17 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   round 10, 2026-11-21): four specs side by side on `/mnt/s` reported 63 mutants (15 or 16 a
   spec) killed by the time limit while 4 unmutated runs a spec also ended there; rerun on ext4
   copies, the same four specs had 60 survivors where the first run showed 34.
+  **A kill at the time limit is a test without a bound (rev 156).** When a mutant is killed only
+  by the time limit and the unmutated run ends well before it, the test that would have caught
+  the mutant reached an input with no bound: a walk of a whole drive, a wait with no deadline, a
+  retry with no end. Name that input, then either give the case a row of its own that fails fast
+  (a bounded tree, a deadline), or make the code refuse the input before the unbounded part, so
+  that the mutant becomes equivalent; write which in the mutation log. A kill that costs a drive
+  walk is not one a CI run will make. Missed on vlang branch `os-walk-ext-dir-windows`
+  (adversarial round 1, 2026-12-01): with the root check of `walk_ext_windows` removed, the empty
+  root listed `\*`, the root of the current drive, and the only failing row failed after walking
+  it. The log read `KILLED | ... TIME LIMIT` against an unmutated run of under two seconds, and
+  the skeptical review named it and changed nothing.
 - **The mutants come from the diff: `changed_from`, and three more generated kinds (rev 110).**
   **`changed_from` is required, and loops are cut (rev 111).** `vprobe mutate` now refuses a
   spec with `source` and no `changed_from` (use an empty file for a new file). It also
