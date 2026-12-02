@@ -3479,6 +3479,33 @@ changes:
   2026-11-20, 2 findings): the candidate list told Windows users a default folder "will be
   moved aside", which a Windows build never does; and the docs said a `..` after a link is
   taken as the system takes it, which `v up` undid before the wipe ran.
+- **A sentence that says when a value is given is read back from the value (rev 159).** "Code X
+  when C" is also read "code X only when C". List every way the code can end in X: each call
+  whose failure the function passes on as X, each mapping to X, and for each of them the causes
+  of that failure that hard rule 5 lists (gone, too long, access denied, a name the system reads
+  differently). Run each cause on base and head. A cause the sentence does not name gets its
+  own sentence, or a run that shows it does not reach X. The comment ledger checks the
+  sentence from both ends: a row for C giving X is half the row. And every comment of the
+  branch that says what base does, test files included, is run on base in this pass, whichever
+  pass wrote it: the ledger covers the branch's comment lines, not only those this pass's fix
+  added (hard rule 6). Missed on vlang branch `os-walk-ext-dir-windows` (adversarial round 4,
+  2026-12-02, 2 of 4 findings): the walk_dir doc said a listing error has noent "when it or a
+  directory above it is gone"; the ledger row ran a removed folder and a removed parent, while a
+  folder `x.` with no `x` beside it, and a path over the length limit with long paths off, both
+  exist and give noent. A test comment from round 3 said master "reported the files of `gsp`
+  under both"; no pass ran it, and master lists `gsp ` correctly.
+- **A difference from base needs the user's decision, quoted with its question (rev 159).** A
+  record, brief or review that says "the user decided" quotes the question and the answer word
+  for word. A paraphrase is not a decision. Before a pass, list each output where head differs
+  from base (Angle B, and the base-vs-head rows of hard rule 4), and match each to a quoted
+  question that named that kind of output. A difference that no question named goes to the
+  user, also when the docs already state it: a doc sentence the author wrote is not the user's
+  answer. Missed on vlang branch `os-walk-ext-dir-windows` (adversarial round 4, 2026-12-02):
+  the record said the user decided that walk_ext's paths stay "byte for byte" as master's. The
+  question had asked how paths are spelled from the root, so the docs' exception for names that
+  end in a space below the root was never put to the user. The round's finders read the
+  paraphrase as a rule and the docs as a breach of it; three of its six confirmed candidates
+  were this one question.
 
 **Artifact:** for every doc comment touched or introduced this diff that
 states a parameter's composition or a MUST-order rule, one line: the
@@ -4003,6 +4030,18 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   and a folder listed before the callback was called for it, each passed both test files.
   With a folder held open with delete access, or one that denies read-extended-attributes, the
   first two list nothing where base lists the folder.
+- **Each line that sets what a function returns gets a hand mutant (rev 159).** `vprobe
+  mutate` changes conditions, loops, releases and fields; it does not change the value an
+  assignment gives. For each line of a changed function that sets a value the function returns
+  or reports (an error code, a kind, a flag), one hand mutant that sets a value nothing else
+  gives (`failed = 424242`). Read its killer by name, and check that the test fails for that
+  line: a test that expects the same value from an earlier line of the path (the open's own
+  code, where a later line maps to that code too) passes with the mapping gone. A line no test
+  reaches through its own path gets a test that does, or a fixture shown not to exist. Missed
+  on vlang branch `os-walk-ext-dir-windows` (adversarial round 4, 2026-12-02): both `failed =
+  error_code_notdir` lines of walk_list_with_name set to 424242 passed every test file. The
+  three test rows that expect 267 got it from the failed open itself, which gives 267 for a
+  file; the record had said the mapping was covered, by reading.
 - **Each system call is made to fail once (rev 135).** One hand mutant per OS or library call
   the diff adds, beside the constant mutants of rev 128: the call's result is replaced by its
   failure value (and, for a call that fills a buffer, the buffer left as it was). Run the
