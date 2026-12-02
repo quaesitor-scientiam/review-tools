@@ -611,7 +611,7 @@ fn test_generate_mutants_names_the_first_function_that_is_not_there() {
 		panic(err)
 	}
 	vprobe := os.join_path(os.dir(@FILE), 'vprobe.v')
-	res := os.execute('${os.quoted_path(@VEXE)} -w run ${os.quoted_path(vprobe)} mutate ${os.quoted_path(spec)} --list')
+	res := os.exec([@VEXE, '-w', 'run', vprobe, 'mutate', spec, '--list'])
 	assert res.exit_code == 2, res.output
 	assert res.output.contains('no function gone_one in'), res.output
 }

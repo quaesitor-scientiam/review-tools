@@ -28,7 +28,7 @@ const sleeper = os.join_path(os.vtmp_dir(), sleeper_name)
 
 // sleepers counts the copies of the sleeper that are running.
 fn sleepers() int {
-	r := os.execute('tasklist /FI "IMAGENAME eq ${sleeper_name}" /NH')
+	r := os.exec(['tasklist', '/FI', 'IMAGENAME eq ${sleeper_name}', '/NH'])
 	return r.output.count(sleeper_name)
 }
 
@@ -43,14 +43,14 @@ fn testsuite_begin() {
 		run_limited_windows(sleep_cmd(60), 600000)
 		exit(0)
 	}
-	os.execute('taskkill /F /IM ${sleeper_name}')
+	os.exec(['taskkill', '/F', '/IM', sleeper_name])
 	os.cp(os.join_path(os.getenv('SystemRoot'), 'System32', 'PING.EXE'), sleeper) or {
 		panic('cannot copy ping.exe: ${err}')
 	}
 }
 
 fn testsuite_end() {
-	os.execute('taskkill /F /IM ${sleeper_name}')
+	os.exec(['taskkill', '/F', '/IM', sleeper_name])
 	os.rm(sleeper) or {}
 }
 
@@ -70,14 +70,43 @@ fn test_kernel32_has_the_job_functions() {
 	assert api.query != unsafe { nil }
 }
 
+// The expected results are what the deprecated `os.execute` gave for these lines on Windows 11,
+// recorded on 2026-12-02.
 fn test_a_command_runs_as_os_execute_runs_it() {
-	for c in ['echo hello "quoted world"', 'cmd /c exit 3', 'cmd /c exit 300',
-		'echo out & echo err 1>&2', 'echo %USERPROFILE%', 'nonexistent_cmd_xyz', 'echo ./x'] {
-		e := os.execute(c)
+	for c, want in {
+		'echo hello "quoted world"': os.Result{
+			exit_code: 0
+			output:    'hello "quoted world"\r\n'
+		}
+		'cmd /c exit 3':             os.Result{
+			exit_code: 3
+			output:    ''
+		}
+		'cmd /c exit 300':           os.Result{
+			exit_code: 300
+			output:    ''
+		}
+		'echo out & echo err 1>&2':  os.Result{
+			exit_code: 0
+			output:    'out \r\nerr \r\n'
+		}
+		'echo %USERPROFILE%':        os.Result{
+			exit_code: 0
+			output:    os.getenv('USERPROFILE') + '\r\n'
+		}
+		'echo ./x':                  os.Result{
+			exit_code: 0
+			output:    '.\\x\r\n'
+		}
+	} {
 		l := run_limited(c)
-		assert l.exit_code == e.exit_code, c
-		assert l.output == e.output, c
+		assert l.exit_code == want.exit_code, c
+		assert l.output == want.output, c
 	}
+	// cmd.exe's message is in the system's language, so only its start is fixed.
+	l := run_limited('nonexistent_cmd_xyz')
+	assert l.exit_code == 1
+	assert l.output.starts_with("'nonexistent_cmd_xyz' "), l.output
 }
 
 fn test_a_hung_command_ends_with_124_and_its_tree() {

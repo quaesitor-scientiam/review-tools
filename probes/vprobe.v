@@ -2,8 +2,7 @@
 // account, a second copy of the program, a mutated line) is applied unevenly from one review to
 // the next. These probes run the case and print what happened, so the row is measured.
 //
-// Usage (`-w` hides the compiler's warnings: the probe uses `os.execute` on purpose, since a spec
-// holds shell commands):
+// Usage (`-w` hides the compiler's warnings):
 //   v -w run probes/vprobe.v matrix <spec.json> [--all]
 //   v -w run probes/vprobe.v race   <spec.json>
 //   v -w run probes/vprobe.v mutate <spec.json> [--list]
@@ -444,8 +443,8 @@ fn new_ctx(spec Spec) Ctx {
 		if spec.user == '' {
 			fail('started as root: the spec needs "user", the account that owns the tree')
 		}
-		u := os.execute('id -u ${quoted(spec.user)}')
-		g := os.execute('id -g ${quoted(spec.user)}')
+		u := os.exec(['id', '-u', spec.user])
+		g := os.exec(['id', '-g', spec.user])
 		uid_text := u.output.trim_space()
 		gid_text := g.output.trim_space()
 		if u.exit_code != 0 || g.exit_code != 0 || uid_text == '' || gid_text == ''
@@ -457,7 +456,7 @@ fn new_ctx(spec Spec) Ctx {
 		if uid == 0 {
 			fail('"user" is root: name the ordinary account that owns the tree')
 		}
-		os.execute('chmod 755 ${quoted(work)}')
+		os.exec(['chmod', '755', work])
 	}
 	os.chdir(work) or {}
 	return Ctx{
@@ -483,7 +482,7 @@ fn (c Ctx) expand(cmd string, bin string) string {
 
 fn (c Ctx) own(path string) {
 	if c.root_mode {
-		os.execute('chown -Rh ${c.uid}:${c.gid} ${quoted(path)}')
+		os.exec(['chown', '-Rh', '${c.uid}:${c.gid}', path])
 	}
 }
 
@@ -505,9 +504,10 @@ fn (c Ctx) run(account string, cmd string, tag string) os.Result {
 		}
 		os.chmod(script, 0o755) or {}
 		if c.root_mode && account == 'user' {
-			return os.execute('timeout -k 10 ${limit_secs} setpriv --reuid=${c.uid} --regid=${c.gid} --init-groups sh ${quoted(script)}')
+			return os.exec(['timeout', '-k', '10', '${limit_secs}', 'setpriv', '--reuid=${c.uid}',
+				'--regid=${c.gid}', '--init-groups', 'sh', script])
 		}
-		return os.execute('timeout -k 10 ${limit_secs} sh ${quoted(script)}')
+		return os.exec(['timeout', '-k', '10', '${limit_secs}', 'sh', script])
 	}
 }
 
@@ -515,7 +515,7 @@ fn remove_tree(path string) {
 	$if windows {
 		os.rmdir_all(path) or {}
 	} $else {
-		os.execute('rm -rf ${quoted(path)}')
+		os.exec(['rm', '-rf', path])
 	}
 }
 
@@ -524,7 +524,7 @@ fn copy_tree(from string, to string) {
 		os.cp_all(from, to, true) or { fail('cannot copy ${from}: ${err}') }
 	} $else {
 		os.mkdir_all(to) or {}
-		res := os.execute('cp -a ${quoted(from)}/. ${quoted(to)}/')
+		res := os.exec(['cp', '-a', '${from}/.', '${to}/'])
 		if res.exit_code != 0 {
 			fail('cannot copy ${from}: ${res.output}')
 		}
@@ -674,11 +674,12 @@ fn (c Ctx) place_object(object string, kind string) ! {
 				// Made by root and handed over: the link is the other account's, what it points to
 				// is not. The owner is checked below, since `chown -h` is not reliable everywhere.
 				os.symlink(target, object)!
-				os.execute('chown -h ${other_uid}:${other_uid} ${quoted(object)}')
+				os.exec(['chown', '-h', '${other_uid}:${other_uid}', object])
 			} else if c.root_mode {
 				// Made as the user: `chown -h` leaves the owner of a link to a folder unchanged on
 				// some systems (uutils coreutils) and still exits 0.
-				res := os.execute('setpriv --reuid=${c.uid} --regid=${c.gid} --init-groups ln -s ${quoted(target)} ${quoted(object)}')
+				res := os.exec(['setpriv', '--reuid=${c.uid}', '--regid=${c.gid}', '--init-groups',
+					'ln', '-s', target, object])
 				if res.exit_code != 0 {
 					return error('ln -s as the user failed: ${first_line(res.output)}')
 				}
@@ -702,7 +703,7 @@ fn (c Ctx) place_object(object string, kind string) ! {
 	}
 	if !kind.contains('link_') {
 		group := if wanted == c.uid { c.gid } else { wanted }
-		os.execute('chown -R ${wanted}:${group} ${quoted(object)}')
+		os.exec(['chown', '-R', '${wanted}:${group}', object])
 	}
 	// A cell whose object has the wrong owner would report a difference that is the probe's.
 	st := os.lstat(object)!
@@ -1036,31 +1037,20 @@ fn cmd_matrix(spec Spec, show_all bool) int {
 	return if flagged > 0 || skipped.len > 0 || control_problems > 0 { 1 } else { 0 }
 }
 
-// bounded wraps a command in `timeout`, which sends SIGTERM to the command's process group (the
-// command and what it started) after `limit_secs`, and SIGKILL 10 s later if the command is still
-// there: to the whole group with GNU coreutils, to the command's own process only with uutils
-// (see the header). On Windows the command is returned as it is: `run_limited_windows` bounds it
-// when it runs.
-fn bounded(cmd string) string {
-	$if windows {
-		return cmd
-	} $else {
-		return 'timeout -k 10 ${limit_secs} sh -c ${quoted(cmd)}'
-	}
-}
-
 // run_limited runs a command from the spec and returns its exit code and output. Every spec
-// command runs here, except `Ctx.run`'s, which carry the same `timeout` in their own line. One
+// command runs here, except `Ctx.run`'s, which carry the same `timeout` in their own call. One
 // still running after `limit_secs` is ended together with the processes it started (`v` ->
 // vtest -> the test program, a C compiler), and the result is exit 124 with the output so far
-// (137 when `timeout` had to send SIGKILL). On Linux and macOS that is `bounded`, which can
-// leave a process that ignores SIGTERM (see the header); on Windows a Job Object
-// (`run_limited_windows`).
+// (137 when `timeout` had to send SIGKILL). On Linux and macOS the command runs as `sh -c` under
+// `timeout`, which sends SIGTERM to the command's process group (the command and what it started)
+// after `limit_secs`, and SIGKILL 10 s later if the command is still there: to the whole group with
+// GNU coreutils, to the command's own process only with uutils, so a process that ignores SIGTERM
+// can be left (see the header). On Windows a Job Object (`run_limited_windows`).
 fn run_limited(cmd string) os.Result {
 	$if windows {
 		return run_limited_windows(cmd, limit_secs * 1000)
 	} $else {
-		return os.execute(bounded(cmd))
+		return os.exec(['timeout', '-k', '10', '${limit_secs}', 'sh', '-c', cmd])
 	}
 }
 
@@ -1297,7 +1287,7 @@ fn run_limited_windows(cmd string, limit_ms int) os.Result {
 				if in_job {
 					api.terminate(job, 124)
 				} else {
-					os.execute('taskkill /T /F /PID ${pi.dw_process_id}')
+					os.exec(['taskkill', '/T', '/F', '/PID', '${pi.dw_process_id}'])
 				}
 				break
 			}
@@ -1328,7 +1318,7 @@ fn run_limited_windows(cmd string, limit_ms int) os.Result {
 			output:    output
 		}
 	} $else {
-		return os.execute(cmd)
+		return os.exec(['sh', '-c', cmd])
 	}
 }
 
