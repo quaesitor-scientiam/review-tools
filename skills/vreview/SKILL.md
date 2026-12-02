@@ -4675,6 +4675,22 @@ For every diff that adds or widens a rejection:
   before the PR. A parity match with a sibling that has never been through
   this angle is evidence of consistency, not of correctness: run the
   vocabulary list against the sibling too.
+- **An exemption reaches every check its input passes, each judged by its own question (rev
+  155).** When the diff stops reporting an input in one check (an instruction that cannot change
+  its register is not a write), list every other check the same input goes through (the flags,
+  a width, a label) and decide each one from the tool's reference, not from the first check's
+  answer: a different fact may decide it. A shift by a count the CPU masks to zero leaves the
+  flags alone; an add of zero, or an `or` of a register with itself, still sets them. Each
+  input and check is a row of the acceptance-regression table, with a program run through both
+  builds. A test row that adds a declaration only to quiet another check (a `cc` in the
+  clobbers, a cast, a lock taken for the test) measures one check: give the same input a row
+  without it too. `vprobe siblings` does not find this miss, as the two checks need different
+  conditions, not the same call. Missed on vlang/v PR 31407 (maintainer review, 2026-12-01):
+  a shift by zero or by 64 without `cc` was refused for setting the flags. Two commits taught
+  the register check that such a shift changes nothing; every one of their test rows declared
+  `cc`, and the one row without it used `orq` of a register with itself, which does set the
+  flags, so nothing asked the flags question for a shift. The flags rule had refused it since
+  2026-10-29, through every round.
 
 **Artifact: acceptance-regression table.** One row per vocabulary entry, never
 several entries in a row: `entry — where the old code accepts it (file:line) — valid
