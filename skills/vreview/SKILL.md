@@ -4263,6 +4263,17 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the program does over time, and the probe refuses that kind for a dropped release. Missed on vlang branch `os-walk-windows-reuse-find-attrs`
   (adversarial round 1, 2026-11-20): the walk without its `C.FindClose` passed every test,
   and the generated list had no mutant for it because a release is not a condition.
+- **A test undoes a change to the machine right after the step that needs it (rev 157).** In V
+  a panic ends the program without running its defers, and an `or { panic(err) }` in a helper
+  or a fault in the code under test is a panic. A test that changes something its folder's
+  removal does not undo (a deny entry, an attribute that blocks removal, a mount, a junction
+  out of its folder, an environment variable another test reads) undoes it right after the
+  step that needs it, before any assert, and keeps the `defer` as a second line. Check it by
+  breaking the code so that it panics inside that window and looking at what is left. Missed
+  on vlang branch `os-walk-ext-dir-windows` (adversarial round 2, 2026-12-01): a test denied
+  the listing of a folder and removed the deny in a `defer` only; a mutant that panicked
+  during the walk left the deny and a junction behind, and the session folder could not be
+  removed.
 - **A new test file is built with every compiler the project's CI uses (rev 115).** Read the
   CI configuration for the compiler flags of each job that runs the tests (in vlang, `VFLAGS`
   in `.github/workflows/*.yml`, for example `-cc tcc -no-retry-compilation`, `-cc msvc`,
