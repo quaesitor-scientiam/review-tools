@@ -112,9 +112,8 @@ v run detectors/detect_lenient_parse.v \
 # expect exit 1 (UNGUARDED); the known_good twin exits 0
 ```
 
-The full detector fixture suite (`bash tests/run_fixtures.sh`) needs a POSIX
-shell (Linux, WSL or macOS) plus `timeout` and `git`; see `tests/README.md`.
-On Windows prefer WSL.
+The full detector fixture suite (`v tests/run_fixtures.vsh`) needs `v` and `git`;
+see `tests/README.md`. On Windows it leaves out the runner smoke test and says so.
 
 ## Why no skill edits
 

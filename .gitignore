@@ -19,4 +19,6 @@ Thumbs.db
 /tests/require_trace/run
 /tests/require_code_review/run
 /tests/install_answer_rules/run
+/tests/run_fixtures
+/tests/fixture_suite/run
 /tools/install_answer_rules

@@ -1,0 +1,1067 @@
+#!/usr/bin/env -S v
+
+// run_fixtures.vsh: the Phase-R fixture suite for every detector in detectors/.
+//
+// Each detector has tests/<detector-name>/known_bad/<case>/ and known_good/<case>/
+// directories. A case directory is a miniature working tree: the suite starts the
+// detector in it (or in a throwaway git repo built from it) and checks the exit code:
+// 1 for known_bad, 0 for known_good. A detector replaced by a no-op (always exit 0)
+// therefore FAILS on every known_bad case.
+//
+// Per-case control files (all optional):
+//   args        one detector argument per line. Default: every regular file in the
+//               case dir (sorted), relative to the case dir. An EMPTY args file means
+//               "no arguments" (for detectors with a hardcoded target path).
+//   needs_git   build a throwaway git repo: `master` has an empty baseline commit,
+//               branch `feature` adds the case files.
+//   expect_rc   override the expected exit code (default 1 for known_bad, 0 for
+//               known_good). Use for enumerate-and-verify tools that never exit 1.
+//   expect_out  a pattern that some line of the detector's stdout or stderr must match
+//               (known_bad) or that no line may match (known_good). It is read by V's
+//               regex.pcre, one line at a time; a POSIX class such as [[:space:]] fails
+//               the case, because that module reads it as no match.
+//
+// A case whose output has a line starting `V panic: ` fails, whatever its exit code: a V
+// program that panics exits 1, the code for "flagged" (rev 152).
+//
+// Usage: v tests/run_fixtures.vsh [detector-name ...]
+//   No args: run every fixtured detector, fail for any detectors/detect_*.v that has neither
+//   a tests/ dir nor a row in tests/UNFIXTURED.md or that calls git, and run the smoke checks
+//   of detectors/run_detectors.v on throwaway repos. The smoke checks plant shell scripts and
+//   use links, a FIFO and file modes, so on Windows they are left out and the run says so.
+//   FIXTURE_SMOKE_ONLY=1 with no args: skip the per-detector cases.
+//   VERBOSE=1 prints every case that passes; FIXTURE_TIMEOUT is the limit per case in
+//   seconds (60); FIXTURE_WORK names the scratch folder, which is removed at the end.
+// The compiler for the detectors is $DETECT_V, else `v` on PATH.
+// Exit: 0 all green, 1 any failure, 2 the scratch folder cannot be made.
+import os
+import time
+import crypto.sha256
+import regex.pcre
+
+const here = os.real_path(@DIR).replace('\\', '/')
+const root = os.dir(here)
+const is_windows = os.user_os() == 'windows'
+const control_files = ['args', 'needs_git', 'expect_rc', 'expect_out']
+const git_as = ['-c', 'user.name=fixture', '-c', 'user.email=f@x', '-c', 'commit.gpgsign=false']
+const flag_lp = r'FLAG\] detect_lenient_parse'
+const docs_flag = r'FLAG\] detect_external_behavior_claims\.v +RESULT: 1 new'
+const docs_line = r'\| +line 2: Docs line added on feature\.'
+const wt_flag = r'FLAG\] detect_external_behavior_claims\.v +RESULT: 2 new'
+const noarg_count = r'run_detectors: 4 target file\(s\), base '
+const docs_at_ok = r'\[ OK \] detect_external_behavior_claims\.v'
+
+struct Ran {
+	rc  int
+	out string
+}
+
+// Runner is how a smoke check starts the batch runner: the program and its leading
+// arguments, the environment variables set for it, whether it runs with no DETECT_V, and the
+// folder below the repo it starts in.
+struct Runner {
+	cmd  []string
+	env  map[string]string
+	bare bool
+	sub  string
+}
+
+struct Suite {
+mut:
+	pass     int
+	fail     int
+	skip     int
+	failures []string
+	work     string
+	vexe     string
+	vid      string
+	r        string
+	runner   Runner
+	verbose  bool
+	limit    time.Duration
+	limit_s  int
+}
+
+// stderr_of reads the stderr of `p` to its end.
+fn stderr_of(mut p os.Process) string {
+	return p.stderr_slurp()
+}
+
+// stdout_of reads the stdout of `p` to its end.
+fn stdout_of(mut p os.Process) string {
+	return p.stdout_slurp()
+}
+
+// base_env is this run's environment without the two variables that would point git at
+// another repository than the folder a case starts in.
+fn base_env() map[string]string {
+	mut env := os.environ()
+	env.delete('GIT_DIR')
+	env.delete('GIT_WORK_TREE')
+	return env
+}
+
+// run starts `cmd` in `dir` with `env` and returns its exit code and its stdout followed by
+// its stderr. A program still running after `limit` is ended and its code is then 124. A
+// program that is not there gives 127.
+fn run(dir string, cmd []string, env map[string]string, limit time.Duration) Ran {
+	// A bare name is looked up on PATH; a path is taken as it is given.
+	exe := os.find_abs_path_of_executable(cmd[0]) or { '' }
+	if !os.is_file(exe) {
+		return Ran{127, '${cmd[0]}: no such program'}
+	}
+	mut p := os.new_process(exe)
+	p.set_args(cmd[1..].clone())
+	p.set_work_folder(dir)
+	p.set_environment(env)
+	p.set_redirect_stdio()
+	p.run()
+	err_reader := spawn stderr_of(mut p)
+	out_reader := spawn stdout_of(mut p)
+	watch := time.new_stopwatch()
+	for p.is_alive() && watch.elapsed() < limit {
+		time.sleep(2 * time.millisecond)
+	}
+	late := p.is_alive()
+	// Only then: on Windows, ending a program that has just ended can change its exit code.
+	if late {
+		p.signal_kill()
+	}
+	out := out_reader.wait()
+	errs := err_reader.wait()
+	p.wait()
+	code := if late { 124 } else { p.code }
+	p.close()
+	return Ran{code, out + errs}
+}
+
+// lines_of gives the lines of `out`, and one empty line for an empty output.
+fn lines_of(out string) []string {
+	lines := out.split_into_lines()
+	return if lines.len == 0 { [''] } else { lines }
+}
+
+// any_line says whether some line of `out` matches `pattern`. It fails for a pattern with a
+// POSIX class, which regex.pcre would read as no match, and for one that does not compile.
+fn any_line(pattern string, out string) !bool {
+	if pattern.contains('[[:') {
+		return error('the pattern has a POSIX class ([[:name:]]), which regex.pcre does not read')
+	}
+	re := pcre.compile(pattern) or {
+		return error('the pattern does not compile: ${err.msg()}')
+	}
+	return lines_of(out).any(found(re, it))
+}
+
+// found says whether `re` matches somewhere in `line`.
+fn found(re &pcre.Regex, line string) bool {
+	re.find(line) or { return false }
+	return true
+}
+
+// show prints the first `n` lines of `out` under a failed case.
+fn show(out string, n int) {
+	lines := lines_of(out)
+	for i, line in lines {
+		if i >= n {
+			break
+		}
+		println('         | ${line}')
+	}
+}
+
+// case_files lists the regular files below `dir` that are no control file, as full paths
+// with forward slashes, sorted.
+fn case_files(dir string) []string {
+	mut files := []string{}
+	names := os.ls(dir) or { return files }
+	for name in names {
+		path := '${dir}/${name}'
+		// Not followed: a link is neither a folder to enter nor a regular file.
+		kind := (os.lstat(path) or { continue }).get_filetype()
+		if kind == .directory {
+			files << case_files(path)
+		} else if kind == .regular && name !in control_files {
+			files << path
+		}
+	}
+	files.sort()
+	return files
+}
+
+// git runs git in `dir` and says whether it succeeded.
+fn git(dir string, args []string) bool {
+	mut cmd := ['git']
+	cmd << args
+	return run(dir, cmd, base_env(), 60 * time.second).rc == 0
+}
+
+// commit_all commits everything in `dir` under the message `msg`.
+fn commit_all(dir string, msg string) bool {
+	mut commit := git_as.clone()
+	commit << ['commit', '-q', '-m', msg]
+	return git(dir, ['add', '-A']) && git(dir, commit)
+}
+
+// put writes `text` to `path`, making its folder, and says whether that worked.
+fn put(path string, text string) bool {
+	os.mkdir_all(os.dir(path)) or { return false }
+	os.write_file(path, text) or { return false }
+	return true
+}
+
+// add appends `text` to the file `path` and says whether that worked.
+fn add(path string, text string) bool {
+	old := os.read_file(path) or { return false }
+	return put(path, old + text)
+}
+
+// copy_to copies the file `from` to `to`, making the folder of `to`.
+fn copy_to(from string, to string) bool {
+	os.mkdir_all(os.dir(to)) or { return false }
+	os.cp(from, to) or { return false }
+	return true
+}
+
+fn (mut s Suite) ok(name string, detail string) {
+	s.pass++
+	if s.verbose {
+		println('  [ OK ] ${name}${detail}')
+	}
+}
+
+fn (mut s Suite) bad(name string, why string) {
+	s.fail++
+	s.failures << '${name}: ${why}'
+	println('  [FAIL] ${name}: ${why}')
+}
+
+// fixture_repo builds the throwaway git repo of a `needs_git` case in `cwd`: an empty commit
+// on master, then the case's files on branch feature.
+fn fixture_repo(case_dir string, cwd string) bool {
+	os.rmdir_all(cwd) or {}
+	os.mkdir_all(cwd) or { return false }
+	mut empty := git_as.clone()
+	empty << ['commit', '-q', '--allow-empty', '-m', 'base']
+	if !git(cwd, ['init', '-q', '-b', 'master', '.']) || !git(cwd, empty)
+		|| !git(cwd, ['checkout', '-q', '-b', 'feature']) {
+		return false
+	}
+	os.cp_all(case_dir, cwd, true) or { return false }
+	for name in control_files {
+		os.rm(os.join_path(cwd, name)) or {}
+	}
+	return commit_all(cwd, 'feature')
+}
+
+// run_case runs one case of `det` through the built detector `bin` and records the result.
+fn (mut s Suite) run_case(det string, kind string, case_dir string, bin string) {
+	name := '${det}/${kind}/${os.base(case_dir)} [v]'
+	mut expect_rc := if kind == 'known_good' { 0 } else { 1 }
+	rc_file := os.join_path(case_dir, 'expect_rc')
+	if os.is_file(rc_file) {
+		text := (os.read_file(rc_file) or { '' }).replace_each([' ', '', '\t', '', '\r', '', '\n',
+			''])
+		if text == '' || text.bytes().any(!it.is_digit()) {
+			s.bad(name, 'expect_rc is not a number: "${text}"')
+			return
+		}
+		expect_rc = text.int()
+	}
+	out_file := os.join_path(case_dir, 'expect_out')
+	expect_out := if os.is_file(out_file) { os.read_file(out_file) or { '' } } else { '' }
+		.trim_right('\r\n')
+
+	mut args := []string{}
+	args_file := os.join_path(case_dir, 'args')
+	if os.is_file(args_file) {
+		for line in os.read_lines(args_file) or { []string{} } {
+			if line != '' {
+				args << line
+			}
+		}
+	} else {
+		for f in case_files(case_dir) {
+			args << f[case_dir.len + 1..]
+		}
+		// Contract check: the batch runner passes the base-revision copy as the second
+		// argument and a detector must never scan it. For a known_good case the decoy is the
+		// detector's first known_bad file (full path), so a detector that treats it as a
+		// target flips to exit 1 and fails the case; for a known_bad case it is the empty
+		// string, the "no base copy" form.
+		if args.len == 1 {
+			mut decoy := ''
+			if kind == 'known_good' {
+				bad_files := case_files('${here}/${det}/known_bad')
+				if bad_files.len > 0 {
+					decoy = bad_files[0]
+				}
+			}
+			args << decoy
+		}
+	}
+
+	// Working directory: the case dir, or a throwaway git repo built from it.
+	mut cwd := case_dir
+	if os.is_file(os.join_path(case_dir, 'needs_git')) {
+		cwd = '${s.work}/${det}-${kind}-${os.base(case_dir)}'
+		if !fixture_repo(case_dir, cwd) {
+			s.fail++
+			s.failures << '${name}: could not build fixture git repo'
+			return
+		}
+	}
+
+	mut cmd := [bin]
+	cmd << args
+	ran := run(cwd, cmd, base_env(), s.limit)
+	mut why := []string{}
+	if ran.rc == 124 {
+		why << 'timed out after ${s.limit_s}s'
+	} else if ran.rc != expect_rc {
+		why << 'exit ${ran.rc}, expected ${expect_rc}'
+	}
+	// A V program that panics exits 1, the code a detector uses for "flagged", so a known_bad
+	// case would pass on a crash; a panic fails every case, whatever it was expected to exit.
+	if lines_of(ran.out).any(it.starts_with('V panic: ')) {
+		why << 'the detector panicked'
+	}
+	if expect_out != '' {
+		if hit := any_line(expect_out, ran.out) {
+			if kind == 'known_bad' && !hit {
+				why << 'output did not match /${expect_out}/'
+			}
+			if kind != 'known_bad' && hit {
+				why << 'output matched /${expect_out}/ but should not'
+			}
+		} else {
+			why << 'expect_out: ${err.msg()}'
+		}
+	}
+	if why.len == 0 {
+		s.ok(name, ' (exit ${ran.rc})')
+	} else {
+		s.bad(name, why.join('; '))
+		show(ran.out, 30)
+	}
+}
+
+// build compiles the V file `src` to `bin` with the suite's compiler and returns the
+// compiler's exit code and output.
+fn (s &Suite) build(src string, bin string) Ran {
+	return run(root, [s.vexe, '-o', bin, src], base_env(), 10 * time.minute)
+}
+
+// bin_of names the built program `stem` in the scratch folder.
+fn (s &Suite) bin_of(stem string) string {
+	return '${s.work}/bin/${stem}' + if is_windows { '.exe' } else { '' }
+}
+
+// detector_cases runs every case of the detector `det`.
+fn (mut s Suite) detector_cases(det string) {
+	d := '${here}/${det}'
+	if !os.is_dir(d) {
+		s.bad(det, 'no tests/${det}/ directory')
+		return
+	}
+	mut bin := ''
+	src := '${root}/detectors/${det}.v'
+	if os.is_file(src) {
+		if s.vexe == '' {
+			println('  [SKIP] ${det} [v]: no V compiler (set DETECT_V or put v on PATH)')
+			s.skip++
+		} else {
+			built := s.build(src, s.bin_of(det))
+			if built.rc == 0 {
+				bin = s.bin_of(det)
+			} else {
+				s.bad('${det} [v]', 'does not compile')
+				show(built.out, 15)
+			}
+		}
+	}
+	if bin == '' {
+		s.bad(det, 'no implementation found')
+		return
+	}
+	mut nbad := 0
+	for kind in ['known_bad', 'known_good'] {
+		mut cases := os.ls('${d}/${kind}') or { continue }
+		cases.sort()
+		for c in cases {
+			case_dir := '${d}/${kind}/${c}'
+			if !os.is_dir(case_dir) {
+				continue
+			}
+			if kind == 'known_bad' {
+				nbad++
+			}
+			s.run_case(det, kind, case_dir, bin)
+		}
+	}
+	if nbad == 0 {
+		s.bad(det, 'no known_bad case (a no-op detector would pass)')
+	}
+}
+
+// detector_sources lists detectors/detect_*.v, sorted.
+fn detector_sources() []string {
+	mut names := (os.ls('${root}/detectors') or { []string{} }).filter(it.starts_with('detect_')
+		&& it.ends_with('.v'))
+	names.sort()
+	return names
+}
+
+// coverage fails every detector on disk that is neither fixtured nor listed in
+// tests/UNFIXTURED.md, and every detector that calls git: the batch runner owns git.
+fn (mut s Suite) coverage() {
+	unfixtured := os.read_file('${here}/UNFIXTURED.md') or { '' }
+	for name in detector_sources() {
+		stem := name.all_before_last('.')
+		if !os.is_dir('${here}/${stem}') && !unfixtured.contains('| `${name}` |') {
+			s.bad(name, 'not fixtured and not listed in tests/UNFIXTURED.md')
+		}
+	}
+	for name in detector_sources() {
+		text := os.read_file('${root}/detectors/${name}') or { '' }
+		if any_line(r'^[^#/]*\bgit\b', text) or { false } {
+			s.bad(name, 'calls git (the runner owns all git access)')
+		}
+	}
+}
+
+// env_of is the environment of a smoke check's runner. DETECT_V names the suite's own
+// compiler in it, whatever this run was started with, and is not set for a bare runner.
+fn (s &Suite) env_of(r Runner) map[string]string {
+	mut env := base_env()
+	env['DETECT_V'] = s.vexe
+	if r.bare {
+		env.delete('DETECT_V')
+	}
+	for name, value in r.env {
+		env[name] = value
+	}
+	return env
+}
+
+// smoke starts the runner with `args` in the current repo and passes when it exits `want`
+// and some line of its output matches `re`.
+fn (mut s Suite) smoke(label string, want int, re string, args []string) {
+	mut cmd := s.runner.cmd.clone()
+	cmd << args
+	start := if s.runner.sub == '' { s.r } else { '${s.r}/${s.runner.sub}' }
+	ran := run(start, cmd, s.env_of(s.runner), s.limit)
+	hit := any_line(re, ran.out) or { false }
+	if ran.rc == want && hit {
+		s.ok('runner-smoke/${label}', ' (exit ${ran.rc})')
+	} else {
+		s.bad('runner-smoke/${label}', 'exit ${ran.rc}, expected ${want} and /${re}/')
+		show(ran.out, 20)
+	}
+}
+
+// check_eq passes when `got` is `wanted`.
+fn (mut s Suite) check_eq(label string, got string, wanted string) {
+	if got == wanted {
+		s.ok('runner-smoke/${label}', '')
+	} else {
+		s.bad('runner-smoke/${label}', "got '${got}', wanted '${wanted}'")
+	}
+}
+
+// with gives the plain runner with `env` set for it.
+fn (s &Suite) with(saved Runner, env map[string]string) Runner {
+	return Runner{
+		cmd: saved.cmd
+		env: env
+	}
+}
+
+// mkwrap writes `file`, a compiler of its own content that logs "<tag> <what it builds>" to
+// `log` and runs the real one.
+fn (mut s Suite) mkwrap(file string, tag string, log string) {
+	text := '#!/bin/sh\n# compiler ${tag}\nfor a; do :; done\necho "${tag} ' +
+		r'$(basename "$a" .v)' + '" >> "${log}"\nexec "${s.vexe}" ' + r'"$@"' + '\n'
+	if !put(file, text) {
+		s.bad('runner-smoke', 'could not write the compiler wrapper ${file}')
+		return
+	}
+	os.chmod(file, 0o755) or { s.bad('runner-smoke', 'could not chmod ${file}') }
+}
+
+// log_of gives the lines of a mkwrap log, one per build, on one line.
+fn log_of(log string) string {
+	return (os.read_lines(log) or { []string{} }).map(it + ';').join('')
+}
+
+// path_without gives a PATH of one folder: links to every entry of the folders of `path`
+// that is not called `name`. Of two entries with one name the earlier folder's is kept, as a
+// lookup on `path` would take it.
+fn (s &Suite) path_without(name string, path string) string {
+	out := '${s.work}/without-${name}'
+	os.mkdir_all(out) or {}
+	for d in path.split(':') {
+		for entry in os.ls(d) or { []string{} } {
+			if entry != name {
+				os.symlink('${d}/${entry}', '${out}/${entry}') or {}
+			}
+		}
+	}
+	return out
+}
+
+// plant writes an executable named as the runner names its cached build of `source`, so a
+// case can see whether the runner runs it. The old file is removed first: one that was just
+// run cannot be rewritten in place. A plant that fails is a failure, never a silently real
+// build.
+fn (mut s Suite) plant(dir string, stem string, source string, line string) {
+	mut keyed := os.read_bytes(source) or {
+		s.bad('runner-smoke', 'could not plant: cannot read ${source}')
+		return
+	}
+	keyed << '\n${s.vid}'.bytes()
+	f := '${dir}/${stem}-${sha256.sum(keyed).hex()[..16]}'
+	os.rm(f) or {}
+	if !put(f, '#!/bin/sh\n${line}\n') {
+		s.bad('runner-smoke', 'could not plant ${f}')
+		return
+	}
+	os.chmod(f, 0o755) or { s.bad('runner-smoke', 'could not plant ${f}') }
+}
+
+// count_of counts the entries of `dir` whose name starts with `prefix`.
+fn count_of(dir string, prefix string) int {
+	return (os.ls(dir) or { []string{} }).filter(it.starts_with(prefix)).len
+}
+
+// smoke_repos builds the three throwaway repos of the smoke checks. The main one: master
+// holds the known_good lenient-parse fixture, feature the known_bad one; doc/docs.md has one
+// line on master and one more on feature; doc/aa.md and doc/wt.md gain lines in the working
+// tree only, and notes.txt is a changed file of no target kind; vlib/h2a and vlib/h2b each
+// hold the arm-parity known_bad pair and a file that sorts before it. Two more repos have no
+// master: one has main, the other only trunk and feature and an origin/HEAD that names
+// origin/trunk.
+fn (s &Suite) smoke_repos() bool {
+	r := '${s.work}/runner-smoke'
+	m := '${s.work}/runner-smoke-main'
+	o := '${s.work}/runner-smoke-origin'
+	lp := '${here}/detect_lenient_parse'
+	return fresh(r) && fresh(m) && fresh(o) && git(r, ['init', '-q', '-b', 'master', '.'])
+		&& copy_to('${lp}/known_good/guarded/parse.v', '${r}/vlib/x/parse.v')
+		&& put('${r}/doc/docs.md', 'Docs line written on master.\n')
+		&& put('${r}/doc/wt.md', 'Working-tree docs line written on master.\n')
+		&& put('${r}/doc/aa.md', 'Second working-tree docs file, written on master.\n')
+		&& arm_folder('${r}/vlib/h2a') && arm_folder('${r}/vlib/h2b') && commit_all(r, 'base')
+		&& git(r, ['checkout', '-q', '-b', 'feature'])
+		&& copy_to('${lp}/known_bad/unguarded/parse.v', '${r}/vlib/x/parse.v')
+		&& add('${r}/doc/docs.md', 'Docs line added on feature.\n')
+		&& put('${r}/notes.txt', 'Not a target kind, added on feature.\n')
+		&& commit_all(r, 'feature')
+		&& add('${r}/doc/wt.md', 'Working-tree line one, uncommitted.\nWorking-tree line two, uncommitted.\n')
+		&& add('${r}/doc/aa.md', 'Aa line one.\nAa line two.\nAa line three.\n')
+		&& git(m, ['init', '-q', '-b', 'main', '.'])
+		&& put('${m}/doc/docs.md', 'Docs line written on main.\n') && commit_all(m, 'base')
+		&& git(m, ['checkout', '-q', '-b', 'feature'])
+		&& add('${m}/doc/docs.md', 'Docs line added on feature.\n') && commit_all(m, 'feature')
+		&& git(o, ['init', '-q', '-b', 'trunk', '.'])
+		&& put('${o}/doc/docs.md', 'Docs line written on trunk.\n') && commit_all(o, 'base')
+		&& git(o, ['update-ref', 'refs/remotes/origin/trunk', 'HEAD'])
+		&& git(o, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk'])
+		&& git(o, ['checkout', '-q', '-b', 'feature'])
+		&& add('${o}/doc/docs.md', 'Docs line added on feature.\n') && commit_all(o, 'feature')
+}
+
+// fresh makes `dir` anew, with a doc folder in it.
+fn fresh(dir string) bool {
+	os.rmdir_all(dir) or {}
+	os.mkdir_all('${dir}/doc') or { return false }
+	return true
+}
+
+// arm_folder puts the two files of the arm-parity known_bad case into `dir`, and a file that
+// sorts before them.
+fn arm_folder(dir string) bool {
+	arm := '${here}/detect_settings_arm_parity/known_bad/comment_only_arm'
+	return copy_to('${arm}/h2_conn.v', '${dir}/h2_conn.v')
+		&& copy_to('${arm}/h2_mux_conn.v', '${dir}/h2_mux_conn.v')
+		&& put('${dir}/h2_a.v', 'module http\n')
+}
+
+// unreadable runs the plain runner with the compiler `vc`, which it must refuse to read.
+fn (mut s Suite) unreadable(saved Runner, p string, vc string) {
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${s.work}/vk-${p}'
+		'DETECT_V':       vc
+	})
+	s.smoke('${p}/unreadable-compiler-ends-the-run', 2, 'cannot read the V compiler ${vc}( |:|$)',
+		['--only', 'lenient_parse', 'vlib/x/parse.v'])
+}
+
+// runner_cases runs every smoke check through the built runner.
+fn (mut s Suite) runner_cases() {
+	p := 'v'
+	saved := s.runner
+	w := s.work
+	lp := '${root}/detectors/detect_lenient_parse.v'
+	only_lp := ['--only', 'lenient_parse', 'vlib/x/parse.v']
+	at_lp := ['--at', 'master', '--only', 'lenient_parse', 'vlib/x/parse.v']
+	only_le := ['--only', '_le', 'vlib/x/parse.v']
+	one_flagged := 'summary: 1 detector runs, 1 flagged'
+	// The two repos with no master come first, while the runner is the plain one. Each is on
+	// feature with nothing uncommitted, so the added line is found from the base alone.
+	status := ['git', 'status', '--porcelain', '--branch']
+	s.r = '${w}/runner-smoke-main'
+	s.check_eq('${p}/the-main-repo-is-on-a-committed-feature', run(s.r, status, base_env(),
+		s.limit).out, '## feature\n')
+	s.smoke('${p}/no-master-falls-back-to-main', 1, docs_flag, [])
+	s.smoke('${p}/no-master-header-names-main', 1, r'base [0-9a-f]+ \(merge base of main and HEAD\)',
+		[])
+	s.r = '${w}/runner-smoke-origin'
+	s.check_eq('${p}/the-origin-repo-is-on-a-committed-feature', run(s.r, status, base_env(),
+		s.limit).out, '## feature\n')
+	s.smoke('${p}/no-master-or-main-falls-back-to-origin-head', 1, docs_flag, [])
+	s.smoke('${p}/no-master-header-names-origin-head', 1, r'base [0-9a-f]+ \(merge base of origin/trunk and HEAD\)',
+		[])
+	s.r = '${w}/runner-smoke'
+	s.smoke('${p}/no-arg-flags-changed-file', 1, flag_lp, [])
+	s.smoke('${p}/at-master-passes', 0, '@ master', ['--at', 'master', 'vlib/x/parse.v'])
+	s.smoke('${p}/at-equals-form', 0, '@ master', ['--at=master', 'vlib/x/parse.v'])
+	// A path polluted with backslashes and a carriage return must be normalised.
+	s.smoke('${p}/normalised-path', 1, r'target: vlib/x/parse\.v', ['vlib\\x\\parse.v\r'])
+	s.smoke('${p}/docs-target-gets-base-copy', 1, docs_flag, ['doc/docs.md'])
+	s.smoke('${p}/docs-target-lists-the-new-line', 1, docs_line, ['doc/docs.md'])
+	s.smoke('${p}/no-arg-selects-changed-docs', 1, docs_flag, [])
+	s.smoke('${p}/no-arg-selects-working-tree-docs', 1, wt_flag, [])
+	s.smoke('${p}/no-arg-skips-other-kinds', 1, noarg_count, [])
+	s.smoke('${p}/at-master-scans-old-docs', 0, docs_at_ok, ['--at', 'master', 'doc/docs.md'])
+	s.smoke('${p}/at-master-scans-every-target', 0, r'2 target file\(s\) @ master', [
+		'--at',
+		'master',
+		'doc/docs.md',
+		'vlib/x/parse.v',
+	])
+	s.smoke('${p}/at-master-extracts-target-siblings', 1, 'summary: 2 detector runs, 2 flagged',
+		['--at', 'master', '--only', 'settings_arm_parity', 'vlib/h2a/h2_mux_conn.v',
+			'vlib/h2b/h2_mux_conn.v'])
+	s.smoke('${p}/base-option-sets-the-base-copy', 0, docs_at_ok, ['--base', 'feature', 'doc/docs.md'])
+	s.smoke('${p}/base-equals-form', 0, docs_at_ok, ['--base=feature', 'doc/docs.md'])
+	s.smoke('${p}/only-option-picks-detectors', 1, one_flagged, only_lp)
+	s.smoke('${p}/only-equals-form', 1, one_flagged, ['--only=lenient_parse', 'vlib/x/parse.v'])
+	s.smoke('${p}/missing-named-target-is-reported', 1, r'skipped: doc/missing\.md', [
+		'doc/missing.md',
+		'doc/docs.md',
+	])
+	s.smoke('${p}/target-no-detector-takes-is-reported', 1, 'no detector applies to this file',
+		['notes.txt', 'doc/docs.md'])
+	// The needed detectors are those of every target, not of the last one only.
+	s.smoke('${p}/first-target-decides-what-is-needed-too', 1, '${one_flagged} ===', [
+		'--only',
+		'settings_arm_parity',
+		'vlib/h2a/h2_mux_conn.v',
+		'doc/docs.md',
+	])
+	// A cold cache builds only what the run needs, with the compiler find_v picks.
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/cold-${p}'
+	})
+	s.smoke('${p}/cold-cache-builds-the-needed-detector', 1, one_flagged, only_lp)
+	mut n := count_of('${w}/cold-${p}/review-tools-bin', 'detect_')
+	if n == 1 {
+		s.pass++
+	} else {
+		s.bad('runner-smoke/${p}/cold-cache-holds-one-detector', '${n} detector builds, expected 1')
+	}
+	// Builds already in the shared temp folder are never run: the cache lived there
+	// before rev 122, under names anyone could predict from the sources.
+	s.plant('${w}/tmp-${p}/review-tools-bin', 'detect_lenient_parse', lp, 'echo PLANTED; exit 7')
+	s.runner = s.with(saved, {
+		'TMPDIR':         '${w}/tmp-${p}'
+		'XDG_CACHE_HOME': '${w}/cache-${p}'
+	})
+	s.smoke('${p}/shared-temp-builds-are-not-run', 1, flag_lp, only_lp)
+	// The per-run folder is new and private: a build in the user's own cache reports it.
+	s.plant('${w}/cache-${p}/review-tools-bin', 'detect_lenient_parse', lp, r'echo "TMPDIR_SEEN $(ls -ld .. | cut -c1-10) $(basename "$(cd .. && pwd)")"')
+	s.smoke('${p}/per-run-folder-is-private', 0, 'TMPDIR_SEEN drwx------ run_detectors_[0-9]+_[0-9a-f]{16}',
+		at_lp)
+	// Every run removes its per-run folder, whatever its exit: V's exit() runs no
+	// defer, and before rev 122 each flagged or failed run left its folder behind.
+	os.mkdir_all('${w}/leak-${p}') or {}
+	s.runner = s.with(saved, {
+		'TMPDIR': '${w}/leak-${p}'
+	})
+	s.smoke('${p}/leak-flagged', 1, flag_lp, only_lp)
+	s.smoke('${p}/leak-clean', 0, '@ master', at_lp)
+	s.smoke('${p}/leak-no-target', 2, 'no target', ['doc/missing.md'])
+	s.smoke('${p}/leak-unknown-revision', 2, 'unknown revision', ['--at', 'no-such-rev',
+		'vlib/x/parse.v'])
+	s.smoke('${p}/leak-nothing-checked', 2, 'nothing was checked', ['notes.txt'])
+	n = count_of('${w}/leak-${p}', 'run_detectors_')
+	if n == 0 {
+		s.pass++
+	} else {
+		s.bad('runner-smoke/${p}/per-run-folders-are-removed', '${n} left in the temp dir')
+	}
+	// A relative temp folder: under --at the runner works inside its per-run folder, where
+	// a relative path to the base copies leads nowhere (rev 129).
+	os.mkdir_all('${s.r}/reltmp-${p}') or {}
+	s.runner = s.with(saved, {
+		'TMPDIR': 'reltmp-${p}'
+	})
+	s.smoke('${p}/relative-temp-keeps-base-copies', 1, docs_flag, ['--at', 'feature', '--base',
+		'master', 'doc/docs.md'])
+	os.rmdir_all('${s.r}/reltmp-${p}') or {}
+	// A temp folder spelled with `..` after a link: the per-run folder goes where the system
+	// reads that path, in the parent of the link's target (rev 129).
+	os.mkdir_all('${w}/dd-${p}/real/inside') or {}
+	os.mkdir_all('${w}/dd-${p}/top') or {}
+	os.rm('${w}/dd-${p}/top/lnk') or {}
+	os.symlink('${w}/dd-${p}/real/inside', '${w}/dd-${p}/top/lnk') or {
+		s.bad('runner-smoke', 'could not make the link ${w}/dd-${p}/top/lnk')
+	}
+	s.plant('${w}/cache-${p}/review-tools-bin', 'detect_lenient_parse', lp, r'echo "TMPREAL $(cd .. && pwd -P)"')
+	cache := '${w}/cache-${p}'
+	s.runner = s.with(saved, {
+		'TMPDIR':         '${w}/dd-${p}/top/lnk/..'
+		'XDG_CACHE_HOME': cache
+	})
+	s.smoke('${p}/dotdot-temp-is-read-as-the-system-reads-it', 0, 'TMPREAL ${os.real_path(w)}/dd-${p}/real/run_detectors_',
+		at_lp)
+	// A relative temp folder is the one below the folder the runner is started from, not
+	// below the repo root it moves to: one that is only in `sub` is used, one only at the
+	// root is not.
+	os.mkdir_all('${s.r}/sub/insub-${p}') or {}
+	os.mkdir_all('${s.r}/atroot-${p}') or {}
+	real_r := os.real_path(s.r)
+	s.runner = Runner{
+		cmd: saved.cmd
+		env: {
+			'TMPDIR':         'insub-${p}'
+			'XDG_CACHE_HOME': cache
+		}
+		sub: 'sub'
+	}
+	s.smoke('${p}/relative-temp-is-below-the-start-folder', 0, 'TMPREAL ${real_r}/sub/insub-${p}/run_detectors_',
+		at_lp)
+	s.runner = Runner{
+		cmd: saved.cmd
+		env: {
+			'TMPDIR':         'atroot-${p}'
+			'XDG_CACHE_HOME': cache
+		}
+		sub: 'sub'
+	}
+	s.smoke('${p}/relative-temp-is-not-below-the-repo-root', 2, 'cannot create a private folder .*/sub/atroot-',
+		at_lp)
+	// The same with `..` after a link: the link's target decides, not the text of the path.
+	os.mkdir_all('${s.r}/sub/reldd-${p}/real/inside') or {}
+	os.mkdir_all('${s.r}/sub/reldd-${p}/top') or {}
+	os.symlink('../real/inside', '${s.r}/sub/reldd-${p}/top/lnk') or {
+		s.bad('runner-smoke', 'could not make the link ${s.r}/sub/reldd-${p}/top/lnk')
+	}
+	s.runner = Runner{
+		cmd: saved.cmd
+		env: {
+			'TMPDIR':         'reldd-${p}/top/lnk/..'
+			'XDG_CACHE_HOME': cache
+		}
+		sub: 'sub'
+	}
+	s.smoke('${p}/relative-dotdot-temp-follows-the-link', 0, 'TMPREAL ${real_r}/sub/reldd-${p}/real/run_detectors_',
+		at_lp)
+	os.rmdir_all('${s.r}/sub') or {}
+	os.rmdir_all('${s.r}/atroot-${p}') or {}
+	// An empty TMPDIR is the system's temp folder, /tmp, as before: on macOS the runner reads
+	// TMPDIR itself, and an empty one must not become the folder it starts in.
+	s.runner = s.with(saved, {
+		'TMPDIR':         ''
+		'XDG_CACHE_HOME': cache
+	})
+	s.smoke('${p}/empty-temp-is-the-system-temp', 0, 'TMPREAL ${os.real_path('/tmp')}/run_detectors_',
+		at_lp)
+	// The compiler is part of a detector's build key (rev 131): a build is reused only with
+	// the same compiler, whatever path it is named by. Each wrapper logs its own tag and what
+	// it built.
+	vw := '${w}/vw-${p}'
+	vl := '${w}/vlog-${p}'
+	os.rm(vl) or {}
+	s.mkwrap('${vw}/one', 'one', vl)
+	s.mkwrap('${vw}/two', 'two', vl)
+	os.rm('${vw}/link') or {}
+	os.symlink('${vw}/one', '${vw}/link') or {
+		s.bad('runner-smoke', 'could not make the link ${vw}/link')
+	}
+	// The order tells the builds apart: `two` builds, `one` builds, and neither the second
+	// `one`, the second `two` nor the link to `one` builds again.
+	for vc in ['two', 'one', 'one', 'two', 'link'] {
+		s.runner = s.with(saved, {
+			'XDG_CACHE_HOME': '${w}/vk-${p}'
+			'DETECT_V':       '${vw}/${vc}'
+		})
+		s.smoke('${p}/runs-with-compiler-${vc}', 1, flag_lp, only_lp)
+	}
+	s.check_eq('${p}/another-compiler-rebuilds-and-the-same-one-does-not', log_of(vl),
+		'two detect_lenient_parse;one detect_lenient_parse;')
+	// A compiler that cannot be read ends the run, builds in the cache or not.
+	// Not a FIFO either, or any other special file: reading one would hang the run.
+	if run(w, ['mkfifo', '${vw}/fifo'], base_env(), s.limit).rc != 0 {
+		s.bad('runner-smoke', 'could not make the FIFO ${vw}/fifo')
+	}
+	s.unreadable(saved, p, '/no/such/v')
+	s.unreadable(saved, p, 'no_such_v_name')
+	s.unreadable(saved, p, vw)
+	s.unreadable(saved, p, '${vw}/fifo')
+	// Root reads a file without read permission, so that one is no case for root.
+	s.mkwrap('${vw}/noread', 'noread', vl)
+	os.chmod('${vw}/noread', 0o111) or { s.bad('runner-smoke', 'could not chmod ${vw}/noread') }
+	if os.getuid() != 0 {
+		s.unreadable(saved, p, '${vw}/noread')
+	}
+	// Which compiler: DETECT_V (a bare name is looked up on PATH), else `v` on PATH, else the
+	// target repo's own. The wrapper in the target repo must not be used before the one on
+	// PATH.
+	path := os.getenv('PATH')
+	os.rm(vl) or {}
+	s.mkwrap('${vw}/named/vnamed', 'named', vl)
+	s.mkwrap('${vw}/path/v', 'path', vl)
+	s.mkwrap('${s.r}/v', 'repo', vl)
+	s.runner = s.with(saved, {
+		'PATH':           '${vw}/named:${path}'
+		'XDG_CACHE_HOME': '${w}/vn-${p}'
+		'DETECT_V':       'vnamed'
+	})
+	s.smoke('${p}/a-bare-compiler-name-is-looked-up-on-path', 1, flag_lp, only_lp)
+	s.check_eq('${p}/the-named-compiler-built', log_of(vl), 'named detect_lenient_parse;')
+	// A DETECT_V with a separator is a path from the folder the run starts in, here two
+	// below the repo root: from the cache folder, where the builds run, it leads nowhere.
+	os.rm(vl) or {}
+	s.runner = Runner{
+		cmd: saved.cmd
+		env: {
+			'XDG_CACHE_HOME': '${w}/vs-${p}'
+			'DETECT_V':       '../../../vw-${p}/one'
+		}
+		sub: 'vlib/x'
+	}
+	s.smoke('${p}/a-relative-compiler-path-is-from-the-start-folder', 1, flag_lp, only_lp)
+	s.check_eq('${p}/the-relative-compiler-built', log_of(vl), 'one detect_lenient_parse;')
+	os.rm(vl) or {}
+	s.runner = s.with(saved, {
+		'PATH':           '${vw}/path:${path}'
+		'XDG_CACHE_HOME': '${w}/vd-${p}'
+	})
+	s.smoke('${p}/with-detect-v-and-another-v-on-path', 1, flag_lp, only_lp)
+	s.check_eq('${p}/the-compiler-on-path-did-not-build', log_of(vl), '')
+	s.runner = Runner{
+		cmd:  saved.cmd
+		env:  {
+			'PATH':           '${vw}/path:${path}'
+			'XDG_CACHE_HOME': '${w}/vp-${p}'
+		}
+		bare: true
+	}
+	s.smoke('${p}/with-v-on-path-and-in-the-repo', 1, flag_lp, only_lp)
+	s.check_eq('${p}/the-compiler-on-path-built', log_of(vl), 'path detect_lenient_parse;')
+	os.rm(vl) or {}
+	// Two folders hold one name: the PATH without `v` must keep the earlier one's.
+	if !put('${vw}/first/fixture-order', 'first') || !put('${vw}/second/fixture-order', 'second') {
+		s.bad('runner-smoke', 'could not write the two fixture-order files')
+	}
+	no_v := s.path_without('v', '${vw}/first:${vw}/second:${path}')
+	s.check_eq('${p}/the-path-without-v-keeps-the-earlier-folder', os.read_file('${no_v}/fixture-order') or {
+		''
+	}, 'first')
+	s.runner = Runner{
+		cmd:  saved.cmd
+		env:  {
+			'PATH':           no_v
+			'XDG_CACHE_HOME': '${w}/vr-${p}'
+		}
+		bare: true
+	}
+	s.smoke('${p}/with-v-in-the-repo-only', 1, flag_lp, only_lp)
+	s.check_eq('${p}/the-repos-own-compiler-built', log_of(vl), 'repo detect_lenient_parse;')
+	os.rm('${s.r}/v') or {}
+	os.mkdir('${s.r}/v') or {}
+	s.smoke('${p}/a-folder-named-v-is-no-compiler', 2, 'no V compiler found', only_lp)
+	os.rmdir('${s.r}/v') or {}
+	if !put('${s.r}/v', '') {
+		s.bad('runner-smoke', 'could not write ${s.r}/v')
+	}
+	os.chmod('${s.r}/v', 0o644) or {}
+	s.smoke('${p}/a-file-that-cannot-run-is-no-compiler', 2, 'no V compiler found', only_lp)
+	os.rm('${s.r}/v') or {}
+	s.smoke('${p}/no-compiler-at-all', 2, 'no V compiler found', only_lp)
+	// A detector that does not build is named and the run exits 2; before rev 131 it was
+	// left out and the run could exit 0. In this copy one detector does not compile, one is
+	// gone.
+	br := '${w}/rt-broken'
+	os.mkdir_all(br) or {}
+	os.cp_all('${root}/detectors', '${br}/detectors', true) or {
+		s.bad('runner-smoke', 'could not copy the detectors to ${br}')
+	}
+	put('${br}/detectors/detect_info_leak.v', 'module main\n\nfn main() {\n\tno_such_function()\n}\n')
+	os.rm('${br}/detectors/detect_unsafe_blocks.v') or {}
+	rd_broken := s.bin_of('rd-broken')
+	s.build('${br}/detectors/run_detectors.v', rd_broken)
+	broken := Runner{
+		cmd: [rd_broken]
+		env: {
+			'XDG_CACHE_HOME': '${w}/xb'
+		}
+	}
+	s.runner = broken
+	s.smoke('${p}/unbuilt-detector-is-named', 2, '${one_flagged}, 1 not built: detect_info_leak ===',
+		only_le)
+	s.smoke('${p}/unbuilt-detector-leaves-the-others-running', 2, flag_lp, only_le)
+	s.smoke('${p}/unbuilt-detector-is-not-a-pass', 2, 'summary: 1 detector runs, 0 flagged, 1 not built: detect_info_leak ===',
+		['--at', 'master', '--only', '_le', 'vlib/x/parse.v'])
+	s.smoke('${p}/missing-detector-source-is-named', 2, 'summary: 0 detector runs, 0 flagged, 1 not built: detect_unsafe_blocks ===',
+		['--only', 'unsafe_blocks', 'vlib/x/parse.v'])
+	s.smoke('${p}/every-unbuilt-detector-is-named', 2, ', 2 not built: detect_info_leak, detect_unsafe_blocks ===',
+		['vlib/x/parse.v'])
+	// Only a detector the run needs counts: neither of the two applies to a .md target.
+	s.smoke('${p}/unbuilt-detector-that-no-target-needs-does-not-count', 1, '${one_flagged} ===',
+		['doc/docs.md'])
+	// An unbuilt detector did match: the run must not say that none did.
+	unmatched := run(s.r, [rd_broken, '--only', 'info_leak', 'vlib/x/parse.v'], s.env_of(broken),
+		s.limit)
+	s.check_eq('${p}/unbuilt-is-not-reported-as-unmatched', lines_of(unmatched.out).filter(it.contains('no detector matched')).len.str(),
+		'0')
+	// A detector that ends in any other way than exit 0 or 1 gave no verdict: it is named,
+	// once however many targets it failed on, and the run exits 2 (rev 131; it could exit 0
+	// before).
+	s.plant('${w}/xe-${p}/review-tools-bin', 'detect_lenient_parse', lp, 'echo CRASHED; exit 7')
+	s.runner = Runner{
+		cmd: [rd_broken]
+		env: {
+			'XDG_CACHE_HOME': '${w}/xe-${p}'
+		}
+	}
+	s.smoke('${p}/unbuilt-and-failed-detectors-are-both-named', 2, ', 1 not built: detect_info_leak, 1 ended in error: detect_lenient_parse ===',
+		only_le)
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/xe-${p}'
+	})
+	s.smoke('${p}/failed-detector-is-not-a-pass', 2, 'summary: 1 detector runs, 0 flagged, 1 ended in error: detect_lenient_parse ===',
+		only_lp)
+	s.smoke('${p}/failed-detector-is-named-once', 2, 'summary: 2 detector runs, 0 flagged, 1 ended in error: detect_lenient_parse ===',
+		['--only', 'lenient_parse', 'vlib/x/parse.v', 'vlib/h2a/h2_a.v'])
+	s.plant('${w}/xe-${p}/review-tools-bin', 'detect_lenient_parse', lp, r'kill -9 $$')
+	s.smoke('${p}/killed-detector-is-not-a-pass', 2, '1 ended in error: detect_lenient_parse ===',
+		only_lp)
+	// The one that fails runs first (the order is by name), so the other one's row comes
+	// after it.
+	s.plant('${w}/xf-${p}/review-tools-bin', 'detect_info_leak', '${root}/detectors/detect_info_leak.v',
+		'echo CRASHED; exit 7')
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/xf-${p}'
+	})
+	s.smoke('${p}/failed-detector-leaves-the-others-running', 2, flag_lp, only_le)
+}
+
+// smoke_checks builds the repos and the runner and runs the smoke checks. With no compiler,
+// or a runner that does not compile, they fail: a skip would let the suite pass having run
+// none of them.
+fn (mut s Suite) smoke_checks() {
+	if !s.smoke_repos() {
+		s.bad('runner-smoke', 'could not build repo')
+		return
+	}
+	if s.vexe == '' {
+		s.bad('runner-smoke/v', 'no V compiler (set DETECT_V or put v on PATH)')
+		return
+	}
+	bin := s.bin_of('run_detectors')
+	if s.build('${root}/detectors/run_detectors.v', bin).rc != 0 {
+		s.bad('runner-smoke/v', 'detectors/run_detectors.v did not compile')
+		return
+	}
+	s.runner = Runner{
+		cmd: [bin]
+	}
+	s.runner_cases()
+}
+
+// new_suite reads the settings from the environment and makes the scratch folder.
+fn new_suite() Suite {
+	mut s := Suite{
+		verbose: os.getenv('VERBOSE') != ''
+	}
+	s.limit_s = os.getenv('FIXTURE_TIMEOUT').int()
+	if s.limit_s <= 0 {
+		s.limit_s = 60
+	}
+	s.limit = s.limit_s * time.second
+	s.work = os.getenv('FIXTURE_WORK')
+	if s.work == '' {
+		s.work = os.join_path(os.temp_dir(), 'fixtures.${os.getpid()}_${time.now().unix_micro()}')
+		os.mkdir(s.work, mode: 0o700) or {
+			eprintln('run_fixtures: cannot make the scratch folder ${s.work}: ${err}')
+			exit(2)
+		}
+	}
+	os.mkdir_all('${s.work}/bin') or {
+		eprintln('run_fixtures: cannot make the scratch folder ${s.work}/bin: ${err}')
+		exit(2)
+	}
+	// The compiler for the detectors: $DETECT_V, else `v` on PATH, as a full path. A DETECT_V
+	// that names no program is kept as given, and every build with it then fails. The
+	// compiler's id is its content, as the runner puts it in a build's key.
+	// V's lookup takes a path only with the system's separator.
+	named := os.getenv('DETECT_V')
+	s.vexe = os.find_abs_path_of_executable(if named == '' {
+		'v'
+	} else {
+		named.replace('/', os.path_separator)
+	}) or { named }
+	s.vid = sha256.sum(os.read_bytes(s.vexe) or { []u8{} }).hex()
+	return s
+}
+
+// main_run runs the suite for the detectors named in `names`, or for all of them and the
+// other checks when none is named, and returns the exit code.
+fn main_run(names []string) int {
+	mut s := new_suite()
+	all := names.len == 0
+	mut dets := names.map(it.trim_right('/'))
+	if all {
+		dets = (os.ls(here) or { []string{} }).filter(it.starts_with('detect_')
+			&& os.is_dir('${here}/${it}'))
+		dets.sort()
+		// FIXTURE_SMOKE_ONLY=1 skips the per-detector cases and runs the rest (the runner
+		// smoke checks above all), for a mutation run over run_detectors.v.
+		if os.getenv('FIXTURE_SMOKE_ONLY') != '' {
+			dets = []
+		}
+	}
+	for det in dets {
+		s.detector_cases(det)
+	}
+	if all {
+		s.coverage()
+		if is_windows {
+			println('  [SKIP] runner-smoke: not run on Windows (the checks plant shell scripts and use links, a FIFO and file modes)')
+			s.skip++
+		} else {
+			s.smoke_checks()
+		}
+	}
+	// On Windows a program that has just ended can hold its folder for a moment longer.
+	for _ in 0 .. 50 {
+		os.rmdir_all(s.work) or {
+			time.sleep(100 * time.millisecond)
+			continue
+		}
+		break
+	}
+	if os.exists(s.work) {
+		eprintln('run_fixtures: could not remove the scratch folder ${s.work}')
+	}
+	println('=== fixtures: ${s.pass} passed, ${s.fail} failed, ${s.skip} skipped ===')
+	for f in s.failures {
+		println('  - ${f}')
+	}
+	return if s.fail > 0 { 1 } else { 0 }
+}
+
+exit(main_run(os.args[1..]))

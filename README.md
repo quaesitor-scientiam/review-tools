@@ -133,8 +133,7 @@ For a machine that does not have the plugin yet. It needs Claude Code and git. T
 (`hooks/hooks.json`) are V programs that `v` builds when a session starts, and the detectors and
 the probes are V programs too, so a V compiler has to be on `PATH`. Without one the
 session-start hook cannot start (Claude Code records it as a failed hook), neither hook is built, and
-Claude Code runs each command unchecked: commits are not gated. Bash is needed for the detector
-fixtures, the commit gate's cases and the probe self-test; a commit inside review-tools itself no longer needs it. The skills themselves are text. The repository is public.
+Claude Code runs each command unchecked: commits are not gated. Bash is needed for the commit gate's cases and the probe self-test; a commit inside review-tools itself no longer needs it. The skills themselves are text. The repository is public.
 
 1. Clone it and install the plugin from the clone:
 
@@ -172,7 +171,7 @@ and the script of step 2 on scratch files, from PowerShell and from WSL (its V f
 was not run in that config folder; the names are as a session shows them on the machine this was
 written on, which was installed the same way. Not tried: a machine with no V.
 
-[MIGRATION.md](MIGRATION.md) has what the plugin replaced. Run the detector fixture suite with `bash tests/run_fixtures.sh` (see `tests/README.md`). Run the
+[MIGRATION.md](MIGRATION.md) has what the plugin replaced. Run the detector fixture suite with `v tests/run_fixtures.vsh` (see `tests/README.md`). Run the
 probe self-test with `bash tests/vprobe/selftest.sh [path/to/v]` on Linux, WSL or macOS, and its
 root-mode cases as root with `bash tests/vprobe/root_selftest.sh <account> [path/to/v]`.
 

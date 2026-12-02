@@ -1,7 +1,7 @@
 # Detector fixture suite
 
-`run_fixtures.sh` is the Phase-R gate for every `detect_*.sh` / `detect_*.ps1` in
-`skills/code-review/`: a detector only counts as working if it exits 1 on a
+`run_fixtures.vsh` is the Phase-R gate for every `detect_*.v` in
+`detectors/`: a detector only counts as working if it exits 1 on a
 known-bad input and 0 on a known-good one. Replacing a detector with a no-op
 makes the suite fail.
 
@@ -27,20 +27,20 @@ Control files inside a case (all optional):
 | `args` | one argument per line; an empty file means no arguments |
 | `needs_git` | build a throwaway repo: `master` has an empty baseline commit, `feature` adds the case files (for detectors that call `git merge-base`/`diff`/`show`) |
 | `expect_rc` | override the expected exit code |
-| `expect_out` | extended regex the output must match (known_bad) / must not match (known_good); for enumerate-and-verify tools that always exit 0 |
+| `expect_out` | pattern that some line of the output must match (known_bad) / that no line may match (known_good); for enumerate-and-verify tools that always exit 0. V's `regex.pcre` reads it, one line at a time; a POSIX class such as `[[:space:]]` fails the case, because that module reads it as no match |
 
 ## Running
 
-```bash
-bash tests/run_fixtures.sh                      # everything + coverage check
-bash tests/run_fixtures.sh detect_lenient_parse # one detector
-VERBOSE=1 bash tests/run_fixtures.sh            # print passing cases too
+```
+v tests/run_fixtures.vsh                      # everything + coverage check
+v tests/run_fixtures.vsh detect_lenient_parse # one detector
 ```
 
-Runs under WSL, macOS bash and git-bash (`timeout` and `git` required; `pwsh`
-optional: `.ps1` detector cases are skipped without it). On Windows prefer WSL,
-since several detectors spawn per-line subshells that are pathologically slow on
-git-bash: `wsl -e bash -lc 'cd /mnt/s/repo/review-tools && bash tests/run_fixtures.sh'`.
+`VERBOSE=1` in the environment prints the passing cases too. It needs `v` and `git`, and no
+bash. On Linux and macOS it runs everything; the runner smoke test there also needs `sh`,
+`mkfifo`, and `ls`, `cut` and `basename` for the scripts it plants. On Windows it runs the detector cases and the two checks of the next paragraph, and
+prints that the runner smoke test is left out: its cases plant shell scripts and use links, a
+FIFO and file modes. (Until 2026-12-01 this was the bash script `run_fixtures.sh`.)
 
 With no arguments the runner also fails for any detector on disk that has neither a
 `tests/<name>/` directory nor a row in `UNFIXTURED.md`, so a new detector cannot be
@@ -69,14 +69,30 @@ Since rev 132 it also runs with an empty `TMPDIR`, which must mean /tmp: on macO
 `TMPDIR` itself, since V's `os.temp_dir()` there is always /tmp. Two more cases start it from
 a subfolder with a relative `TMPDIR`, which is read from that subfolder. vprobe's self-test
 has the `..` case and the empty case too.
-`FIXTURE_SMOKE_ONLY=1 bash tests/run_fixtures.sh` runs everything but the
-per-detector cases, for a mutation run over `run_detectors.v`.
+Before the two no-`master` cases it checks that each of their repos is on `feature` with nothing
+uncommitted.
+`v tests/run_fixtures.vsh` with `FIXTURE_SMOKE_ONLY=1` in the environment runs everything but
+the per-detector cases, for a mutation run over `run_detectors.v`. The PR check also runs it
+that way as root, where the case of a compiler without read permission is left out.
 
 Every detector is a V program in `detectors/<name>.v`, compiled once per run
-(cases are labelled `[v]`); a `.sh`/`.ps1` twin in `skills/code-review/`, if one
-still exists, is tested too. The compiler is `$DETECT_V` or `v` on PATH; without
+(cases are labelled `[v]`). The compiler is `$DETECT_V` or `v` on PATH; without
 one the `[v]` cases are skipped. The runner smoke test exercises the compiled
 `run_detectors.v`; without a compiler, or when the runner does not compile, it fails.
+
+## The fixture suite's own cases
+
+`v tests/fixture_suite/run.vsh` copies `run_fixtures.vsh` into scratch trees of tiny detectors
+whose right verdict is known, and checks the exact line and exit code the suite gives for each: a
+detector that never flags, one that always does, one that panics, hangs, scans its second
+argument, does not compile or calls git, a detector with no fixture and one with no known_bad
+case, each control file, a pattern with a POSIX class, the order of the cases, the lines shown
+under a failed case, `FIXTURE_WORK` and `DETECT_V`. On Linux and macOS it also runs the suite
+with 40 open files allowed, and the
+runner smoke checks against a runner that does not compile and against two stand-ins that give
+wrong answers. The case of a machine with no compiler is left out where git lies in a folder that
+also holds `v`. It prints what it left out. Its first two cases are controls, and it stops when
+one is wrong. It needs `v` and `git`, and no bash; on Linux and macOS also `mkfifo` and `sh`.
 
 ## Writing a fixture
 
@@ -111,7 +127,7 @@ mode with `<account>` as its `user`, and checks what only root mode does:
 
 Every case states the line the probe must print and its exit code, so a probe that gives the wrong
 verdict, or ends "nothing flagged" for something it did not run, fails. It needs a POSIX shell
-(Linux, WSL or macOS). It is separate from `run_fixtures.sh`, which covers the detectors only.
+(Linux, WSL or macOS). It is separate from `run_fixtures.vsh`, which covers the detectors only.
 
 ## The answer-rules installer
 
