@@ -4274,6 +4274,16 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the listing of a folder and removed the deny in a `defer` only; a mutant that panicked
   during the walk left the deny and a junction behind, and the session folder could not be
   removed.
+  **Better, a state that ends with the process (rev 158).** Where the test can get the same condition
+  from something the process holds (a handle opened without sharing in place of a deny entry,
+  a lock it holds in place of a lock file), a panic can not leave it behind, and no cleanup is
+  needed. A cleanup of what an earlier run left is a last resort: it must look where that run
+  left it (`v test` gives each session its own temporary folder) and must not remove what a
+  process that still runs holds. Missed on the same branch (adversarial round 3, 2026-12-01):
+  the fix of round 2 swept the temporary folder for trees of the same test with another
+  process id. Under `v test` it never saw an earlier session's folder, and run directly it
+  removed the tree of a copy that was still running; `os.rmdir_all` can not remove a tree
+  that holds a folder denied the listing, so the left deny also kept the session's folder.
 - **A new test file is built with every compiler the project's CI uses (rev 115).** Read the
   CI configuration for the compiler flags of each job that runs the tests (in vlang, `VFLAGS`
   in `.github/workflows/*.yml`, for example `-cc tcc -no-retry-compilation`, `-cc msvc`,
