@@ -1,0 +1,9 @@
+module main
+
+import os
+
+fn main() {
+	marker := os.join_path(os.args[1], 'marker')
+	seen := os.exists(marker)
+	println(if seen { 'the marker was there' } else { 'no marker' })
+}

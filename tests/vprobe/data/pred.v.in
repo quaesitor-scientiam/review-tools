@@ -1,0 +1,15 @@
+module main
+
+fn is_lock_name(name string) bool {
+	if !name.starts_with('.') || !name.ends_with('.lock') {
+		return false
+	}
+	if name.len < 7 {
+		return false
+	}
+	return name.len > 6 && name[1] != `.`
+}
+
+fn pair(a string) (bool, string) {
+	return a == '', a
+}

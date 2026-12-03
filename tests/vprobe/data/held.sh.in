@@ -1,0 +1,3 @@
+mkdir "$1/held" || { echo "could not take $1/held"; exit 1; }
+sleep 0.3
+rmdir "$1/held"

@@ -1,0 +1,1 @@
+grep -q a "@src@" || { echo "x_test.v:12: fn check_helper"; exit 1; }

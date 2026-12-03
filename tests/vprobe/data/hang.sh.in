@@ -1,0 +1,5 @@
+echo "x_test.v:1: fn test_always_red"
+if grep -q a "@src@"; then exit 1; fi
+if grep -q b "@src@"; then exit 124; fi
+echo "V panic: substr(71, 14) out of bounds"
+exit 1

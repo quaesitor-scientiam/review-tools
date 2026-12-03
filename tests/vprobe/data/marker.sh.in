@@ -1,0 +1,2 @@
+[ -f "$1/tree_marker" ] || { echo "marker missing"; exit 3; }
+rm -rf "$1/cache"

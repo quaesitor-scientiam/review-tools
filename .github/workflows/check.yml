@@ -79,6 +79,8 @@ jobs:
           test -x bin/check_reference.exe
           v tests/require_code_review/run.vsh
           v tests/install_answer_rules/run.vsh
+      - name: Cases of the probes
+        run: v tests/vprobe/run.vsh
       # One smoke check is left out for root, which reads a file without read permission: only a
       # run as root shows that it is left out. After the other steps, since root's files stay.
       - name: Runner smoke checks as root

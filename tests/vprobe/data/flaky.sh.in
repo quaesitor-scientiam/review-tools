@@ -1,0 +1,6 @@
+n=$(cat "@m@/count" 2>/dev/null || echo 0)
+echo $((n + 1)) > "@m@/count"
+rc=0
+if [ "$n" -eq 3 ] || [ "$n" -eq 6 ]; then echo "x_test.v:1: fn test_flaky"; rc=1; fi
+if ! grep -q a "@src@"; then echo "x_test.v:2: fn test_real"; rc=1; fi
+exit $rc

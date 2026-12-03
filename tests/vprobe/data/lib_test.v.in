@@ -1,0 +1,9 @@
+module main
+
+fn test_walk_counts_any_id() {
+	assert walk(['.name.7.lock', 'notes.txt']) == 1
+}
+
+fn test_lookup_finds_a_lock() {
+	assert lookup('', '.tool.lock') == 1
+}

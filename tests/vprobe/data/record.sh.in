@@ -1,0 +1,7 @@
+out="$2/seen/$(id -u).$$"
+echo "ids $(id -u) $(id -g)" >> "$out"
+echo "victim $(stat -c %u:%g "$1/zz_outside/victim.txt")" >> "$out"
+for f in "$1"/cache/*/child.txt; do
+  [ -f "$f" ] && [ ! -L "${f%/*}" ] && echo "child $(stat -c %u:%g "${f%/*}") $(stat -c %u:%g "$f")" >> "$out"
+done
+true

@@ -1,0 +1,19 @@
+module main
+
+fn spell(path string) string {
+	return path.to_lower()
+}
+
+fn same_place(a string, b string) bool {
+	// one comparison, stored
+	found := spell(a) == b
+	if found {
+		// say so
+		return true
+	}
+	return a == b
+}
+
+fn untouched(a string) bool {
+	return a == ''
+}

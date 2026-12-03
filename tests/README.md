@@ -104,7 +104,7 @@ known_good that is merely "unrelated code" proves nothing about the fix path.
 
 ## The probe self-test
 
-`tests/vprobe/selftest.sh [path/to/v]` builds `probes/vprobe.v` and runs each of its five
+`v tests/vprobe/run.vsh [path/to/v]` builds `probes/vprobe.v` and runs each of its six
 commands on inputs whose right answer is known: a mutant a helper kills, a flaky test, a test that
 fails whenever its source file is edited, a hang, a crash, the mutants generated for the functions
 that changed since a base file, a held-open window, a line one copy prints about a tree that is
@@ -115,7 +115,7 @@ alone, and the folder gone after a run and after a failed one. It also checks th
 `prepare` starts every cell from a copy of that tree. The kinds that need root (another account's
 file, folder or link) are not run by it.
 
-`tests/vprobe/root_selftest.sh <account> [path/to/v]`, run as root, runs a matrix spec in root
+`v tests/vprobe/run.vsh --root <account> [path/to/v]`, run as root, runs a matrix spec in root
 mode with `<account>` as its `user`, and checks what only root mode does:
 
 - the account's commands run with its own ids;
@@ -123,11 +123,20 @@ mode with `<account>` as its `user`, and checks what only root mode does:
   handed to their owner;
 - every kind, the other account's and root's included, is placed and run.
 
-`selftest.sh` cannot run as root, since its specs have no `user`. Neither script runs in CI.
+The other cases cannot run as root, since their specs have no `user`. The PR check runs the
+script without `--root`; root mode is run by hand.
 
 Every case states the line the probe must print and its exit code, so a probe that gives the wrong
-verdict, or ends "nothing flagged" for something it did not run, fails. It needs a POSIX shell
-(Linux, WSL or macOS). It is separate from `run_fixtures.vsh`, which covers the detectors only.
+verdict, or ends "nothing flagged" for something it did not run, fails. Its first cases are
+controls, and it stops when one is wrong: of its own runner (a program that is not there gives
+127, one that outlasts its limit is ended and gives 124), then a probe run that must end clean
+and one that must flag. The programs its specs name are shell scripts, copied
+from `tests/vprobe/data/`, since vprobe runs every spec command through a shell: on Linux, WSL
+and macOS the script needs `sh`, `timeout`, `pgrep` and `pkill` beside `v`. On Windows it runs
+the cases that start no shell (the mutant lists, the sibling sites, and tests that are red before
+any mutant) and prints that the others are left out. (Until 2026-12-02 these were the bash
+scripts `selftest.sh`, `root_selftest.sh` and `checks.sh`.) It is separate from
+`run_fixtures.vsh`, which covers the detectors only.
 
 ## The answer-rules installer
 

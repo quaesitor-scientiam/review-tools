@@ -1,0 +1,2 @@
+if grep -q zz "@src@"; then sh -c 'sleep @nap@'; fi
+exit 0

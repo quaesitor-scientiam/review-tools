@@ -1,0 +1,3 @@
+[ -f "$1/cache/.keep" ] && { echo "panic: bare name"; exit 3; }
+find "$1/cache" -mindepth 1 -maxdepth 1 ! -name '*.keep' -exec rm -rf {} +
+echo "cache wiped"

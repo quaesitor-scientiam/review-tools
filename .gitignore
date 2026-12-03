@@ -21,4 +21,5 @@ Thumbs.db
 /tests/install_answer_rules/run
 /tests/run_fixtures
 /tests/fixture_suite/run
+/tests/vprobe/run
 /tools/install_answer_rules

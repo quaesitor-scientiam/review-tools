@@ -1,0 +1,845 @@
+#!/usr/bin/env -S v
+
+// Self-test of probes/vprobe.v. Each case states what the probe must print for an input whose
+// right answer is known. A probe that gives the wrong verdict, or that ends "nothing flagged"
+// for something it did not run, fails here.
+//
+// Usage: v tests/vprobe/run.vsh [path/to/v]
+//        v tests/vprobe/run.vsh --root <account> [path/to/v]      (as root, Linux or WSL)
+// The V compiler that builds the probe is the argument, else $DETECT_V, else `v` on PATH.
+//
+// The programs the specs name are shell scripts, as vprobe runs every spec command through a
+// shell: they are copied from tests/vprobe/data/, with `@src@`, `@m@` and `@nap@` replaced. So
+// on Linux and macOS the run needs `sh`, `timeout`, `pgrep`, `pkill`, and `ls`, `find`, `grep`
+// and `sleep` for those scripts. On Windows only the cases that start no shell run, and the run
+// says which were left out.
+//
+// --root runs a matrix spec in root mode, with an ordinary account as the spec's "user". It
+// checks what only root mode does: the account's ids as read with `id`, the commands run as that
+// account through `setpriv`, the tree and the objects handed to it with `chown`, and the objects
+// of the other account and of root, which only root can place. The other cases cannot run as
+// root, since their specs have no "user". The account owns the tree in the run and must not be
+// root.
+//
+// The first cases are controls: of the runner (a program that is not there, one that outlasts
+// its limit), then a probe run that must end clean and one that must flag. When one is wrong
+// the run stops. Exit: 0 all checks passed, 1 a check failed, 2 the run could not
+// start.
+import os
+import time
+import rand
+import regex.pcre
+
+const here = os.real_path(@DIR).replace('\\', '/')
+const repo = os.dir(os.dir(here))
+const is_windows = os.user_os() == 'windows'
+const probe_limit = 900 * time.second
+const work_name = r'/vprobe_[0-9]+_[0-9a-f]{16}$'
+
+struct Ran {
+	rc  int
+	out string
+}
+
+struct T {
+mut:
+	tmp   string
+	vexe  string
+	probe string
+	short string
+	cases int
+	fails int
+}
+
+// stderr_of reads the stderr of `p` to its end.
+fn stderr_of(mut p os.Process) string {
+	return p.stderr_slurp()
+}
+
+// stdout_of reads the stdout of `p` to its end.
+fn stdout_of(mut p os.Process) string {
+	return p.stdout_slurp()
+}
+
+// env_with is this run's environment with `extra` set in it.
+fn env_with(extra map[string]string) map[string]string {
+	mut env := os.environ()
+	for name, value in extra {
+		env[name] = value
+	}
+	return env
+}
+
+// run starts `cmd` in `dir` with `env` and returns its exit code and its stdout followed by
+// its stderr. A program still running after `limit` is ended and its code is then 124. A
+// program that is not there gives 127.
+fn run(dir string, cmd []string, env map[string]string, limit time.Duration) Ran {
+	// A bare name is looked up on PATH; a path is taken as it is given.
+	exe := os.find_abs_path_of_executable(cmd[0]) or { '' }
+	if !os.is_file(exe) {
+		return Ran{127, '${cmd[0]}: no such program'}
+	}
+	mut p := os.new_process(exe)
+	p.set_args(cmd[1..].clone())
+	p.set_work_folder(dir)
+	p.set_environment(env)
+	p.set_redirect_stdio()
+	p.run()
+	err_reader := spawn stderr_of(mut p)
+	out_reader := spawn stdout_of(mut p)
+	watch := time.new_stopwatch()
+	for p.is_alive() && watch.elapsed() < limit {
+		time.sleep(2 * time.millisecond)
+	}
+	late := p.is_alive()
+	// Only then: on Windows, ending a program that has just ended can change its exit code.
+	if late {
+		p.signal_kill()
+	}
+	out := out_reader.wait()
+	errs := err_reader.wait()
+	p.wait()
+	code := if late { 124 } else { p.code }
+	p.close()
+	return Ran{code, out + errs}
+}
+
+// found says whether `re` matches somewhere in `line`.
+fn found(re &pcre.Regex, line string) bool {
+	re.find(line) or { return false }
+	return true
+}
+
+// matching gives the lines of `text` that `pattern` matches somewhere. It fails for a pattern
+// that does not compile.
+fn matching(pattern string, text string) ![]string {
+	re := pcre.compile(pattern) or { return error('the pattern does not compile: ${err.msg()}') }
+	return text.split_into_lines().filter(found(re, it))
+}
+
+// show prints the first `n` of `lines` under a failed check.
+fn show(lines []string, n int) {
+	for line in lines#[..n] {
+		println('    | ${line}')
+	}
+}
+
+// listing gives the names in `dir`, one per line, and nothing for a folder that is empty or
+// not there.
+fn listing(dir string) string {
+	return (os.ls(dir) or { []string{} }).join('\n')
+}
+
+// text_of gives the content of `file`, and nothing for a file that cannot be read.
+fn text_of(file string) string {
+	return os.read_file(file) or { '' }
+}
+
+// mutant is one mutant of a mutate spec: on line 1 of `src`, `find` becomes `replace`.
+fn mutant(src string, find string, replace string, note string) string {
+	return '{"file": "${src}", "line": 1, "find": "${find}", "replace": "${replace}", "note": "${note}"}'
+}
+
+// stop ends a run that cannot go on: it removes the scratch folder and exits 2.
+fn (t &T) stop(why string) {
+	println(why)
+	os.rmdir_all(t.tmp) or {}
+	exit(2)
+}
+
+// put writes `text` to `path`, making its folder, or stops the run.
+fn (t &T) put(path string, text string) {
+	os.mkdir_all(os.dir(path)) or { t.stop('cannot make the folder of ${path}') }
+	os.write_file(path, text) or { t.stop('cannot write ${path}') }
+}
+
+// plant copies tests/vprobe/data/<name>.in to `dest` with every key of `vars` replaced by its
+// value, or stops the run.
+fn (t &T) plant(name string, dest string, vars map[string]string) {
+	mut text := os.read_file('${here}/data/${name}.in') or {
+		t.stop('cannot read ${here}/data/${name}.in')
+		return
+	}
+	text = text.replace('\r\n', '\n')
+	for key, value in vars {
+		text = text.replace(key, value)
+	}
+	t.put(dest, text)
+}
+
+// plant_readable plants <name> in `dir` and lets every account read it, or stops the run.
+fn (t &T) plant_readable(name string, dir string) {
+	t.plant(name, '${dir}/${name}', {})
+	os.chmod('${dir}/${name}', 0o644) or { t.stop('cannot chmod ${dir}/${name}') }
+}
+
+// fail counts a failed check and prints what it saw.
+fn (mut t T) fail(name string, what string) {
+	println('FAIL ${name}: ${what}')
+	t.fails++
+}
+
+// expect_exit passes when the run ended with the exit code `want`.
+fn (mut t T) expect_exit(name string, want int, ran Ran) {
+	t.cases++
+	if ran.rc != want {
+		t.fail(name, 'exit ${ran.rc}, wanted ${want}')
+		show(ran.out.split_into_lines(), 12)
+	}
+}
+
+// has passes when `pattern` matches some line of `text`.
+fn (mut t T) has(name string, text string, pattern string) {
+	t.cases++
+	hits := matching(pattern, text) or {
+		t.fail(name, '${err.msg()}: ${pattern}')
+		return
+	}
+	if hits.len == 0 {
+		t.fail(name, 'no line matches: ${pattern}')
+		show(text.split_into_lines(), 12)
+	}
+}
+
+// lacks passes when `pattern` matches no line of `text`.
+fn (mut t T) lacks(name string, text string, pattern string) {
+	t.cases++
+	hits := matching(pattern, text) or {
+		t.fail(name, '${err.msg()}: ${pattern}')
+		return
+	}
+	if hits.len > 0 {
+		t.fail(name, 'a line matches: ${pattern}')
+		show(hits, 4)
+	}
+}
+
+// same_file passes when `file` holds `want`, the newlines at its end apart.
+fn (mut t T) same_file(name string, file string, want string) {
+	t.cases++
+	if text_of(file).trim_right('\n') != want {
+		t.fail(name, '${file} was not restored')
+	}
+}
+
+// probe runs the built probe with `args`.
+fn (t &T) probe(args []string) Ran {
+	mut cmd := [t.probe]
+	cmd << args
+	return run(t.tmp, cmd, env_with({}), probe_limit)
+}
+
+// spec writes the spec `text` to `path` and runs the probe's `command` on it.
+fn (t &T) spec(command string, path string, text string) Ran {
+	t.put(path, text + '\n')
+	return t.probe([command, path])
+}
+
+// build compiles `source` to `out` with the run's compiler and says whether that worked. It
+// prints the first lines of the build that name an error.
+fn (t &T) build(source string, out string) bool {
+	built := run(repo, [t.vexe, '-w', '-o', out, source], env_with({}), probe_limit)
+	show(built.out.split_into_lines().filter(it.contains('error')), 3)
+	return built.rc == 0
+}
+
+// sibling_files writes the three sources of the siblings cases. Two functions meet the same
+// condition; only one of them gained the ownership check. In the base neither function has the
+// check, and wipe_two does not open at all yet. In the fixed one the sibling has the check too.
+fn (t &T) sibling_files() {
+	s := t.tmp + '/s'
+	t.plant('sib.v', s + '/sib.v', {})
+	t.plant('sib_base.v', s + '/sib_base.v', {})
+	fixed := text_of(s + '/sib.v').split_into_lines().map(if it == '\t\treturn false' {
+		'\t\treturn is_ours(path)'
+	} else {
+		it
+	})
+	t.put(s + '/sib_fixed.v', fixed.join('\n') + '\n')
+}
+
+// controls runs one probe that must end clean and one that must flag, and stops the run when
+// either is wrong: no other case means anything then.
+fn (mut t T) controls() {
+	// The runner first: a program that is not there, one that runs, a finished run leaves nothing
+	// open (counted where /proc/self/fd is; elsewhere both counts are 0), and a program built
+	// here that sleeps 20 s is ended at a limit of 1 s.
+	env := env_with({})
+	t.expect_exit('control-missing', 127, run(t.tmp, ['vprobe-selftest-no-such-program'],
+		env, probe_limit))
+	t.expect_exit('control-runs', 0, run(t.tmp, [t.vexe, 'version'], env, probe_limit))
+	held := listing('/proc/self/fd').count('\n')
+	run(t.tmp, [t.vexe, 'version'], env, probe_limit)
+	t.cases++
+	if listing('/proc/self/fd').count('\n') != held {
+		t.fail('control-open', 'a finished run left something open')
+	}
+	nap := t.tmp + '/nap' + os.file_ext(t.probe)
+	t.put(t.tmp + '/nap.v', 'import time\n\ntime.sleep(20 * time.second)\n')
+	t.build(t.tmp + '/nap.v', nap)
+	t.expect_exit('control-limit', 124, run(t.tmp, [nap], env, time.second))
+	s := t.tmp + '/s'
+	clean := t.spec('siblings', s + '/control_clean.json', '{"source": "${s}/sib_fixed.v", "changed_from": "${s}/sib_base.v", "markers": ["== gone_code"]}')
+	t.expect_exit('control-clean', 0, clean)
+	t.has('control-clean', clean.out, '^0 rows')
+	flagged := t.spec('siblings', s + '/control_flagged.json', '{"source": "${s}/sib.v", "changed_from": "${s}/sib_base.v", "markers": ["== gone_code"]}')
+	t.expect_exit('control-flagged', 1, flagged)
+	t.has('control-flagged', flagged.out, r'NOT in wipe_two$')
+	if t.fails > 0 {
+		println('a control failed; no other case means anything')
+		os.rmdir_all(t.tmp) or {}
+		exit(1)
+	}
+}
+
+// mutate_cases runs the mutate cases whose tests are shell scripts.
+fn (mut t T) mutate_cases() {
+	m := t.tmp + '/m'
+	src := m + '/dummy.txt'
+	vars := {
+		'@src@': src
+		'@m@':   m
+	}
+	abc := '[' + [mutant(src, 'a', 'b', 'really fails'), mutant(src, 'a', 'aa', 'still passes'),
+		mutant(src, 'zzz', 'y', 'text not on the line')].join(',\n  ') + ']'
+	// A failure inside a helper function is a kill, named by that function.
+	t.plant('helper.sh', m + '/helper.sh', vars)
+	t.put(src, 'a\n')
+	mut r := t.spec('mutate', m + '/helper.json', '{"test": "sh ${m}/helper.sh", "mutants": ${abc}}')
+	t.expect_exit('helper', 1, r)
+	t.has('helper', r.out, r'really fails\) \| KILLED by check_helper')
+	t.has('helper', r.out, r'still passes\) \| \*\*SURVIVED\*\*')
+	t.has('helper', r.out, 'INVALID: the text occurs 0 times')
+	t.has('helper', r.out, '^1 could not be tested')
+	t.same_file('helper', src, 'a')
+
+	// A test that fails in only some runs of the same code shows no kill.
+	t.plant('flaky.sh', m + '/flaky.sh', vars)
+	t.put(src, 'a\n')
+	os.rm(m + '/count') or {}
+	flaky := [mutant(src, 'a', 'aa', 'passes one'), mutant(src, 'a', 'ab', 'passes two'),
+		mutant(src, 'a', 'b', 'really fails'), mutant(src, 'a', 'ac', 'passes three')].join(',\n  ')
+	r = t.spec('mutate', m + '/flaky.json', '{"test": "sh ${m}/flaky.sh", "control_may_fail": true, "mutants": [${flaky}]}')
+	t.expect_exit('flaky', 1, r)
+	t.has('flaky', r.out, '^FLAKY.*test_flaky')
+	t.has('flaky', r.out, r'really fails\) \| KILLED by test_real')
+	t.lacks('flaky', r.out, 'KILLED by test_flaky')
+	t.has('flaky', r.out, '^3 survived')
+	t.same_file('flaky', src, 'a')
+
+	// A test that fails whenever the file is edited shows no kill.
+	t.plant('edit.sh', m + '/edit.sh', vars)
+	t.put(src, 'a\n')
+	edit := [mutant(src, 'a', 'aa', 'only the source test fails'),
+		mutant(src, 'a', 'b', 'really fails')].join(',\n  ')
+	r = t.spec('mutate', m + '/edit.json', '{"test": "sh ${m}/edit.sh", "mutants": [${edit}]}')
+	t.expect_exit('edit', 1, r)
+	t.has('edit', r.out, '^Failing whenever the file is edited.*test_hashes_source')
+	t.has('edit', r.out, r'only the source test fails\) \| \*\*SURVIVED\*\*')
+	t.has('edit', r.out, r'really fails\) \| KILLED by test_real')
+
+	// A hang and a crash are kills, also when a test that was already red printed its name
+	// first.
+	t.plant('hang.sh', m + '/hang.sh', vars)
+	t.put(src, 'a\n')
+	hang := [mutant(src, 'a', 'b', 'times out'), mutant(src, 'a', 'c', 'panics'),
+		mutant(src, 'a', 'aa', 'only the red test')].join(',\n  ')
+	r = t.spec('mutate', m + '/hang.json', '{"test": "sh ${m}/hang.sh", "control_may_fail": true, "mutants": [${hang}]}')
+	t.expect_exit('hang', 1, r)
+	t.has('hang', r.out, r'times out\) \| KILLED \(exit 124')
+	t.has('hang', r.out, r'panics\) \| KILLED \(the tests crashed: V panic')
+	t.has('hang', r.out, r'only the red test\) \| \*\*SURVIVED\*\*')
+
+	// A test that never ends is ended at the limit (3 s here), with the process it started, and
+	// is a kill. The limit of 120 s on the probe keeps one without its own limit from hanging
+	// the self-test.
+	nap := 70000 + os.getpid() % 10000
+	t.plant('endless.sh', m + '/endless.sh', {
+		'@src@': src
+		'@nap@': nap.str()
+	})
+	t.put(src, 'a\n')
+	t.put(m + '/endless.json', '{"test": "sh ${m}/endless.sh", "mutants": [${mutant(src, 'a', 'zz', 'never ends')}]}\n')
+	watch := time.new_stopwatch()
+	r = run(t.tmp, [t.short, 'mutate', m + '/endless.json'], env_with({}), 120 * time.second)
+	took := int(watch.elapsed().seconds())
+	t.expect_exit('endless', 0, r)
+	t.has('endless', r.out, r'never ends\) \| KILLED \(exit 124')
+	t.cases++
+	if took >= 30 {
+		t.fail('endless', 'took ${took} s with a 3 s limit')
+	}
+	t.cases++
+	asleep := '^sleep ${nap}' + r'$'
+	pgrep_rc := run(t.tmp, ['pgrep', '-f', asleep], env_with({}), 30 * time.second).rc
+	if pgrep_rc == 0 {
+		t.fail('endless', 'sleep ${nap}, started by the test, is still running')
+		run(t.tmp, ['pkill', '-f', asleep], env_with({}), 30 * time.second)
+	} else if pgrep_rc != 1 {
+		t.fail('endless', 'pgrep ended with ${pgrep_rc}, so nothing says whether sleep ${nap} still runs')
+	}
+	t.same_file('endless', src, 'a')
+	// A probe that was itself stopped leaves the file mutated and its backup: undo both, so the
+	// cases below do not fail for that.
+	t.put(src, 'a\n')
+	os.rm(src + '.vprobe-orig') or {}
+
+	// When the unmutated tests reach the time limit too, a mutant that reaches it is untested,
+	// not a kill (rev 119), also when it failed a test first: the unmutated runs ended at the
+	// limit may never have got to that test. Here every run from the third on stands for a slow
+	// one that the limit ends, as four specs side by side on a slow filesystem did on
+	// vlang/v#31848: the two first unmutated runs fail the red test only, the null mutant, all
+	// five mutants and the control after the fourth end at the limit, and the first mutant
+	// fails `test_late` before it does (its letter `z` is one that the null mutant's comment
+	// does not hold). The limit ends a run with exit 124 (SIGTERM, or the Windows job), or 137
+	// when SIGKILL follows: the case runs once with each.
+	t.plant('slow.sh', m + '/slow.sh', vars)
+	slow := [mutant(src, 'a', 'z', 'slow one'), mutant(src, 'a', 'c', 'slow two'),
+		mutant(src, 'a', 'd', 'slow three'), mutant(src, 'a', 'e', 'slow four'),
+		mutant(src, 'a', 'f', 'slow five')].join(',\n  ')
+	for code in ['124', '137'] {
+		os.rm(m + '/slowcount') or {}
+		r = t.spec('mutate', m + '/slow.json', '{"test": "sh ${m}/slow.sh ${code}", "control_may_fail": true, "mutants": [${slow}]}')
+		name := 'slow ${code}'
+		t.expect_exit(name, 1, r)
+		t.has(name, r.out, '^TIME LIMIT: an unmutated run of the tests reached')
+		t.has(name, r.out, r'slow one\) \| TIMEOUT, not a kill')
+		t.has(name, r.out, r'slow five\) \| TIMEOUT, not a kill')
+		t.lacks(name, r.out, r'KILLED \(exit 1(24|37)')
+		t.lacks(name, r.out, 'KILLED by test_late')
+		t.has(name, r.out, '^5 could not be tested')
+		t.same_file(name, src, 'a')
+	}
+
+	// Mutants that could not be applied are not a clean result.
+	r = t.spec('mutate', m + '/invalid.json', '{"test": "true", "mutants": [{"file": "${src}", "line": 9, "find": "a", "replace": "b"}]}')
+	t.expect_exit('invalid', 1, r)
+	t.has('invalid', r.out, '^1 could not be tested')
+}
+
+// red_case: tests that are red without a mutant stop the run, unless the spec allows judging
+// by names.
+fn (mut t T) red_case() {
+	m := t.tmp + '/m'
+	src := m + '/dummy.txt'
+	t.put(src, 'a\n')
+	r := t.spec('mutate', m + '/red.json', '{"test": "exit 1", "mutants": [{"file": "${src}", "line": 1, "find": "a", "replace": "b"}]}')
+	t.expect_exit('red', 2, r)
+	t.has('red', r.out, 'fails before any mutant')
+}
+
+// list_cases runs the two cases of the mutants generated for named and for changed functions.
+fn (mut t T) list_cases() {
+	m := t.tmp + '/m'
+	// The mutants of a named function: one per clause, one per early-return guard.
+	t.plant('pred.v', m + '/pred.v', {})
+	t.plant('pred.v', m + '/pred_base.v', {})
+	t.put(m + '/list.json', '{"test": "true", "source": "${m}/pred.v", "changed_from": "${m}/pred_base.v", "functions": ["is_lock_name", "pair"]}\n')
+	mut r := t.probe(['mutate', m + '/list.json', '--list'])
+	t.expect_exit('list', 0, r)
+	t.has('list', r.out, r"pred.v:4 \| `!name.starts_with\('.'\) \|\| `")
+	t.has('list', r.out, r"pred.v:4 \| ` \|\| !name.ends_with\('.lock'\)`")
+	t.has('list', r.out, r'pred.v:7 .* -> `if false \{` \(is_lock_name: guard never fires\)')
+	t.has('list', r.out, r'pred.v:10 \| `name.len > 6 && `')
+	t.has('list', r.out, r'pred.v:10 \| ` && name\[1\] != `.``')
+	// Several returned values are not one answer to replace.
+	t.lacks('list', r.out, 'pair: the answer is always')
+
+	// The functions come from what changed since an earlier revision of the file, and a lone
+	// comparison, a call of a local string function and a guard with a comment under it get
+	// mutants.
+	t.plant('pred2.v', m + '/pred2.v', {})
+	t.put(m + '/pred2_base.v', text_of(m + '/pred2.v').replace('found := spell(a) == b',
+		'found := a == b'))
+	t.put(m + '/list2.json', '{"test": "true", "source": "${m}/pred2.v", "changed_from": "${m}/pred2_base.v"}\n')
+	r = t.probe(['mutate', m + '/list2.json', '--list'])
+	t.expect_exit('list2', 0, r)
+	t.has('list2', r.out, r'added to `functions`: same_place$')
+	t.has('list2', r.out, r'pred2.v:9 \| `spell\(a\) == b` -> `true` \(same_place: the answer is always true\)')
+	t.has('list2', r.out, r'pred2.v:9 \| `spell\(a\)` -> `a` \(same_place: spell\(\) dropped\)')
+	t.has('list2', r.out, r'pred2.v:10 .* -> `if false \{` \(same_place: guard never fires\)')
+	t.has('list2', r.out, r'pred2.v:14 \| `a == b` -> `false`')
+	t.lacks('list2', r.out, 'pred2.v:18 ')
+}
+
+// matrix_cases runs the matrix cases.
+fn (mut t T) matrix_cases() {
+	x := t.tmp + '/x'
+	// base removes everything in cache; head keeps names ending in .keep and stops at a bare
+	// ".keep".
+	t.plant('base.sh', x + '/base.sh', {})
+	t.plant('head.sh', x + '/head.sh', {})
+	matrix := '{"base": "${x}/base.sh", "head": "${x}/head.sh", "cmd": "sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache && echo old > {root}/cache/old.txt", "work": "${x}/work",
+  "places": ["private: cache"],
+  "shapes": [{"at": "cache", "label": "private, name", "shape": "{name}.keep", "values": {"name": "x"}}]}'
+	mut r := t.spec('matrix', x + '/matrix.json', matrix)
+	t.expect_exit('matrix', 1, r)
+	t.has('matrix', r.out, r'private, name \| own_file \| 0 removed \| 0 kept \| DIFF object: base removed, head kept \| cache/x.keep')
+	t.has('matrix', r.out, r'DIFF exit: base 0, head 3.*cache/\.keep')
+	t.lacks('matrix', r.out, r'\| private \| own_file \|')
+	t.has('matrix', r.out, r'NOT RUN: the other-owner kinds \(.*other_link_to_dir')
+	t.lacks('matrix', r.out, '^NOTE: the spec was last changed before')
+
+	// A spec older than the head build says so: what the build gained since has no row yet.
+	time.sleep(1100 * time.millisecond)
+	t.plant('head.sh', x + '/head.sh', {})
+	r = t.probe(['matrix', x + '/matrix.json'])
+	t.has('stale', r.out, '^NOTE: the spec was last changed before the head build was made')
+
+	// A cell that did not run is not a clean cell.
+	r = t.spec('matrix', x + '/skip.json', '{"base": "${x}/base.sh", "head": "${x}/head.sh", "cmd": "sh {bin} {root}", "setup": "exit 7",
+  "work": "${x}/work_skip", "places": ["private: cache"]}')
+	t.expect_exit('skipped', 1, r)
+	t.has('skipped', r.out, 'NOT RUN: setup failed')
+
+	// One cell that could not be placed is enough: the two builds agree everywhere else.
+	r = t.spec('matrix', x + '/occupied.json', '{"base": "${x}/base.sh", "head": "${x}/base.sh", "cmd": "sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache && echo old > {root}/cache/old.txt", "work": "${x}/work_occupied",
+  "kinds": ["own_file"], "named": ["private: cache/old.txt"]}')
+	t.expect_exit('occupied', 1, r)
+	t.has('occupied', r.out, r'cache/old.txt \| own_file: not placed: something is already at that path')
+	t.has('occupied', r.out, r'\(0 flagged, 0 same\)')
+
+	// A difference in the control run alone (nothing placed) is flagged too.
+	r = t.spec('matrix', x + '/control.json', '{"base": "${x}/base.sh", "head": "${x}/head.sh", "cmd": "sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache && touch {root}/cache/.keep", "work": "${x}/work_control"}')
+	t.expect_exit('control', 1, r)
+	t.has('control', r.out, 'DIFF exit: base 0, head 3')
+
+	// With `prepare` every cell starts from a copy of the tree it built, with that tree's
+	// content at the root itself, not one folder down. The command fails where the marker is
+	// missing.
+	t.plant('marker.sh', x + '/marker.sh', {})
+	r = t.spec('matrix', x + '/prepare.json', '{"base": "${x}/marker.sh", "head": "${x}/marker.sh", "cmd": "sh {bin} {root}",
+  "prepare": "mkdir -p {root}/cache && echo m > {root}/tree_marker", "work": "${x}/work_prepare",
+  "places": ["private: cache"]}')
+	t.expect_exit('prepare', 0, r)
+	t.has('prepare', r.out, 'user: base exit 0, removed [1-9][0-9]* paths; head exit 0')
+	t.has('prepare', r.out, r'\(0 flagged, [1-9][0-9]* same\)')
+
+	// The work folder must be the probe's own: an existing `root` in a foreign folder is not
+	// deleted.
+	t.put(x + '/foreign/root/data', 'precious\n')
+	r = t.spec('matrix', x + '/foreign.json', '{"base": "${x}/base.sh", "head": "${x}/head.sh", "cmd": "sh {bin} {root}", "work": "${x}/foreign",
+  "places": ["private: cache"]}')
+	t.expect_exit('foreign', 2, r)
+	t.has('foreign', r.out, 'was not made by vprobe')
+	t.same_file('foreign', x + '/foreign/root/data', 'precious')
+
+	// Without `work` the probe makes a folder of its own in the temp folder: mode 700, a name
+	// with a random part, so nothing planted at the old name `vprobe_<pid>` is used. It is
+	// removed when the probe ends, a failed run included (rev 129). `cmd` records the folder it
+	// runs in.
+	d := x + '/tmpd'
+	os.mkdir_all(d) or { t.stop('cannot make ${d}') }
+	os.mkdir_all(x + '/elsewhere') or { t.stop('cannot make ${x}/elsewhere') }
+	in_d := env_with({
+		'TMPDIR': d
+	})
+	t.put(x + '/default.json', '{"base": "${x}/base.sh", "head": "${x}/base.sh", "cmd": "ls -ld {work} > ${x}/seen; sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache", "kinds": ["own_file"], "places": ["private: cache"]}\n')
+	default_run := [t.probe, 'matrix', x + '/default.json']
+	r = run(t.tmp, default_run, in_d, probe_limit)
+	t.expect_exit('default-work', 0, r)
+	t.has('default-work', text_of(x + '/seen'), '^drwx------.* .*' + work_name)
+	t.put(x + '/default_fails.json', '{"base": "${x}/base.sh", "head": "${x}/base.sh", "cmd": "sh {bin} {root}", "prepare": "exit 5",
+  "places": ["private: cache"]}\n')
+	r = run(t.tmp, [t.probe, 'matrix', x + '/default_fails.json'], in_d, probe_limit)
+	t.expect_exit('default-work-failed', 2, r)
+	t.has('default-work-failed', r.out, 'prepare failed')
+	t.lacks('default-work-removed', listing(d), '.')
+	// A relative temp folder: the probe works inside its folder, so it must keep the full path.
+	os.mkdir_all(x + '/relrun/reltmp') or { t.stop('cannot make ${x}/relrun/reltmp') }
+	r = run(x + '/relrun', default_run, env_with({
+		'TMPDIR': 'reltmp'
+	}), probe_limit)
+	t.expect_exit('default-work-relative', 0, r)
+	t.lacks('default-work-relative-removed', listing(x + '/relrun/reltmp'), '.')
+	// A temp folder spelled with `..` after a link is where the system reads it: in the parent
+	// of the link's target, not where removing `..` by text leads. `{work}` names that folder
+	// with no `..` left, so a plain `cd` (which removes `..` by text) reaches it too.
+	os.mkdir_all(x + '/dd/real/inside') or { t.stop('cannot make ${x}/dd/real/inside') }
+	os.mkdir_all(x + '/dd/top') or { t.stop('cannot make ${x}/dd/top') }
+	os.symlink(x + '/dd/real/inside', x + '/dd/top/lnk') or { t.stop('cannot make the link ${x}/dd/top/lnk') }
+	dotdot := '{"base": "${x}/base.sh", "head": "${x}/base.sh", "cmd": "cd {work} && pwd -P > ${x}/seen_dd; sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache", "kinds": ["own_file"], "places": ["private: cache"]}\n'
+	t.put(x + '/dotdot.json', dotdot)
+	r = run(t.tmp, [t.probe, 'matrix', x + '/dotdot.json'], env_with({
+		'TMPDIR': x + '/dd/top/lnk/..'
+	}), probe_limit)
+	t.expect_exit('default-work-dotdot', 0, r)
+	t.has('default-work-dotdot', text_of(x + '/seen_dd'), '^' + os.real_path(x) + '/dd/real' +
+		work_name)
+	// An empty TMPDIR is the system's temp folder, /tmp, as before: on macOS vprobe reads
+	// TMPDIR itself, and an empty one must not become the folder vprobe starts in.
+	os.mkdir_all(x + '/emptyrun') or { t.stop('cannot make ${x}/emptyrun') }
+	t.put(x + '/empty.json', dotdot.replace('seen_dd', 'seen_empty'))
+	r = run(x + '/emptyrun', [t.probe, 'matrix', x + '/empty.json'], env_with({
+		'TMPDIR': ''
+	}), probe_limit)
+	t.expect_exit('default-work-empty', 0, r)
+	t.has('default-work-empty', text_of(x + '/seen_empty'), '^' + os.real_path('/tmp') + work_name)
+	// A folder open to everyone, and a link to another folder, both planted at the old name.
+	r = run(t.tmp, ['sh', '-c', r'mkdir -m 777 "$TMPDIR/vprobe_$$" && exec "$0" matrix "$1"', t.probe,
+		x + '/default.json'], in_d, probe_limit)
+	t.expect_exit('planted-folder', 0, r)
+	// Only the planted folder (one `_`): the probe's own folders have two.
+	planted := (os.ls(d) or { []string{} }).filter(it.count('_') == 1)
+	t.lacks('planted-folder', planted.map(listing('${d}/${it}')).join('\n'), 'vprobe-work|root|template')
+	r = run(t.tmp, ['sh', '-c', r'ln -s "$2" "$TMPDIR/vprobe_$$" && exec "$0" matrix "$1"', t.probe,
+		x + '/default.json', x + '/elsewhere'], in_d, probe_limit)
+	t.expect_exit('planted-link', 0, r)
+	t.lacks('planted-link', listing(x + '/elsewhere'), '.')
+}
+
+// race_cases runs the race cases.
+fn (mut t T) race_cases() {
+	r := t.tmp + '/r'
+	// Two copies cannot both hold the folder: one of them fails in every round.
+	t.plant('held.sh', r + '/head.sh', {})
+	mut ran := t.spec('race', r + '/race.json', '{"head": "${r}/head.sh", "cmd": "sh {bin} {root}", "work": "${r}/work", "copies": 2, "rounds": 3,
+  "actor": "false"}')
+	t.expect_exit('race', 1, ran)
+	t.has('race', ran.out, 'rounds with a failing copy: 3/3')
+	t.has('race', ran.out, r'could not take \{root\}/held')
+	t.has('race', ran.out, r'the other party \(actor, in_pause\): [0-9]+ runs, [1-9][0-9]* failed')
+
+	// No copy fails and the tree ends as one copy alone leaves it, yet one copy says it kept
+	// the file the other removed: the line is flagged.
+	t.plant('says.sh', r + '/says.sh', {})
+	ran = t.spec('race', r + '/says.json', '{"head": "${r}/says.sh", "cmd": "sh {bin} {root}", "setup": "echo x > {root}/data",
+  "work": "${r}/work_says", "copies": 2, "rounds": 3}')
+	t.expect_exit('says', 1, ran)
+	t.has('says', ran.out, 'rounds with a failing copy: 0/3')
+	t.has('says', ran.out, 'final tree differs from one copy alone: 0/3')
+	t.has('says', ran.out, 'lines one copy alone never prints')
+	t.has('says', ran.out, r'[0-9]+x `kept \{root\}/data: busy`')
+
+	// Copies that print what one copy alone prints are not flagged.
+	t.plant('quiet.sh', r + '/quiet.sh', {})
+	ran = t.spec('race', r + '/quiet.json', '{"head": "${r}/quiet.sh", "cmd": "sh {bin} {root}", "setup": "echo x > {root}/data",
+  "work": "${r}/work_quiet", "copies": 2, "rounds": 3}')
+	t.expect_exit('quiet', 0, ran)
+	t.lacks('quiet', ran.out, 'never prints')
+
+	// A held-open window: the program stops at the pause, the other party acts, the program
+	// sees it.
+	h := t.tmp + '/h'
+	t.plant('prog.v', h + '/src/prog.v', {})
+	before := text_of(h + '/src/prog.v')
+	ran = t.spec('race', h + '/pause.json', '{"head": "${h}/prog", "cmd": "{bin} {root}", "work": "${h}/work", "copies": 1, "rounds": 2,
+  "edits": [{"file": "${h}/src/prog.v", "line": 7, "find": "seen := ", "replace": "{pause}seen := "}],
+  "build": "${t.vexe} -w -o ${h}/prog ${h}/src/prog.v", "in_pause": "touch {root}/marker"}')
+	t.expect_exit('pause', 1, ran)
+	t.has('pause', ran.out, 'the pause was reached in 2/2 rounds')
+	t.has('pause', ran.out, 'the marker was there')
+	t.has('pause', ran.out, 'extra: marker')
+	t.same_file('pause', h + '/src/prog.v', before.trim_right('\n'))
+
+	// A pause that is never reached is not a measurement.
+	ran = t.spec('race', h + '/never.json', '{"head": "${h}/prog", "cmd": "true", "work": "${h}/work_never", "copies": 1, "rounds": 2,
+  "in_pause": "touch {root}/marker"}')
+	t.expect_exit('never', 1, ran)
+	t.has('never', ran.out, 'NOT MEASURED in 2 rounds')
+}
+
+// trace_case runs the trace case.
+fn (mut t T) trace_case() {
+	d := t.tmp + '/t'
+	t.plant('lib.v', d + '/lib.v', {})
+	t.plant('lib_test.v', d + '/lib_test.v', {})
+	r := t.spec('trace', d + '/trace.json', '{"test": "cd ${d} && ${t.vexe} -w lib_test.v", "source": "${d}/lib.v", "test_file": "${d}/lib_test.v",
+  "functions": ["is_lock_name"]}')
+	t.expect_exit('trace', 1, r)
+	t.has('trace', r.out, '2 tests ran')
+	t.has('trace', r.out, r'accepts `\.a\.#\.lock` \(such as `\.name\.7\.lock`\); no test brings that input through: lookup:')
+	t.has('trace', r.out, r'accepts `\.a\.lock` .* no test brings that input through: walk:')
+	t.has('trace', r.out, r'`a\.a` \| `notes\.txt` \| false')
+	t.same_file('trace', d + '/lib.v', text_of('${here}/data/lib.v.in').replace('\r\n',
+		'\n').trim_right('\n'))
+	t.same_file('trace', d + '/lib_test.v', text_of('${here}/data/lib_test.v.in').replace('\r\n',
+		'\n').trim_right('\n'))
+}
+
+// sibling_cases runs the siblings cases on the files of sibling_files.
+fn (mut t T) sibling_cases() {
+	s := t.tmp + '/s'
+	mut r := t.spec('siblings', s + '/marker.json', '{"source": "${s}/sib.v", "changed_from": "${s}/sib_base.v", "markers": ["== gone_code"]}')
+	t.expect_exit('siblings-marker', 1, r)
+	t.has('siblings-marker', r.out, 'sites of `== gone_code`: wipe_one:14; wipe_two:24')
+	t.has('siblings-marker', r.out, r'`is_ours`: near it in wipe_one:15; NOT in wipe_two$')
+	// Without markers the shared call that one of them gained marks the situation.
+	r = t.spec('siblings', s + '/auto.json', '{"source": "${s}/sib.v", "changed_from": "${s}/sib_base.v"}')
+	t.expect_exit('siblings-auto', 1, r)
+	t.has('siblings-auto', r.out, 'sites of `open_or_gone`: wipe_one:14; wipe_two:24')
+	t.has('siblings-auto', r.out, r'`is_ours`: near it in wipe_one:15; NOT in wipe_two$')
+	// Once the sibling has the check too, nothing is left to answer.
+	r = t.spec('siblings', s + '/fixed.json', '{"source": "${s}/sib_fixed.v", "changed_from": "${s}/sib_base.v", "markers": ["== gone_code"]}')
+	t.expect_exit('siblings-fixed', 0, r)
+	t.has('siblings-fixed', r.out, '^0 rows')
+}
+
+// asm_case: asm without `work` gets the same private folder, removed at the end (rev 129). The
+// two "assemblers" only record the folder they run in (`r1` inside the work folder).
+fn (mut t T) asm_case() {
+	a := t.tmp + '/a'
+	os.mkdir_all(a + '/tmpd') or { t.stop('cannot make ${a}/tmpd') }
+	t.put(a + '/asm.json', '{"sequences": ["nop"], "wrap": "{template}", "check": "true",
+  "assemblers": [{"name": "one", "cmd": "ls -ld \$(cd .. && pwd) > ${a}/seen"}, {"name": "two", "cmd": "true"}]}\n')
+	run(t.tmp, [t.probe, 'asm', a + '/asm.json'], env_with({
+		'TMPDIR': a + '/tmpd'
+	}), probe_limit)
+	t.has('asm-default-work', text_of(a + '/seen'), r'^drwx------.* .*/vprobe_asm_[0-9]+_[0-9a-f]{16}$')
+	t.lacks('asm-default-work-removed', listing(a + '/tmpd'), '.')
+}
+
+// id_of asks `id` for the user id (`-u`) or group id (`-g`) of `account`.
+fn id_of(flag string, account string) !string {
+	r := run(repo, ['id', flag, account], env_with({}), 30 * time.second)
+	if r.rc != 0 {
+		return error('no such account')
+	}
+	return r.out.trim_space()
+}
+
+// root_cases runs a matrix spec in root mode with `uid`:`gid`, the ids of `account`, as the
+// owner of the tree.
+fn (mut t T) root_cases(account string, uid string, gid string) {
+	x := t.tmp + '/x'
+	os.mkdir_all(x + '/seen') or { t.stop('cannot make ${x}/seen') }
+	// The account's commands write what they saw to `seen`.
+	os.chmod(x + '/seen', 0o777) or { t.stop('cannot open ${x}/seen to the account') }
+	// The same pair of builds as the matrix case: base removes everything in cache; head keeps
+	// names ending in .keep and stops at a bare ".keep". Before each run record.sh notes who
+	// runs it, who owns the file outside the place, and, for each folder object, who owns the
+	// folder and who owns the file in it (not for a link, whose file is the folder's outside
+	// the place).
+	t.plant_readable('base.sh', x)
+	t.plant_readable('head.sh', x)
+	t.plant_readable('record.sh', x)
+	t.put(x + '/root.json', '{"base": "${x}/base.sh", "head": "${x}/head.sh",
+  "cmd": "sh ${x}/record.sh {root} ${x}; sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache && echo old > {root}/cache/old.txt", "user": "${account}",
+  "places": ["private: cache"],
+  "shapes": [{"at": "cache", "label": "private, name", "shape": "{name}.keep", "values": {"name": "x"}}]}\n')
+	r := t.probe(['matrix', x + '/root.json', '--all'])
+	t.expect_exit('root-matrix', 1, r)
+	t.has('root-matrix', r.out, '^Accounts: user \\(${account}\\) and root')
+	// Every kind was placed and run, the other account's and root's included.
+	t.lacks('root-placed', r.out, 'not placed|NOT RUN')
+	for kind in ['own_dir', 'other_file', 'other_dir', 'other_link_to_file', 'other_link_to_dir',
+		'root_file', 'root_dir'] {
+		t.has('root-kinds', r.out, '^\\| user \\| private \\| ${kind} \\|')
+	}
+	t.has('root-matrix', r.out, r'^\| user \| private, name \| own_file \| 0 removed \| 0 kept \| DIFF object: base removed, head kept \| cache/x.keep')
+	t.has('root-matrix', r.out, r'^\| root \| private, name \| own_file \| 0 removed \| 0 kept \| DIFF object: base removed, head kept \| cache/x.keep')
+
+	all := (os.ls(x + '/seen') or { []string{} }).map(text_of('${x}/seen/${it}')).join('\n')
+	lines := all.split_into_lines()
+	// The account's runs ran with its own ids; every other run is root's.
+	own_ids := 'ids ${uid} ${gid}'
+	t.has('root-ids', all, '^${own_ids}' + r'$')
+	t.has('root-ids', all, r'^ids 0 0$')
+	t.lacks('root-ids', lines.filter(it.starts_with('ids ') && it != own_ids && it != 'ids 0 0').join('\n'),
+		'.')
+	// The tree is the account's, down to the file outside the place.
+	victim := 'victim ${uid}:${gid}'
+	t.has('root-tree', all, '^${victim}' + r'$')
+	t.lacks('root-tree', lines.filter(it.starts_with('victim') && it != victim).join('\n'),
+		'.')
+	// A folder object and the file in it have one owner.
+	t.has('root-objects', all, '^child ')
+	t.lacks('root-objects', lines.filter(it.fields().len > 2 && it.fields()[0] == 'child'
+		&& it.fields()[1] != it.fields()[2]).join('\n'), '.')
+}
+
+mut args := os.args[1..].clone()
+root_mode := args.len > 0 && args[0] == '--root'
+mut account := ''
+mut uid := ''
+mut gid := ''
+if root_mode {
+	if is_windows {
+		println('run.vsh --root runs on Linux or WSL: root mode uses setpriv')
+		exit(2)
+	}
+	if os.getuid() != 0 {
+		println('run.vsh --root runs as root; see its header')
+		exit(2)
+	}
+	account = args[1] or { '' }
+	uid = id_of('-u', account) or {
+		println("usage: run.vsh --root <account> [v]: no such account '${account}'")
+		exit(2)
+	}
+	gid = id_of('-g', account) or { '' }
+	if uid == '0' {
+		println('the account must not be root')
+		exit(2)
+	}
+	args = args#[2..].clone()
+}
+mut t := T{}
+named := if args.len > 0 { args[0] } else { os.getenv_opt('DETECT_V') or { 'v' } }
+t.vexe = os.find_abs_path_of_executable(named) or {
+	println('no V compiler: ${named} is not a program')
+	exit(2)
+}
+os.setenv('V_C_ERROR_BUG_REPORT_DISABLED', '1', true)
+temp := os.getenv('TMPDIR')
+parent := if temp != '' { temp } else { os.temp_dir() }
+mode_name := if root_mode { 'vprobe-rootselftest' } else { 'vprobe-selftest' }
+t.tmp = '${parent}/${mode_name}.${rand.hex(8)}'.replace('\\', '/')
+os.mkdir(t.tmp, mode: 0o700) or {
+	println('cannot make the scratch folder ${t.tmp}')
+	exit(2)
+}
+if root_mode {
+	// The account runs the spec's scripts from here and writes what it saw to `seen`.
+	os.chmod(t.tmp, 0o755) or { t.stop('cannot open ${t.tmp} to the account') }
+}
+t.probe = t.tmp + if is_windows { '/vprobe.exe' } else { '/vprobe' }
+if !t.build(repo + '/probes/vprobe.v', t.probe) {
+	println('FAIL: probes/vprobe.v does not build')
+	os.rmdir_all(t.tmp) or {}
+	exit(1)
+}
+if root_mode {
+	t.root_cases(account, uid, gid)
+	os.rmdir_all(t.tmp) or {}
+	println('vprobe root self-test: ${t.cases - t.fails}/${t.cases} checks passed')
+	exit(if t.fails == 0 { 0 } else { 1 })
+}
+t.sibling_files()
+t.controls()
+if is_windows {
+	t.red_case()
+	t.list_cases()
+	t.sibling_cases()
+	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red and the two lists, matrix, race, trace, asm)')
+} else {
+	// The same probe with a 3 s time limit, for the case of a test that never ends.
+	source := text_of(repo + '/probes/vprobe.v').replace('\r\n', '\n')
+	short_source := source.replace('\nconst limit_secs = 600\n', '\nconst limit_secs = 3\n')
+	t.put(t.tmp + '/vprobe_short.v', short_source)
+	t.short = t.tmp + '/vprobe_short'
+	if short_source == source || !t.build(t.tmp + '/vprobe_short.v', t.short) {
+		println('FAIL: cannot build probes/vprobe.v with a 3 s limit (is it still `const limit_secs = 600`?)')
+		os.rmdir_all(t.tmp) or {}
+		exit(1)
+	}
+	t.mutate_cases()
+	t.red_case()
+	t.list_cases()
+	t.matrix_cases()
+	t.race_cases()
+	t.trace_case()
+	t.sibling_cases()
+	t.asm_case()
+}
+os.rmdir_all(t.tmp) or {}
+println('vprobe self-test: ${t.cases - t.fails}/${t.cases} checks passed')
+if t.fails > 0 {
+	exit(1)
+}

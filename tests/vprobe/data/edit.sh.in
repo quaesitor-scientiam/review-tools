@@ -1,0 +1,4 @@
+rc=0
+if [ "$(cat "@src@")" != "a" ]; then echo "x_test.v:1: fn test_hashes_source"; rc=1; fi
+if ! grep -q a "@src@"; then echo "x_test.v:2: fn test_real"; rc=1; fi
+exit $rc

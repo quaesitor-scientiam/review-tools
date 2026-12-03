@@ -1,0 +1,22 @@
+module main
+
+fn is_lock_name(name string) bool {
+	return name.starts_with('.') && name.ends_with('.lock')
+}
+
+fn walk(names []string) int {
+	mut n := 0
+	for name in names {
+		if is_lock_name(name) {
+			n++
+		}
+	}
+	return n
+}
+
+fn lookup(folder string, name string) int {
+	if is_lock_name(folder + name) {
+		return 1
+	}
+	return 0
+}

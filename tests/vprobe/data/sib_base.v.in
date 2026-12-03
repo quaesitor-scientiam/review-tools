@@ -1,0 +1,22 @@
+module main
+
+const gone_code = 2
+
+fn is_ours(path string) bool {
+	return path.starts_with('/mine/')
+}
+
+fn open_or_gone(path string) int {
+	return if path == '' { 2 } else { 1 }
+}
+
+fn wipe_one(path string) bool {
+	if open_or_gone(path) == gone_code {
+		return false
+	}
+	return true
+}
+
+fn wipe_two(path string) bool {
+	return path != ''
+}
