@@ -1105,6 +1105,9 @@ fn (mut t T) matrix_cases() {
 	t.plant('head.sh', x + '/head.sh', {})
 	r = t.probe(['matrix', x + '/matrix.json'])
 	t.has('stale', r.out, '^NOTE: the spec was last changed before the head build was made')
+	// This second run uses the work folder the first one made: vprobe takes its own folder again.
+	t.expect_exit('reuse-work', 1, r)
+	t.lacks('reuse-work', r.out, 'was not made by vprobe')
 
 	// A cell that did not run is not a clean cell.
 	r = t.spec('matrix', x + '/skip.json', '{"base": "${x}/base.sh", "head": "${x}/head.sh", "cmd": "sh {bin} {root}", "setup": "exit 7",
@@ -1646,7 +1649,7 @@ fn (mut t T) root_cases(account string, uid string, gid string) {
   "setup": "mkdir -p {root}/cache && echo old > {root}/cache/old.txt", "user": "${account}",
   "places": ["private: cache"],
   "shapes": [{"at": "cache", "label": "private, name", "shape": "{name}.keep", "values": {"name": "x"}}]}\n')
-	r := t.probe(['matrix', x + '/root.json', '--all'])
+	mut r := t.probe(['matrix', x + '/root.json', '--all'])
 	t.expect_exit('root-matrix', 1, r)
 	t.has('root-matrix', r.out, '^Accounts: user \\(${account}\\) and root')
 	// Every kind was placed and run, the other account's and root's included.
@@ -1675,6 +1678,43 @@ fn (mut t T) root_cases(account string, uid string, gid string) {
 	t.has('root-objects', all, '^child ')
 	t.lacks('root-objects', lines.filter(it.fields().len > 2 && it.fields()[0] == 'child'
 		&& it.fields()[1] != it.fields()[2]).join('\n'), '.')
+
+	// Started as root, a spec must name the account, and not root itself.
+	r = t.spec('matrix', x + '/no_user.json', text_of(x + '/root.json').replace('"user": "${account}",',
+		''))
+	t.expect_exit('root-no-user', 2, r)
+	t.has('root-no-user', r.out, 'the spec needs "user"')
+	r = t.spec('matrix', x + '/root_user.json', text_of(x + '/root.json').replace('"user": "${account}"',
+		'"user": "root"'))
+	t.expect_exit('root-user-root', 2, r)
+	t.has('root-user-root', r.out, '"user" is root')
+
+	// vprobe reads the account's ids with `id -u` and `id -g`. A fake `id` first on PATH gives one
+	// wrong answer at a time, for the real account: each alone must stop the run. An answer is
+	// "<exit code> <text>", and "-" prints nothing.
+	t.put(x + '/fakeid/id', '#!/bin/sh
+case "\$1" in -u) a="\$FAKE_U" ;; -g) a="\$FAKE_G" ;; *) exec /usr/bin/id "\$@" ;; esac
+text="\${a#* }"
+[ "\$text" = "-" ] || printf "%s\\n" "\$text"
+exit "\${a%% *}"
+')
+	os.chmod(x + '/fakeid/id', 0o755) or { t.stop('cannot make ${x}/fakeid/id runnable') }
+	for name, answers in {
+		'id-u-fails':     ['1 ${uid}', '0 ${gid}']
+		'id-g-fails':     ['0 ${uid}', '1 ${gid}']
+		'id-u-empty':     ['0 -', '0 ${gid}']
+		'id-g-empty':     ['0 ${uid}', '0 -']
+		'id-u-not-digit': ['0 ${uid}x', '0 ${gid}']
+		'id-g-not-digit': ['0 ${uid}', '0 ${gid}x']
+	} {
+		r = run(t.tmp, [t.probe, 'matrix', x + '/root.json'], env_with({
+			'PATH':   x + '/fakeid:' + os.getenv('PATH')
+			'FAKE_U': answers[0]
+			'FAKE_G': answers[1]
+		}), probe_limit)
+		t.expect_exit(name, 2, r)
+		t.has(name, r.out, 'no such user: ${account}')
+	}
 }
 
 mut args := os.args[1..].clone()
