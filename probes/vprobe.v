@@ -87,7 +87,8 @@
 //                cell starts from (for a tree only real commands can build)
 //   setup        run in every fresh root before the object is placed; must be deterministic
 //   work         scratch folder. It must be new, empty or one vprobe made: vprobe deletes `root`
-//                and `template` inside it, and keeps the folder. Without it vprobe makes a new
+//                and `template` inside it, and keeps the folder. A relative name is the folder
+//                of that name where vprobe was started. Without it vprobe makes a new
 //                folder in the temp folder (`TMPDIR` when set, on macOS too, where V's own
 //                temp folder is always /tmp; a `TMPDIR` that names no folder stops vprobe with
 //                exit 2), with a random part in its name so that nothing
@@ -450,25 +451,31 @@ fn make_default_work(prefix string) string {
 	return path
 }
 
+// new_ctx makes the work folder ready and moves into it. A relative `work` names the folder of
+// that name in the folder vprobe was started in: once it exists, and before vprobe moves into
+// it, it is resolved to the full path as the system reads it (no link, no `..`), like the
+// default folder. Kept relative, it would point one folder down after the move. An absolute
+// `work` is used as given.
 fn new_ctx(spec Spec) Ctx {
-	work := if spec.work != '' {
+	given := if spec.work != '' {
 		spec.work
 	} else {
 		make_default_work('vprobe')
 	}
 	// vprobe deletes `root` and `template` inside the work folder, so it only uses a folder that
 	// is new, empty, or carries its own marker.
-	marker := os.join_path(work, '.vprobe-work')
-	if os.exists(work) {
-		entries := os.ls(work) or { ['?'] }
+	marker := os.join_path(given, '.vprobe-work')
+	if os.exists(given) {
+		entries := os.ls(given) or { ['?'] }
 		if entries.len > 0 && !os.exists(marker) {
-			fail('the work folder ${work} is not empty and was not made by vprobe. Name a new or empty folder: vprobe deletes `root` and `template` inside it.')
+			fail('the work folder ${given} is not empty and was not made by vprobe. Name a new or empty folder: vprobe deletes `root` and `template` inside it.')
 		}
 	}
-	os.mkdir_all(work) or { fail('cannot make ${work}: ${err}') }
+	os.mkdir_all(given) or { fail('cannot make ${given}: ${err}') }
 	if !os.exists(marker) {
-		os.write_file(marker, '') or { fail('cannot write in ${work}: ${err}') }
+		os.write_file(marker, '') or { fail('cannot write in ${given}: ${err}') }
 	}
+	work := if os.is_abs_path(given) { given } else { os.real_path(given) }
 	mut uid := 0
 	mut gid := 0
 	root_mode := is_root()
@@ -3839,15 +3846,12 @@ mut:
 }
 
 // check_faults stops the run (exit 2) on a faults spec that cannot give a measured row: no base,
-// head or cmd, a relative `work`, no fault, an unknown call, an object that is not a plain path under the tree,
+// head or cmd, no fault, an unknown call, an object that is not a plain path under the tree,
 // no codes, a code outside 1..4095 or given twice, a code under no label or under two, a label
 // that names a code `codes` does not hold.
 fn check_faults(spec Spec) {
 	if spec.base == '' || spec.head == '' || spec.cmd == '' {
 		fail('faults needs base, head and cmd')
-	}
-	if spec.work != '' && !os.is_abs_path(spec.work) {
-		fail('faults needs an absolute `work` folder, not `' + spec.work + '`: the probe changes into it and the shim is loaded from it')
 	}
 	if spec.faults.len == 0 {
 		fail('faults needs at least one fault: {call, object, codes, meanings}')

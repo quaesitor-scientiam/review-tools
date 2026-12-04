@@ -554,6 +554,41 @@ fn (mut t T) matrix_cases() {
 	t.has('foreign', r.out, 'was not made by vprobe')
 	t.same_file('foreign', x + '/foreign/root/data', 'precious')
 
+	// A relative `work` is the folder of that name where the probe was started. The probe works
+	// inside it, so it must keep the full path: before, `root`, `template` and the run scripts
+	// went one folder down, in relw/relw, and `{work}` read `relw`.
+	os.mkdir_all(x + '/relrun2') or { t.stop('cannot make ${x}/relrun2') }
+	t.put(x + '/relwork.json', '{"base": "${x}/base.sh", "head": "${x}/base.sh", "cmd": "echo {work} > ${x}/seen_rel; sh {bin} {root}",
+  "setup": "mkdir -p {root}/cache", "work": "relw", "kinds": ["own_file"], "places": ["private: cache"]}\n')
+	r = run(x + '/relrun2', [t.probe, 'matrix', x + '/relwork.json'], env_with({}), probe_limit)
+	t.expect_exit('relative-work', 0, r)
+	t.lacks('relative-work-nested', listing(x + '/relrun2/relw'), '^relw$')
+	t.has('relative-work-marker', listing(x + '/relrun2/relw'), r'^\.vprobe-work$')
+	t.has('relative-work-path', text_of(x + '/seen_rel'), '^' + os.real_path(x) + '/relrun2/relw$')
+	// A relative `work` with `..` after a link is where the system reads it, in the parent of the
+	// link's target, and `{work}` names it with no `..` left.
+	os.mkdir_all(x + '/rl/real/inside') or { t.stop('cannot make ${x}/rl/real/inside') }
+	os.symlink(x + '/rl/real/inside', x + '/relrun2/lnk') or {
+		t.stop('cannot make the link ${x}/relrun2/lnk')
+	}
+	t.put(x + '/relwork_dd.json', text_of(x + '/relwork.json').replace('seen_rel', 'seen_rel_dd').replace('"relw"',
+		'"lnk/../relw_dd"'))
+	r = run(x + '/relrun2', [t.probe, 'matrix', x + '/relwork_dd.json'], env_with({}),
+		probe_limit)
+	t.expect_exit('relative-work-dotdot', 0, r)
+	t.has('relative-work-dotdot-marker', listing(x + '/rl/real/relw_dd'), r'^\.vprobe-work$')
+	t.has('relative-work-dotdot-path', text_of(x + '/seen_rel_dd'), '^' + os.real_path(x) +
+		'/rl/real/relw_dd$')
+	// An absolute `work` is used as given: `{work}` keeps the link and the `..`.
+	t.put(x + '/abswork_dd.json', text_of(x + '/relwork.json').replace('seen_rel', 'seen_abs_dd').replace('"relw"',
+		'"${x}/relrun2/lnk/../abs_dd"'))
+	r = run(x + '/relrun2', [t.probe, 'matrix', x + '/abswork_dd.json'], env_with({}),
+		probe_limit)
+	t.expect_exit('absolute-work-dotdot', 0, r)
+	t.has('absolute-work-dotdot-marker', listing(x + '/rl/real/abs_dd'), r'^\.vprobe-work$')
+	t.has('absolute-work-dotdot-path', text_of(x + '/seen_abs_dd'), '^' + x +
+		'/relrun2/lnk/\\.\\./abs_dd$')
+
 	// Without `work` the probe makes a folder of its own in the temp folder: mode 700, a name
 	// with a random part, so nothing planted at the old name `vprobe_<pid>` is used. It is
 	// removed when the probe ends, a failed run included (rev 129). `cmd` records the folder it
@@ -789,11 +824,18 @@ fn (mut t T) faults_cases() {
 	t.expect_exit('faults-meanings', 2, r)
 	t.has('faults-meanings', r.out, 'code 5 must be under exactly one label of `meanings`, it is under 0')
 
-	// A relative work folder, and one whose path LD_PRELOAD would split, are refused.
-	r = t.spec('faults', f + '/rel.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "rel_work",
-  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
-	t.expect_exit('faults-relative-work', 2, r)
-	t.has('faults-relative-work', r.out, 'faults needs an absolute `work` folder, not `rel_work`')
+	// A relative work folder is the one of that name where the probe was started (here `f`): the
+	// fault is hit, `{work}` names that folder, and nothing is made in rel_work/rel_work.
+	t.put(f + '/rel.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "rel_work",
+  ${setup}, "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}\n')
+	r = run(f, [t.probe, 'faults', f + '/rel.json'], env_with({}), probe_limit)
+	t.expect_exit('faults-relative-work', 1, r)
+	t.has('faults-relative-work', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 11 .*\| 1 hits, exit 0, keeps cache/entry, cache/entry/data \| DIFF base and head \|$')
+	t.has('faults-relative-work-setup', text_of(f + '/rel_work/setup_env'), '^0$')
+	if os.exists(f + '/rel_work/rel_work') {
+		t.fail('faults-relative-work-nested', 'made ${f}/rel_work/rel_work')
+	}
+	// A work folder whose path LD_PRELOAD would split is refused.
 	r = t.spec('faults', f + '/space.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/sp ace",
   "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
 	t.expect_exit('faults-space-work', 2, r)
@@ -912,6 +954,10 @@ fn (mut t T) faults_cases() {
 		['bad-first',
 			'${bin}, "faults": [{"call": "read", "object": "x", "codes": [11], "meanings": {"held": [11]}}, ${good}]',
 			'unknown call `read`'],
+		// With two bad faults the first one in the spec is named.
+		['two-bad',
+			'${bin}, "faults": [{"call": "read", "object": "x", "codes": [11], "meanings": {"held": [11]}}, {"call": "write", "object": "x", "codes": [11], "meanings": {"held": [11]}}]',
+			'unknown call `read`'],
 		['empty-object',
 			'${bin}, "faults": [{"call": "fcntl", "object": "", "codes": [11], "meanings": {"held": [11]}}]',
 			'must be a path under the tree'],
@@ -936,6 +982,10 @@ fn (mut t T) faults_cases() {
 		['label-extra-first',
 			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [11], "meanings": {"held": [99, 11]}}]',
 			'names 99, which `codes` does not hold'],
+		// With two codes of one label not in `codes`, the first one in the label is named.
+		['label-two-extra',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [11], "meanings": {"held": [11, 98, 99]}}]',
+			'names 98, which `codes` does not hold'],
 		['no-faults', '${bin}, "faults": []', 'faults needs at least one fault'],
 		['no-codes',
 			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [], "meanings": {}}]',
