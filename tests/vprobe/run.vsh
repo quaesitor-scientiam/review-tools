@@ -11,8 +11,9 @@
 // The programs the specs name are shell scripts, as vprobe runs every spec command through a
 // shell: they are copied from tests/vprobe/data/, with `@src@`, `@m@` and `@nap@` replaced. So
 // on Linux and macOS the run needs `sh`, `timeout`, `pgrep`, `pkill`, and `ls`, `find`, `grep`
-// and `sleep` for those scripts. On Windows only the cases that start no shell run, and the run
-// says which were left out.
+// and `sleep` for those scripts. The faults cases run on Linux only and need `cc`, which builds
+// their program and the probe's shim. On Windows only the cases that start no shell run, and the
+// run says which were left out.
 //
 // --root runs a matrix spec in root mode, with an ordinary account as the spec's "user". It
 // checks what only root mode does: the account's ids as read with `id`, the commands run as that
@@ -210,6 +211,32 @@ fn (mut t T) lacks(name string, text string, pattern string) {
 	}
 	if hits.len > 0 {
 		t.fail(name, 'a line matches: ${pattern}')
+		show(hits, 4)
+	}
+}
+
+// before passes when a line matching `first` comes before every line matching `second`, and
+// both match some line.
+fn (mut t T) before(name string, text string, first string, second string) {
+	t.cases++
+	lines := text.split_into_lines()
+	a := lines.filter((matching(first, it) or { []string{} }).len > 0)
+	b := lines.filter((matching(second, it) or { []string{} }).len > 0)
+	if a.len == 0 || b.len == 0 || lines.index(a[0]) > lines.index(b[0]) {
+		t.fail(name, '${first} does not come before ${second}')
+		show(lines, 12)
+	}
+}
+
+// once passes when `pattern` matches exactly one line of `text`.
+fn (mut t T) once(name string, text string, pattern string) {
+	t.cases++
+	hits := matching(pattern, text) or {
+		t.fail(name, '${err.msg()}: ${pattern}')
+		return
+	}
+	if hits.len != 1 {
+		t.fail(name, '${hits.len} lines match, wanted one: ${pattern}')
 		show(hits, 4)
 	}
 }
@@ -694,6 +721,260 @@ fn (mut t T) asm_case() {
 	t.lacks('asm-default-work-removed', listing(a + '/tmpd'), '.')
 }
 
+// faults_cases runs the faults cases on Linux, with three builds of data/lock.c.in: base never
+// locks, head keeps the entry on any lock failure, fixed keeps it only when the lock is held.
+fn (mut t T) faults_cases() {
+	f := t.tmp + '/f'
+	t.plant('lock.c', f + '/lock.c', {})
+	for mode, name in ['base', 'head', 'fixed'] {
+		built := run(f, ['cc', '-O2', '-DMODE=${mode}', '-o', '${f}/${name}', '${f}/lock.c'],
+			env_with({}), probe_limit)
+		if built.rc != 0 {
+			t.stop('cannot build the faults program with cc:\n${built.out}')
+		}
+	}
+	setup := '"setup": "mkdir -p {root}/cache/entry && echo x > {root}/cache/entry/data && : > {root}/cache/.entry.lock && env | grep -c VPROBE_FAULT >> {work}/setup_env; true"'
+	locking := '{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11, 13, 5, 37], "meanings": {"held": [11, 13], "failure": [5, 37]}}'
+	others := '{"call": "open", "object": "cache/.entry.lock", "codes": [13], "meanings": {"failure": [13]}},
+  {"call": "fstat", "object": "cache/.entry.lock", "codes": [5], "meanings": {"failure": [5]}}'
+	mut r := t.spec('faults', f + '/head.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work",
+  ${setup}, "faults": [${locking}, ${others}]}')
+	t.expect_exit('faults', 1, r)
+	// Base never locks: its rows are not hit and it removes the entry, as its control does.
+	t.has('faults', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 11 .*\| held \| not hit: base never makes this call on the object; exit 0, as its control \| 1 hits, exit 0, keeps cache/entry, cache/entry/data \| DIFF base and head \|$')
+	t.has('faults', r.out, r'^- base: exit 0, removed 2 paths \(cache/entry, cache/entry/data\)')
+	// The four lock codes, held and not, give one report on head.
+	t.has('faults', r.out, r'^- FLAG head, fcntl cache/\.entry\.lock: codes 11 \(held\), 13 \(held\), 5 \(failure\), 37 \(failure\) give one report: exit 0, keeps cache/entry')
+	t.has('faults', r.out, r'^    kept entry: in use \(\{err\}\)$')
+	// The open and fstat faults are hit where the program makes those calls.
+	t.has('faults', r.out, r'^\| open \| cache/\.entry\.lock \| 13 .*\| 1 hits, exit 3, keeps')
+	t.has('faults', r.out, r'^\| fstat \| cache/\.entry\.lock \| 5 .*\| 1 hits, exit 3, keeps')
+	t.has('faults', r.out, r'^    cannot stat the lock: \{err\}$')
+	// setup runs without the shim.
+	t.lacks('faults-setup-env', text_of(f + '/work/setup_env'), '[1-9]')
+	t.has('faults-setup-env', text_of(f + '/work/setup_env'), '^0$')
+	// Every fault's codes are counted, both controls are printed in build order, the rows in
+	// the order of `codes`, and a report of several lines keeps them all, in order, with the
+	// blank one left out.
+	t.has('faults', r.out, r'^# faults: 6 rows,')
+	t.has('faults', r.out, r'^- head: exit 0, removed 2 paths \(cache/entry, cache/entry/data\)')
+	t.before('faults', r.out, r'^- base: ', r'^- head: ')
+	t.before('faults', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 11 ', r'^\| fcntl \| cache/\.entry\.lock \| 13 ')
+	t.before('faults', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 5 ', r'^\| fcntl \| cache/\.entry\.lock \| 37 ')
+	t.before('faults', r.out, r'^    kept entry: in use \(\{err\}\)$', r'^    entry: cache/entry$')
+	t.lacks('faults', r.out, r'^    $')
+	t.lacks('faults', r.out, r'^    \.\.\. \(\+')
+	t.lacks('faults', r.out, r'^\(none\)$')
+	// One report is printed once, however many codes share it.
+	t.once('faults', r.out, r'^### head, fcntl cache/\.entry\.lock: codes 11 \(held\), 13 \(held\), 5 \(failure\), 37 \(failure\)$')
+
+	// The fixed build tells held from failed: no code of one label shares a report with another.
+	r = t.spec('faults', f + '/fixed.json', '{"base": "${f}/base", "head": "${f}/fixed", "cmd": "{bin} {root}", "work": "${f}/work_fixed",
+  ${setup}, "faults": [${locking}]}')
+	t.expect_exit('faults-fixed', 1, r)
+	t.lacks('faults-fixed', r.out, '^- FLAG')
+	t.has('faults-fixed', r.out, r'^### head, fcntl cache/\.entry\.lock: codes 11 \(held\), 13 \(held\)$')
+	t.has('faults-fixed', r.out, r'^    cannot lock: \{err\}$')
+
+	// A fault whose object the program never opens is an error, not a clean row.
+	r = t.spec('faults', f + '/miss.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work_miss",
+  ${setup}, "faults": [{"call": "fcntl", "object": "cache/.other.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-never-hit', 2, r)
+	t.has('faults-never-hit', r.out, r'^ERROR: 1 head rows never hit their fault: fcntl cache/\.other\.lock 11')
+	t.has('faults-never-hit', r.out, r'\| NOT HIT; exit 0 \| ERROR: the fault was never hit on head')
+
+	// A code under no label is refused before anything runs.
+	r = t.spec('faults', f + '/bad.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}",
+  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11, 5], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-meanings', 2, r)
+	t.has('faults-meanings', r.out, 'code 5 must be under exactly one label of `meanings`, it is under 0')
+
+	// A relative work folder, and one whose path LD_PRELOAD would split, are refused.
+	r = t.spec('faults', f + '/rel.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "rel_work",
+  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-relative-work', 2, r)
+	t.has('faults-relative-work', r.out, 'faults needs an absolute `work` folder, not `rel_work`')
+	r = t.spec('faults', f + '/space.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/sp ace",
+  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-space-work', 2, r)
+	t.has('faults-space-work', r.out, 'holds a space or a colon, which LD_PRELOAD cannot take')
+	r = t.spec('faults', f + '/colon.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/co:lon",
+  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-colon-work', 2, r)
+	t.has('faults-colon-work', r.out, 'holds a space or a colon, which LD_PRELOAD cannot take')
+
+	// Head (any failure keeps the entry) against fixed: code 11 differs only in the file fixed
+	// leaves, code 5 only in the exit code. Head as base flags its shared report too.
+	r = t.spec('faults', f + '/diff.json', '{"base": "${f}/head", "head": "${f}/fixed", "cmd": "{bin} {root}", "work": "${f}/work_diff",
+  ${setup}, "faults": [${locking}]}')
+	t.expect_exit('faults-diff', 1, r)
+	t.has('faults-diff', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 11 .*\| 1 hits, exit 0, keeps cache/entry, cache/entry/data; creates cache/busy \| DIFF base and head \|$')
+	t.has('faults-diff', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 5 .*\| 1 hits, exit 0, keeps cache/entry, cache/entry/data \| 1 hits, exit 1, keeps cache/entry, cache/entry/data \| DIFF base and head \|$')
+	t.has('faults-diff', r.out, r'^- FLAG base, fcntl cache/\.entry\.lock: codes 11 \(held\), 13 \(held\), 5 \(failure\), 37 \(failure\) give one report')
+	t.before('faults-diff', r.out, r'^### base, ', r'^### head, ')
+	t.before('faults-diff', r.out, r'^### head, fcntl cache/\.entry\.lock: codes 11 \(held\), 13 \(held\)$', r'^### head, fcntl cache/\.entry\.lock: codes 5 \(failure\), 37 \(failure\)$')
+
+	// A row whose setup failed on one build did not run: it is neither a result nor a miss.
+	for build in ['base', 'head'] {
+		r = t.spec('faults', f + '/skip_${build}.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work_skip_${build}",
+  "setup": "case {bin} in */${build}) exit 7;; esac; mkdir -p {root}/cache/entry && : > {root}/cache/.entry.lock",
+  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+		t.expect_exit('faults-skip-${build}', 1, r)
+		t.has('faults-skip-${build}', r.out, r'^- ' + build + r': NOT RUN: setup failed \(exit 7\)')
+		t.has('faults-skip-${build}', r.out, r'NOT RUN: setup failed \(exit 7\).*\| NOT RUN \|$')
+	}
+
+	// The probe's own paths are quoted in the command it writes: a `$` in the work folder.
+	r = t.spec('faults', f + '/dollar.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "\'{bin}\' \'{root}\'", "work": "${f}/w\$x",
+  "setup": "cd \'{root}\' && mkdir -p cache/entry && echo x > cache/entry/data && : > cache/.entry.lock",
+  "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-dollar-work', 1, r)
+	t.has('faults-dollar-work', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 11 .*\| 1 hits, exit 0, keeps')
+
+	// The tree's path is shown as {root}, as given and as the system resolves it: the work folder
+	// is reached through a link.
+	os.mkdir_all(f + '/work_real') or { t.stop('cannot make work_real: ${err}') }
+	os.symlink(f + '/work_real', f + '/work_link') or { t.stop('cannot link work_link: ${err}') }
+	r = t.spec('faults', f + '/link.json', '{"base": "${f}/head", "head": "${f}/head", "cmd": "{bin} {root}; echo at {root}; cd {root} && echo real \$(pwd -P)", "work": "${f}/work_link",
+  ${setup}, "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-root-path', 0, r)
+	t.has('faults-root-path', r.out, r'^    at \{root\}$')
+	t.has('faults-root-path', r.out, r'^    real \{root\}$')
+	t.lacks('faults-root-path', r.out, 'work_real')
+
+	// A row that removes what its control kept says so.
+	r = t.spec('faults', f + '/removes.json', '{"base": "${f}/fixed", "head": "${f}/fixed", "cmd": "{bin} {root} || rm -rf {root}/cache", "work": "${f}/work_removes",
+  ${setup}, "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [5], "meanings": {"failure": [5]}}]}')
+	t.expect_exit('faults-removes', 0, r)
+	t.has('faults-removes', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 5 .*\| 1 hits, exit 0, removes cache, cache/\.entry\.lock \| same \|$')
+
+	// A head row never hit is an error also when its base row did not run.
+	r = t.spec('faults', f + '/miss_skip.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work_miss_skip",
+  "setup": "case {bin} in */base) exit 7;; esac; mkdir -p {root}/cache/entry && : > {root}/cache/.entry.lock",
+  "faults": [{"call": "fcntl", "object": "cache/.other.lock", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-never-hit-base-skipped', 2, r)
+	t.has('faults-never-hit-base-skipped', r.out, r'^ERROR: 1 head rows never hit their fault: fcntl cache/\.other\.lock 11')
+	t.has('faults-never-hit-base-skipped', r.out, r'\| NOT RUN: setup failed \(exit 7\): +\| NOT HIT; exit 0 \| ERROR: the fault was never hit on head')
+
+	// One report for two meanings is enough for exit 1, with no row that differs; a run with
+	// nothing flagged exits 0.
+	r = t.spec('faults', f + '/flag_only.json', '{"base": "${f}/head", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work_flag_only",
+  ${setup}, "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11, 5], "meanings": {"held": [11], "failure": [5]}}]}')
+	t.expect_exit('faults-flag-only', 1, r)
+	t.lacks('faults-flag-only', r.out, 'DIFF')
+	t.has('faults-flag-only', r.out, r'^- FLAG head, fcntl cache/\.entry\.lock: codes 11 \(held\), 5 \(failure\) give one report')
+	r = t.spec('faults', f + '/clean.json', '{"base": "${f}/fixed", "head": "${f}/fixed", "cmd": "{bin} {root}", "work": "${f}/work_clean",
+  ${setup}, "faults": [{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11, 13], "meanings": {"held": [11, 13]}}]}')
+	t.expect_exit('faults-clean', 0, r)
+	t.has('faults-clean', r.out, r'^\| fcntl \| cache/\.entry\.lock \| 13 .*\| 1 hits, exit 0, keeps cache/entry, cache/entry/data; creates cache/busy \| same \|$')
+	t.has('faults-clean', r.out, r'^\(none\)$')
+
+	// A shim that cc cannot build stops the run.
+	fake := f + '/fake_cc'
+	os.mkdir_all(fake) or { t.stop('cannot make ${fake}: ${err}') }
+	t.put(fake + '/cc', '#!/bin/sh\necho fake cc refuses >&2\nexit 1\n')
+	os.chmod(fake + '/cc', 0o755) or { t.stop('cannot chmod the fake cc: ${err}') }
+	t.put(f + '/no_cc.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work_no_cc",
+  ${setup}, "faults": [${locking}]}\n')
+	r = run(t.tmp, [t.probe, 'faults', f + '/no_cc.json'], env_with({
+		'PATH': fake + ':' + os.getenv('PATH')
+	}), probe_limit)
+	t.expect_exit('faults-no-cc', 2, r)
+	t.has('faults-no-cc', r.out, r'cannot build the fault shim with cc \(exit 1\)')
+	t.has('faults-no-cc', r.out, 'fake cc refuses')
+
+	// A shim source that cannot be written stops the run: a folder holds its name.
+	os.mkdir_all(f + '/work_no_src/vprobe_faults.c') or { t.stop('cannot make work_no_src: ${err}') }
+	t.put(f + '/work_no_src/.vprobe-work', '')
+	r = t.spec('faults', f + '/no_src.json', '{"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}", "work": "${f}/work_no_src",
+  ${setup}, "faults": [${locking}]}')
+	t.expect_exit('faults-no-src', 2, r)
+	t.has('faults-no-src', r.out, r'cannot write .*/work_no_src/vprobe_faults\.c')
+
+	// A spec file that is not there stops the run.
+	r = t.probe(['faults', f + '/no_such_spec.json'])
+	t.expect_exit('faults-no-spec', 2, r)
+	t.has('faults-no-spec', r.out, r'cannot read .*/no_such_spec\.json')
+
+	// Each check of the spec is made for every fault and every code, wherever it stands.
+	good := '{"call": "fcntl", "object": "cache/.entry.lock", "codes": [11], "meanings": {"held": [11]}}'
+	bin := '"base": "${f}/base", "head": "${f}/head", "cmd": "{bin} {root}"'
+	refusals := [
+		['no-base', '"head": "${f}/head", "cmd": "c", "faults": [${good}]',
+			'faults needs base, head and cmd'],
+		['no-head', '"base": "${f}/base", "cmd": "c", "faults": [${good}]',
+			'faults needs base, head and cmd'],
+		['no-cmd', '"base": "${f}/base", "head": "${f}/head", "faults": [${good}]',
+			'faults needs base, head and cmd'],
+		['bad-second',
+			'${bin}, "faults": [${good}, {"call": "read", "object": "x", "codes": [11], "meanings": {"held": [11]}}]',
+			'unknown call `read`'],
+		['bad-first',
+			'${bin}, "faults": [{"call": "read", "object": "x", "codes": [11], "meanings": {"held": [11]}}, ${good}]',
+			'unknown call `read`'],
+		['empty-object',
+			'${bin}, "faults": [{"call": "fcntl", "object": "", "codes": [11], "meanings": {"held": [11]}}]',
+			'must be a path under the tree'],
+		['absolute-object',
+			'${bin}, "faults": [{"call": "fcntl", "object": "/x", "codes": [11], "meanings": {"held": [11]}}]',
+			'must be a path under the tree'],
+		['dotdot-object',
+			'${bin}, "faults": [{"call": "fcntl", "object": "a/../x", "codes": [11], "meanings": {"held": [11]}}]',
+			'must be a path under the tree'],
+		['code-0',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [0], "meanings": {"held": [0]}}]',
+			'0 is not an error code'],
+		['code-4096',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [4096], "meanings": {"held": [4096]}}]',
+			'4096 is not an error code'],
+		['unlabelled-first',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [5, 11], "meanings": {"held": [11]}}]',
+			'code 5 must be under exactly one label'],
+		['label-extra-last',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [11], "meanings": {"held": [11, 99]}}]',
+			'names 99, which `codes` does not hold'],
+		['label-extra-first',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [11], "meanings": {"held": [99, 11]}}]',
+			'names 99, which `codes` does not hold'],
+		['no-faults', '${bin}, "faults": []', 'faults needs at least one fault'],
+		['no-codes',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [], "meanings": {}}]',
+			'fcntl x: no codes'],
+		['code-twice',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [11, 5, 11], "meanings": {"held": [11, 5]}}]',
+			'code 11 is given twice'],
+		['two-labels',
+			'${bin}, "faults": [{"call": "fcntl", "object": "x", "codes": [11], "meanings": {"held": [11], "other": [11]}}]',
+			'code 11 must be under exactly one label of `meanings`, it is under 2'],
+	]
+	for c in refusals {
+		r = t.spec('faults', f + '/refuse_${c[0]}.json', '{' + c[1] + '}')
+		t.expect_exit('faults-refuse-${c[0]}', 2, r)
+		t.has('faults-refuse-${c[0]}', r.out, c[2])
+	}
+	r = t.spec('bogus', f + '/bogus.json', '{}')
+	t.expect_exit('unknown-command', 2, r)
+	t.has('unknown-command', r.out, '^usage: v run vprobe.v ')
+
+	// A spec older than the head build says so.
+	time.sleep(1100 * time.millisecond)
+	built := run(f, ['cc', '-O2', '-DMODE=1', '-o', '${f}/head', '${f}/lock.c'], env_with({}),
+		probe_limit)
+	if built.rc != 0 {
+		t.stop('cannot rebuild the faults program with cc:\n${built.out}')
+	}
+	r = t.probe(['faults', f + '/miss.json'])
+	t.has('faults-stale', r.out, '^NOTE: the spec was last changed before the head build was made')
+}
+
+// faults_refused checks that faults stops with exit 2 where it does not run (not Linux).
+fn (mut t T) faults_refused() {
+	r := t.spec('faults', t.tmp + '/faults_refused.json', '{"base": "b", "head": "h", "cmd": "c",
+  "faults": [{"call": "fcntl", "object": "x", "codes": [11], "meanings": {"held": [11]}}]}')
+	t.expect_exit('faults-refused', 2, r)
+	t.has('faults-refused', r.out, 'faults runs on Linux only')
+}
+
 // id_of asks `id` for the user id (`-u`) or group id (`-g`) of `account`.
 fn id_of(flag string, account string) !string {
 	r := run(repo, ['id', flag, account], env_with({}), 30 * time.second)
@@ -817,7 +1098,8 @@ if is_windows {
 	t.red_case()
 	t.list_cases()
 	t.sibling_cases()
-	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red and the two lists, matrix, race, trace, asm)')
+	t.faults_refused()
+	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red and the two lists, matrix, race, trace, asm), and faults but for its refusal')
 } else {
 	// The same probe with a 3 s time limit, for the case of a test that never ends.
 	source := text_of(repo + '/probes/vprobe.v').replace('\r\n', '\n')
@@ -837,6 +1119,11 @@ if is_windows {
 	t.trace_case()
 	t.sibling_cases()
 	t.asm_case()
+	if os.user_os() == 'linux' {
+		t.faults_cases()
+	} else {
+		t.faults_refused()
+	}
 }
 os.rmdir_all(t.tmp) or {}
 println('vprobe self-test: ${t.cases - t.fails}/${t.cases} checks passed')

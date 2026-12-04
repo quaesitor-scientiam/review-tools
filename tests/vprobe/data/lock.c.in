@@ -1,0 +1,49 @@
+/* The faults cases' program: drops the entry cache/entry of the tree named by its argument.
+   MODE 0 (base) drops it without a lock. MODE 1 (head) takes cache/.entry.lock first and keeps
+   the entry on any failure of the lock, saying "in use": the shape of vlang/v#31848's try_lock.
+   MODE 2 (fixed) keeps it only when the lock is held (EAGAIN, EACCES), and then also leaves the
+   file cache/busy; on any other failure it keeps the entry and exits 1. A kept entry is reported
+   on two lines with a blank line between them. */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int drop(void) {
+	unlink("cache/entry/data");
+	rmdir("cache/entry");
+	printf("removed entry\n");
+	return 0;
+}
+
+int main(int argc, char **argv) {
+	if (argc < 2 || chdir(argv[1]) != 0) return 2;
+	if (MODE == 0) return drop();
+	int fd = open("cache/.entry.lock", O_RDWR);
+	if (fd < 0) {
+		printf("cannot open the lock: %s\n", strerror(errno));
+		return 3;
+	}
+	struct stat st;
+	if (fstat(fd, &st) != 0) {
+		printf("cannot stat the lock: %s\n", strerror(errno));
+		return 3;
+	}
+	struct flock fl;
+	memset(&fl, 0, sizeof fl);
+	fl.l_type = F_WRLCK;
+	fl.l_whence = SEEK_SET;
+	if (fcntl(fd, F_SETLK, &fl) != 0) {
+		int e = errno;
+		if (MODE == 1 || e == EAGAIN || e == EACCES) {
+			if (MODE == 2) close(open("cache/busy", O_WRONLY | O_CREAT, 0644));
+			printf("kept entry: in use (%s)\n\nentry: cache/entry\n", strerror(e));
+			return 0;
+		}
+		printf("cannot lock: %s\n", strerror(e));
+		return 1;
+	}
+	return drop();
+}

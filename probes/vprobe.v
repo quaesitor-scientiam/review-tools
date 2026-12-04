@@ -9,6 +9,7 @@
 //   v -w run probes/vprobe.v trace  <spec.json>
 //   v -w run probes/vprobe.v siblings <spec.json>
 //   v -w run probes/vprobe.v asm    <spec.json>
+//   v -w run probes/vprobe.v faults <spec.json>      (Linux only)
 // The Windows time limit has its own tests, run on Windows: v test probes/vprobe_windows_test.v
 //
 // matrix: runs `cmd` once per (place, kind of object, account) with the base build and with the
@@ -59,6 +60,23 @@
 //   through every one of `assemblers`. Flagged: the assemblers disagree (one refuses, or they
 //   encode it differently), or two rows that differ only in a choice assemble differently while
 //   the checker's verdict is the same (or the same while the verdict differs).
+// faults: for code that reads a state from a failed call ("the lock is held"). Runs `cmd` over a
+//   fresh tree once with no fault (the control) and once per code of each fault, with the base
+//   build and with the head build. In each run one call fails with that code on one object,
+//   through an `LD_PRELOAD` shim vprobe builds with `cc`; every matching call fails, not only the
+//   first. Calls: `fcntl` (fcntl, fcntl64 with F_SETLK, F_SETLKW, F_OFD_SETLK, F_OFD_SETLKW, any
+//   lock type), `open` (open, open64, openat, openat64 and their `__*_2` forms, any access mode),
+//   `fstat` (fstat, fstat64). Each row prints the calls that failed (hits), the exit code and the
+//   paths kept, removed or created against the control; the output of each distinct report is
+//   printed under it, with `{root}` for the tree and `{err}` for the code's own message. Flagged:
+//   codes of different `meanings` that give the same report on one build (the program cannot
+//   tell them apart), and a code whose base and head rows differ in exit code or paths. Output that
+//   changes from run to run (a pid, a time, an error number printed as a number) gives each code a
+//   report of its own and hides a shared one: keep it out of `cmd`'s output. A head row
+//   whose fault was never hit is an error (exit 2): the object or the call is wrong, or the
+//   program makes the call where the shim cannot see it (a static build, a call inside the C
+//   library such as fopen's open). A base row never hit is shown as such and still compared.
+//   Linux only; elsewhere it exits 2.
 //
 // Spec (JSON; paths in `places` and `named` are relative to the tree's root):
 //   base, head   the two executables (matrix, race)
@@ -113,6 +131,11 @@
 //                survivor, names the mutant; a row whose key is not its id's mutant is refused.
 //                Without the file, survivors print as a template and the run exits 1.
 //   assemblers [{name, cmd}], sequences, wrap, check, work   asm
+//   base, head, cmd, env, setup, prepare, work, user, faults [{call, object, codes, meanings}]
+//                faults: `object` is a path under the tree (`{uid}` replaced by the user's id),
+//                matched exactly after its folder is resolved; `meanings` maps a label to codes,
+//                such as {"held": [11, 13], "failure": [4, 5, 22, 37, 95]}: every code of
+//                `codes` under exactly one label, and no other code
 //
 // Time limit: every spec command (cmd, prepare, setup, actor, in_pause, build, test, check, the
 // assemblers) still running after 600 s is ended, with the processes it started, and counts as
@@ -131,7 +154,7 @@
 //
 // Exit: 0 nothing flagged; 1 something flagged (rows to read, not automatically defects) or
 // something could not be run (a skipped cell, an untested mutant, a pause never reached);
-// 2 usage or environment errors.
+// 2 usage or environment errors, and a faults head row whose fault was never hit.
 module main
 
 import os
@@ -221,6 +244,16 @@ mut:
 	sequences        []string
 	wrap             string
 	check            string
+	faults           []Fault
+}
+
+// Fault is one system call made to fail on one object, once per code of `codes` (faults).
+// `meanings` puts each code under the label of what it means (`held`, `failure`, ...).
+struct Fault {
+	call     string
+	object   string
+	codes    []int
+	meanings map[string][]int
 }
 
 // Assembler is one tool the build may hand a template to: `cmd` runs in a folder holding `x.s`,
@@ -3646,6 +3679,464 @@ fn cmd_asm(spec Spec) int {
 	return if flagged > 0 { 1 } else { 0 }
 }
 
+const fault_calls = ['fcntl', 'open', 'fstat']
+
+// fault_shim is the C source of the `LD_PRELOAD` shim of `faults`. The environment says which
+// call fails (VPROBE_FAULT_CALL), with which code (VPROBE_FAULT_ERRNO), on which object
+// (VPROBE_FAULT_OBJECT, a path whose folder is resolved), and where each failed call is logged
+// (VPROBE_FAULT_LOG, one line per hit). A path given to open is made absolute against its folder
+// descriptor or the current folder, and its folder resolved, since the file may not exist yet; a
+// descriptor is resolved through /proc/self/fd. It holds no single quote: it is a raw V string.
+const fault_shim = r'#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int wanted(const char *call) {
+	const char *c = getenv("VPROBE_FAULT_CALL");
+	return c && strcmp(c, call) == 0;
+}
+static int same_object(const char *full) {
+	const char *o = getenv("VPROBE_FAULT_OBJECT");
+	return o && full && strcmp(o, full) == 0;
+}
+static int fd_path(int fd, char *out, size_t size) {
+	char link[64];
+	snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+	ssize_t k = readlink(link, out, size - 1);
+	if (k <= 0) return 0;
+	out[k] = 0;
+	return 1;
+}
+static int fd_is_object(int fd) {
+	char path[PATH_MAX];
+	return fd_path(fd, path, sizeof path) && same_object(path);
+}
+static int path_is_object(int dir, const char *path) {
+	char base[PATH_MAX], full[2 * PATH_MAX + 2], folder[2 * PATH_MAX + 2], real[PATH_MAX];
+	char joined[2 * PATH_MAX + 2];
+	if (!path || !path[0]) return 0;
+	if (path[0] == "/"[0]) {
+		snprintf(full, sizeof full, "%s", path);
+	} else {
+		if (dir == AT_FDCWD) {
+			if (!getcwd(base, sizeof base)) return 0;
+		} else if (!fd_path(dir, base, sizeof base)) {
+			return 0;
+		}
+		snprintf(full, sizeof full, "%s/%s", base, path);
+	}
+	char *slash = strrchr(full, "/"[0]);
+	size_t n = (size_t)(slash - full);
+	memcpy(folder, full, n);
+	folder[n] = 0;
+	if (!realpath(n ? folder : "/", real)) return 0;
+	snprintf(joined, sizeof joined, "%s/%s", strcmp(real, "/") == 0 ? "" : real, slash + 1);
+	return same_object(joined);
+}
+static int fail(const char *what) {
+	const char *log = getenv("VPROBE_FAULT_LOG");
+	const char *code = getenv("VPROBE_FAULT_ERRNO");
+	int e = code ? atoi(code) : EIO;
+	if (log) {
+		int (*real_open)(const char *, int, ...) = dlsym(RTLD_NEXT, "open");
+		int fd = real_open(log, O_WRONLY | O_CREAT | O_APPEND, 0644);
+		if (fd >= 0) {
+			dprintf(fd, "%s errno=%d pid=%d\n", what, e, (int)getpid());
+			close(fd);
+		}
+	}
+	errno = e;
+	return -1;
+}
+static int lock_cmd(int cmd) {
+	return cmd == F_SETLK || cmd == F_SETLKW || cmd == F_OFD_SETLK || cmd == F_OFD_SETLKW;
+}
+static int creates(int flags) {
+	return (flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE;
+}
+#define FCNTL(name) \
+int name(int fd, int cmd, ...) { \
+	static int (*real)(int, int, ...); \
+	if (!real) real = dlsym(RTLD_NEXT, #name); \
+	va_list ap; va_start(ap, cmd); void *arg = va_arg(ap, void *); va_end(ap); \
+	if (wanted("fcntl") && lock_cmd(cmd) && fd_is_object(fd)) return fail(#name); \
+	return real(fd, cmd, arg); \
+}
+FCNTL(fcntl)
+FCNTL(fcntl64)
+#define OPEN(name) \
+int name(const char *path, int flags, ...) { \
+	static int (*real)(const char *, int, ...); \
+	if (!real) real = dlsym(RTLD_NEXT, #name); \
+	mode_t mode = 0; \
+	if (creates(flags)) { va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap); } \
+	if (wanted("open") && path_is_object(AT_FDCWD, path)) return fail(#name); \
+	return real(path, flags, mode); \
+}
+OPEN(open)
+OPEN(open64)
+#define OPENAT(name) \
+int name(int dir, const char *path, int flags, ...) { \
+	static int (*real)(int, const char *, int, ...); \
+	if (!real) real = dlsym(RTLD_NEXT, #name); \
+	mode_t mode = 0; \
+	if (creates(flags)) { va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap); } \
+	if (wanted("open") && path_is_object(dir, path)) return fail(#name); \
+	return real(dir, path, flags, mode); \
+}
+OPENAT(openat)
+OPENAT(openat64)
+#define OPEN2(name) \
+int name(const char *path, int flags) { \
+	static int (*real)(const char *, int); \
+	if (!real) real = dlsym(RTLD_NEXT, #name); \
+	if (wanted("open") && path_is_object(AT_FDCWD, path)) return fail(#name); \
+	return real(path, flags); \
+}
+OPEN2(__open_2)
+OPEN2(__open64_2)
+#define OPENAT2(name) \
+int name(int dir, const char *path, int flags) { \
+	static int (*real)(int, const char *, int); \
+	if (!real) real = dlsym(RTLD_NEXT, #name); \
+	if (wanted("open") && path_is_object(dir, path)) return fail(#name); \
+	return real(dir, path, flags); \
+}
+OPENAT2(__openat_2)
+OPENAT2(__openat64_2)
+int fstat(int fd, struct stat *st) {
+	static int (*real)(int, struct stat *);
+	if (!real) real = dlsym(RTLD_NEXT, "fstat");
+	if (wanted("fstat") && fd_is_object(fd)) return fail("fstat");
+	return real(fd, st);
+}
+int fstat64(int fd, struct stat64 *st) {
+	static int (*real)(int, struct stat64 *);
+	if (!real) real = dlsym(RTLD_NEXT, "fstat64");
+	if (wanted("fstat") && fd_is_object(fd)) return fail("fstat64");
+	return real(fd, st);
+}
+'
+
+// FaultRun is one run of `faults`: the calls that failed, the exit code, the paths of the tree
+// removed and created by the command, and its output with `{root}` and `{err}` put in.
+struct FaultRun {
+mut:
+	hits    int
+	rc      int
+	removed []string
+	created []string
+	output  []string
+	skipped string
+}
+
+// check_faults stops the run (exit 2) on a faults spec that cannot give a measured row: no base,
+// head or cmd, a relative `work`, no fault, an unknown call, an object that is not a plain path under the tree,
+// no codes, a code outside 1..4095 or given twice, a code under no label or under two, a label
+// that names a code `codes` does not hold.
+fn check_faults(spec Spec) {
+	if spec.base == '' || spec.head == '' || spec.cmd == '' {
+		fail('faults needs base, head and cmd')
+	}
+	if spec.work != '' && !os.is_abs_path(spec.work) {
+		fail('faults needs an absolute `work` folder, not `' + spec.work + '`: the probe changes into it and the shim is loaded from it')
+	}
+	if spec.faults.len == 0 {
+		fail('faults needs at least one fault: {call, object, codes, meanings}')
+	}
+	for f in spec.faults {
+		if f.call !in fault_calls {
+			fail('unknown call `${f.call}`: faults knows ${fault_calls.join(', ')}')
+		}
+		if f.object == '' || f.object.starts_with('/') || f.object.split('/').any(it == '..') {
+			fail('the object `${f.object}` must be a path under the tree, without `..`')
+		}
+		if f.codes.len == 0 {
+			fail('${f.call} ${f.object}: no codes')
+		}
+		for i, code in f.codes {
+			if code < 1 || code > 4095 {
+				fail('${f.call} ${f.object}: ${code} is not an error code')
+			}
+			if code in f.codes[..i] {
+				fail('${f.call} ${f.object}: code ${code} is given twice')
+			}
+			labels := f.meanings.keys().filter(code in f.meanings[it])
+			if labels.len != 1 {
+				fail('${f.call} ${f.object}: code ${code} must be under exactly one label of `meanings`, it is under ${labels.len}')
+			}
+		}
+		for label, codes in f.meanings {
+			for code in codes {
+				if code !in f.codes {
+					fail('${f.call} ${f.object}: `meanings` ${label} names ${code}, which `codes` does not hold')
+				}
+			}
+		}
+	}
+}
+
+// meaning_of gives the label of `meanings` that holds `code`; check_faults made it unique.
+fn meaning_of(f Fault, code int) string {
+	for label, codes in f.meanings {
+		if code in codes {
+			return label
+		}
+	}
+	return '?'
+}
+
+// build_fault_shim writes the shim's source into the work folder and builds it with `cc`, or
+// stops the run (exit 2). The library is readable by every account, for root mode. Its path is
+// absolute, as the command may change folder, and holds no space or colon: `LD_PRELOAD` splits
+// on both and has no escape (ld.so(8)).
+fn build_fault_shim(c Ctx) string {
+	src := os.abs_path(os.join_path(c.work, 'vprobe_faults.c'))
+	so := os.abs_path(os.join_path(c.work, 'vprobe_faults.so'))
+	if so.contains(' ') || so.contains(':') {
+		fail('the work folder ${c.work} holds a space or a colon, which LD_PRELOAD cannot take: name another `work`')
+	}
+	os.write_file(src, fault_shim) or { fail('cannot write ${src}: ${err}') }
+	res := run_limited('cc -shared -fPIC -O1 -o ${quoted(so)} ${quoted(src)} -ldl')
+	if res.exit_code != 0 {
+		fail('cannot build the fault shim with cc (exit ${res.exit_code}):\n${res.output}')
+	}
+	os.chmod(so, 0o755) or { fail('cannot chmod ${so}: ${err}') }
+	return so
+}
+
+// fault_object gives the path the shim compares with: the object under the fresh tree, `{uid}`
+// replaced, its folder resolved as the system resolves it. The folder must exist by then (setup
+// made it); one that does not is kept as written, and the row then shows no hit.
+fn (c Ctx) fault_object(object string) string {
+	uid := if c.root_mode { c.uid } else { os.getuid() }
+	full := os.abs_path(os.join_path(c.root, object.replace('{uid}', '${uid}')))
+	return os.real_path(os.dir(full)) + '/' + os.base(full)
+}
+
+// run_fault runs `cmd` with build `bin` over a fresh tree, with `f.call` failing with `code` on
+// `f.object`, or with no fault when `code` is 0. The shim's variables are exported in the
+// command's own script only, after `setup`, so neither setup nor the time limit runs with them.
+fn (c Ctx) run_fault(bin string, so string, f Fault, code int) FaultRun {
+	problem := c.fresh(bin)
+	if problem != '' {
+		return FaultRun{
+			skipped: problem
+		}
+	}
+	log := os.abs_path(os.join_path(c.work, 'fault.log'))
+	mut prefix := ''
+	if code != 0 {
+		os.write_file(log, '') or {
+			return FaultRun{
+				skipped: 'cannot write ${log}: ${err}'
+			}
+		}
+		c.own(log)
+		object := c.fault_object(f.object)
+		prefix = 'export LD_PRELOAD=${quoted(so)} VPROBE_FAULT_CALL=${quoted(f.call)} VPROBE_FAULT_ERRNO=${code} VPROBE_FAULT_OBJECT=${quoted(object)} VPROBE_FAULT_LOG=${quoted(log)}\n'
+	}
+	before := snapshot(c.root)
+	res := c.run('user', prefix + c.expand(c.spec.cmd, bin), 'fault')
+	after := snapshot(c.root)
+	mut r := FaultRun{
+		rc:      res.exit_code
+		removed: minus(before.keys(), after.keys())
+		created: minus(after.keys(), before.keys())
+	}
+	r.removed.sort()
+	r.created.sort()
+	if code != 0 {
+		r.hits = (os.read_file(log) or { '' }).split_into_lines().filter(it != '').len
+	}
+	message := if code != 0 { os.posix_get_error_msg(code) } else { '' }
+	real_root := os.real_path(c.root)
+	for line in res.output.split_into_lines() {
+		if line.trim_space() == '' {
+			continue
+		}
+		mut l := line.replace(real_root, '{root}').replace(c.root, '{root}')
+		if message != '' {
+			l = l.replace(message, '{err}')
+		}
+		r.output << l
+	}
+	return r
+}
+
+// fault_change says what a run left that its build's control run did not: paths kept that the
+// control removed, paths removed that it kept, paths created that it did not create.
+fn fault_change(r FaultRun, control FaultRun) string {
+	mut parts := []string{}
+	keeps := minus(control.removed, r.removed)
+	removes := minus(r.removed, control.removed)
+	creates := minus(r.created, control.created)
+	if keeps.len > 0 {
+		parts << 'keeps ${sample(keeps, 4)}'
+	}
+	if removes.len > 0 {
+		parts << 'removes ${sample(removes, 4)}'
+	}
+	if creates.len > 0 {
+		parts << 'creates ${sample(creates, 4)}'
+	}
+	return if parts.len == 0 { 'as its control' } else { parts.join('; ') }
+}
+
+// fault_report is what a row says, for comparing two codes: exit code, paths, output.
+fn fault_report(r FaultRun) string {
+	return '${r.rc}\x00${r.removed.join('|')}\x00${r.created.join('|')}\x00${r.output.join('\n')}'
+}
+
+// fault_cell is one build's cell of a row.
+fn fault_cell(build string, r FaultRun, control FaultRun) string {
+	if r.skipped != '' {
+		return 'NOT RUN: ${r.skipped}'
+	}
+	if r.hits == 0 {
+		if build == 'base' {
+			return 'not hit: base never makes this call on the object; exit ${r.rc}, ${fault_change(r, control)}'
+		}
+		return 'NOT HIT; exit ${r.rc}'
+	}
+	return '${r.hits} hits, exit ${r.rc}, ${fault_change(r, control)}'
+}
+
+fn cmd_faults(spec Spec) int {
+	$if !linux {
+		fail('faults runs on Linux only: it makes calls fail through LD_PRELOAD. On Windows run it in WSL (wsl -e ...); macOS is not supported.')
+	}
+	check_faults(spec)
+	c := new_ctx(spec)
+	so := build_fault_shim(c)
+	c.prepare()
+	builds := ['base', 'head']
+	mut controls := map[string]FaultRun{}
+	mut runs := map[string]FaultRun{}
+	for build in builds {
+		bin := if build == 'base' { spec.base } else { spec.head }
+		controls[build] = c.run_fault(bin, so, Fault{}, 0)
+		for fi, f in spec.faults {
+			for code in f.codes {
+				runs['${build}|${fi}|${code}'] = c.run_fault(bin, so, f, code)
+			}
+		}
+	}
+	mut rows := 0
+	for f in spec.faults {
+		rows += f.codes.len
+	}
+	println('# faults: ${rows} rows, each run with the base build and the head build')
+	println('Each row makes one call fail with one code on one object; "hits" counts the calls that failed.')
+	println('')
+	println('## Control runs (no fault)')
+	mut flagged := 0
+	mut not_run := 0
+	for build in builds {
+		r := controls[build]
+		if r.skipped != '' {
+			println('- ${build}: NOT RUN: ${r.skipped}')
+			not_run++
+			continue
+		}
+		println('- ${build}: exit ${r.rc}, removed ${r.removed.len} paths (${sample(r.removed, 6)}), created ${r.created.len} (${sample(r.created, 6)})')
+	}
+	println('')
+	println('## Rows')
+	println('| call | object | code | meaning | base | head | verdict |')
+	println('|---|---|---|---|---|---|---|')
+	mut never_hit := []string{}
+	for fi, f in spec.faults {
+		for code in f.codes {
+			b := runs['base|${fi}|${code}']
+			h := runs['head|${fi}|${code}']
+			mut verdict := 'same'
+			// A head row that ran and was never hit is an error whether or not its base row ran.
+			if h.skipped == '' && h.hits == 0 {
+				verdict = 'ERROR: the fault was never hit on head; the row measures nothing'
+				never_hit << '${f.call} ${f.object} ${code}'
+			} else if b.skipped != '' || h.skipped != '' {
+				verdict = 'NOT RUN'
+				not_run++
+			} else if b.rc != h.rc || b.removed != h.removed || b.created != h.created {
+				verdict = 'DIFF base and head'
+				flagged++
+			}
+			println('| ${f.call} | ${f.object} | ${code} ${os.posix_get_error_msg(code)} | ${meaning_of(f, code)} | ${fault_cell('base', b, controls['base'])} | ${fault_cell('head', h, controls['head'])} | ${verdict} |')
+		}
+	}
+	println('')
+	println('## One report for codes of different meanings')
+	println('Codes whose rows end the same (exit code, paths, output after the {err} replacement) on one build. The program cannot tell them apart; when the labels mean different things, one of them is misreported.')
+	mut same_reports := 0
+	mut outputs := []string{}
+	for build in builds {
+		for fi, f in spec.faults {
+			mut order := []string{}
+			mut groups := map[string][]int{}
+			for code in f.codes {
+				r := runs['${build}|${fi}|${code}']
+				if r.skipped != '' || r.hits == 0 {
+					continue
+				}
+				key := fault_report(r)
+				if key !in groups {
+					order << key
+				}
+				groups[key] << code
+			}
+			for key in order {
+				codes := groups[key]
+				first := runs['${build}|${fi}|${codes[0]}']
+				labels := codes.map(meaning_of(f, it))
+				mut distinct := []string{}
+				for l in labels {
+					if l !in distinct {
+						distinct << l
+					}
+				}
+				named := codes.map('${it} (${meaning_of(f, it)})').join(', ')
+				if distinct.len > 1 {
+					println('- FLAG ${build}, ${f.call} ${f.object}: codes ${named} give one report: exit ${first.rc}, ${fault_change(first, controls[build])}')
+					same_reports++
+				}
+				outputs << '### ${build}, ${f.call} ${f.object}: codes ${named}'
+				outputs << 'exit ${first.rc}, ${fault_change(first, controls[build])}'
+				for line in first.output#[..12] {
+					outputs << '    ${line}'
+				}
+				if first.output.len > 12 {
+					outputs << '    ... (+${first.output.len - 12} more lines)'
+				}
+			}
+		}
+	}
+	if same_reports == 0 {
+		println('(none)')
+	}
+	println('')
+	println('## What each report says (codes with one report share it)')
+	for line in outputs {
+		println(line)
+	}
+	remove_tree(c.root)
+	if never_hit.len > 0 {
+		println('')
+		println('ERROR: ${never_hit.len} head rows never hit their fault: ${never_hit.join('; ')}.')
+		println('The object or the call is wrong, or the program makes the call where the shim cannot see it (a static build, a call inside the C library). These rows are not results.')
+		return 2
+	}
+	return if flagged + same_reports + not_run > 0 { 1 } else { 0 }
+}
+
 // stale_note says so when the spec is older than the program it tests: what the program gained
 // since the spec was written has no row yet.
 fn stale_note(spec_path string, bin string) {
@@ -3658,13 +4149,14 @@ fn stale_note(spec_path string, bin string) {
 fn main() {
 	args := os.args[1..]
 	paths := args.filter(!it.starts_with('--'))
-	if paths.len != 2 || paths[0] !in ['matrix', 'race', 'mutate', 'trace', 'siblings', 'asm'] {
-		eprintln('usage: v run vprobe.v matrix|race|mutate|trace|siblings|asm <spec.json> [--all] [--list]')
+	if paths.len != 2
+		|| paths[0] !in ['matrix', 'race', 'mutate', 'trace', 'siblings', 'asm', 'faults'] {
+		eprintln('usage: v run vprobe.v matrix|race|mutate|trace|siblings|asm|faults <spec.json> [--all] [--list]')
 		eprintln('The header of vprobe.v describes the spec.')
 		exit(2)
 	}
 	spec := load_spec(paths[1])
-	if paths[0] in ['matrix', 'race'] && spec.edits.len == 0 {
+	if paths[0] in ['matrix', 'race', 'faults'] && spec.edits.len == 0 {
 		stale_note(paths[1], spec.head)
 	}
 	code := match paths[0] {
@@ -3673,6 +4165,7 @@ fn main() {
 		'trace' { cmd_trace(spec) }
 		'siblings' { cmd_siblings(spec) }
 		'asm' { cmd_asm(spec) }
+		'faults' { cmd_faults(spec) }
 		else { cmd_mutate(spec, '--list' in args) }
 	}
 	exit(code)
