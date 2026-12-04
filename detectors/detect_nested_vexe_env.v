@@ -89,7 +89,8 @@ fn main() {
 		if spelling := clear_spelling(text) {
 			println("  line ${start_line}: starts the compiler and never clears VFLAGS; the child takes the outer run's flags")
 			println('  sibling ${sibling} clears it: `${spelling}`')
-			println('RESULT: 1 test starts the compiler with the outer VFLAGS while a sibling clears them; run its known-pass and known-fail rows under each CI flag set.')
+			println('  `v test`, `v test-self` and `v test-all` unset VFLAGS before a test starts, so a run through them cannot show this')
+			println('RESULT: 1 test starts the compiler with the outer VFLAGS while a sibling clears them; clear them as the sibling does, or run its known-pass and known-fail rows DIRECTLY (`VFLAGS=<set> v file_test.v`) under each CI flag set (Angle J, rev 149).')
 			exit(1)
 		}
 	}
