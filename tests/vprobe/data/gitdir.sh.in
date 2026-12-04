@@ -1,0 +1,2 @@
+[ -e .git ] || { echo "x_test.v:4: fn test_needs_dotgit"; exit 1; }
+exit 0

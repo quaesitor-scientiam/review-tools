@@ -1,0 +1,17 @@
+l=$(head -n1 "@src@")
+echo "$l" >> "@m@/caseruns"
+case "$l" in
+c) echo "x.v:1:1: error: bad"; exit 1;;
+d) echo "x.v:1:1: error: noted"; echo "x_test.v:3: fn test_named"; exit 1;;
+e) echo "x: error: harmless"; exit 0;;
+f) printf 'one\ntwo\n'; exit 3;;
+g) echo "x_test.v:4: fn test_hung"; exit 124;;
+h)
+	n=$(cat "@m@/hcount" 2>/dev/null || echo 0)
+	echo $((n + 1)) > "@m@/hcount"
+	if [ "$n" -eq 0 ]; then echo "x_test.v:5: fn test_once"; exit 1; fi
+	printf 'second\nmore\n'
+	exit 3
+	;;
+esac
+exit 0

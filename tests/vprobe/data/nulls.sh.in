@@ -1,0 +1,5 @@
+rc=0
+[ "$(cat f1.txt)" = a ] || { echo "x_test.v:1: fn test_hashes_f1"; rc=1; }
+[ "$(cat f2.txt)" = x ] || { echo "x_test.v:2: fn test_hashes_f2"; rc=1; }
+grep -q a f1.txt || { echo "x_test.v:3: fn test_real"; rc=1; }
+exit $rc

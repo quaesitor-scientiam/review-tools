@@ -1,0 +1,2 @@
+grep -q a src.txt || { echo "x_test.v:1: fn test_in_$(basename "$PWD")"; exit 1; }
+exit 0

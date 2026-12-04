@@ -1,0 +1,16 @@
+rc=0
+if [ ! -e "@m@/jrfirst" ]; then
+	touch "@m@/jrfirst"
+	echo "x_test.v:9: fn test_first_only"
+	echo "V panic: once"
+	rc=1
+fi
+[ "$(tail -n1 src.txt)" = "// vprobe: null mutant" ] && { echo "x_test.v:8: fn test_hashes"; rc=1; }
+case "$(head -n1 src.txt)" in
+b) echo "x_test.v:2: fn test_real"; exit 1;;
+c) echo "V panic: once"; exit 1;;
+d) sleep 1.2; echo "first d"; exit 3;;
+e) if [ ! -e "@m@/jre" ]; then touch "@m@/jre"; echo "x_test.v:7: fn test_wobble"; exit 1; fi;;
+f) echo "V panic: other"; exit 1;;
+esac
+exit $rc

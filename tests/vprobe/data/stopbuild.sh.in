@@ -1,0 +1,3 @@
+echo b >> "@m@/sbuilds"
+[ "$(wc -l < "@m@/sbuilds")" -eq 8 ] && { echo "boom: the build broke"; echo "a second line"; exit 1; }
+exit 0

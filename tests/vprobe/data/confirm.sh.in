@@ -1,0 +1,8 @@
+echo "args:$1" >> "@m@/cfruns"
+rc=0
+if ! grep -q a src.txt; then
+	case "$1" in ""|*test_real*) echo "x_test.v:2: fn test_real";; esac
+	rc=1
+fi
+if grep -q c src.txt && [ -z "$1" ]; then echo "x_test.v:5: fn check_helper"; rc=1; fi
+exit $rc

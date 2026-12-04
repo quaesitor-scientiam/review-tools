@@ -1,0 +1,3 @@
+echo run >> "@m@/lruns"
+grep -qx aa src.txt && { echo "x_test.v:2: fn test_real"; exit 1; }
+exit 0

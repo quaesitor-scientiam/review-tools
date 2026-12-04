@@ -1,0 +1,3 @@
+echo run >> "@m@/runs"
+[ "$(cat "@m@/tree/src.txt")" = a ] || echo "$(cat "@m@/tree/src.txt")" >> "@m@/tree_mutated"
+grep -q a src.txt || { echo "x_test.v:2: fn test_real"; exit 1; }

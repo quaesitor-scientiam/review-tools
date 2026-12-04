@@ -1,0 +1,3 @@
+echo run >> "@m@/kruns"
+if [ "$(wc -l < "@m@/kruns")" -eq 6 ]; then pkill -f "@m@/kill.json"; sleep 5; fi
+grep -q a src.txt || { echo "x_test.v:2: fn test_real"; exit 1; }
