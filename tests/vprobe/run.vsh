@@ -1718,6 +1718,10 @@ os.mkdir(t.tmp, mode: 0o700) or {
 	println('cannot make the scratch folder ${t.tmp}')
 	exit(2)
 }
+// vprobe compares a command with the tree's resolved path, and a link to the tree is not seen
+// (names_path). macOS's default TMPDIR is under /var, a link to /private/var, so every path the
+// cases write starts from the resolved folder.
+t.tmp = os.real_path(t.tmp).replace('\\', '/')
 if root_mode {
 	// The account runs the spec's scripts from here and writes what it saw to `seen`.
 	os.chmod(t.tmp, 0o755) or { t.stop('cannot open ${t.tmp} to the account') }
