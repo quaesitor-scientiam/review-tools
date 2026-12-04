@@ -438,10 +438,326 @@ fn (mut t T) mutate_cases() {
 		t.same_file(name, src, 'a')
 	}
 
-	// Mutants that could not be applied are not a clean result.
-	r = t.spec('mutate', m + '/invalid.json', '{"test": "true", "mutants": [{"file": "${src}", "line": 9, "find": "a", "replace": "b"}]}')
+	// Mutants that could not be applied are not a clean result: a line past the end, line 0, and
+	// a file that is not there (whose null mutant is not run either). Each counts once.
+	r = t.spec('mutate', m + '/invalid.json', '{"test": "true", "mutants": [{"file": "${src}", "line": 9, "find": "a", "replace": "b"},
+  {"file": "${src}", "line": 0, "find": "a", "replace": "b"}, {"file": "${m}/nofile.txt", "line": 1, "find": "a", "replace": "b"}]}')
 	t.expect_exit('invalid', 1, r)
-	t.has('invalid', r.out, '^1 could not be tested')
+	t.has('invalid', r.out, '^3 could not be tested')
+	t.has('invalid', r.out, r'^\| 2 \| .*dummy.txt:0 .* INVALID: no such line \|')
+	t.has('invalid', r.out, r'^\| 3 \| .*nofile.txt:1 .* INVALID: cannot read the file \|')
+	t.has('invalid', r.out, r'^\[3/3\] ')
+	t.lacks('invalid', r.out, r'^\[4/3\] ')
+}
+
+// gap_cases runs the cases written for the planted bugs the cases above let through: what the
+// digest counts, the paths of the tree and its files spelled another way, the checks before any
+// copy is made, the null mutant of each file, unmutated runs that fail, the verdicts a mutant's
+// tests can give, the unmutated run every fourth mutant, the journal giving the same report, the
+// progress line, and the work folder.
+fn (mut t T) gap_cases() {
+	m := t.tmp + '/gm'
+	vars := {
+		'@m@': m
+	}
+	t.plant('plain.sh', m + '/plain.sh', vars)
+	plain := 'sh ${m}/plain.sh'
+
+	// The digest: `.git` and what a link points to do not count; a file in a folder and the
+	// first and last file of the tree do. A resume keeps the journal for the next one.
+	gd := m + '/gd'
+	t.put(gd + '/src.txt', 'a\n')
+	t.put(gd + '/.git/HEAD', 'one\n')
+	t.put(gd + '/sub/zz.txt', 'z1\n')
+	t.put(m + '/outside.txt', 'o1\n')
+	os.symlink(m + '/outside.txt', gd + '/lnk') or { t.stop('cannot make the link ${gd}/lnk') }
+	gspec := '{"tree": "${gd}", "jobs": 1, "test": "${plain}", "mutants": [${mutant(gd + '/src.txt', 'a', 'b', 'gd')}]}'
+	mut r := t.spec('mutate', m + '/gd.json', gspec)
+	t.expect_exit('digest', 0, r)
+	t.has('digest', r.out, r'gd\) \| KILLED by test_real')
+	t.put(gd + '/.git/HEAD', 'two\n')
+	t.put(m + '/outside.txt', 'o2\n')
+	r = t.spec('mutate', m + '/gd.json', gspec)
+	t.has('digest, .git and link target', r.out, '^Resumed 1 of 1 mutants')
+	r = t.spec('mutate', m + '/gd.json', gspec)
+	t.has('digest, resumed twice', r.out, '^Resumed 1 of 1 mutants')
+	t.put(gd + '/sub/zz.txt', 'z2\n')
+	r = t.spec('mutate', m + '/gd.json', gspec)
+	t.has('digest, file in a folder', r.out, '^The journal is for another tree or spec')
+	t.put(gd + '/src.txt', 'a\nb\n')
+	r = t.spec('mutate', m + '/gd.json', gspec)
+	t.has('digest, first file', r.out, '^The journal is for another tree or spec')
+
+	// The tree and its files reached through a link, or with a slash at the end, are the same
+	// tree and files. The link's name is longer than the tree's, so that a path cut at the
+	// length of the tree's path is a wrong path.
+	os.symlink(gd, m + '/gd_longer_link') or { t.stop('cannot make the link ${m}/gd_longer_link') }
+	r = t.spec('mutate', m + '/vialink.json', '{"tree": "${gd}", "jobs": 1, "test": "${plain}", "mutants": [${mutant(m +
+		'/gd_longer_link/src.txt', 'a', 'b', 'via link')}]}')
+	t.expect_exit('file through a link', 0, r)
+	t.has('file through a link', r.out, r'via link\) \| KILLED by test_real')
+	r = t.spec('mutate', m + '/treelink.json', '{"tree": "${m}/gd_longer_link/", "jobs": 1, "test": "${plain}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'tree link')}]}')
+	t.expect_exit('tree through a link', 0, r)
+	t.has('tree through a link', r.out, r'tree link\) \| KILLED by test_real')
+
+	// Refused before any copy: a mutant file outside the tree or not there, a build that names
+	// the tree, a command that ends with the tree's path, a work folder that is the tree or holds
+	// it, and one that was already there (which stays). The file outside the tree is the second
+	// of two.
+	r = t.spec('mutate', m + '/outfile.json', '{"tree": "${gd}", "test": "${plain}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'inside')}, ${mutant(m + '/outside.txt', 'o', 'p', 'outside')}]}')
+	t.expect_exit('file outside the tree', 2, r)
+	t.has('file outside the tree', r.out, 'is not a file in the tree')
+	r = t.spec('mutate', m + '/outfirst.json', '{"tree": "${gd}", "test": "${plain}", "mutants": [${mutant(m +
+		'/outside.txt', 'o', 'p', 'outside')}, ${mutant(gd + '/src.txt', 'a', 'b', 'inside')}]}')
+	t.expect_exit('file outside the tree, first', 2, r)
+	t.has('file outside the tree, first', r.out, 'is not a file in the tree')
+	r = t.spec('mutate', m + '/nofile.json', '{"tree": "${gd}", "test": "${plain}", "mutants": [${mutant(gd +
+		'/nope.txt', 'a', 'b', 'no file')}]}')
+	t.expect_exit('file not there', 2, r)
+	t.has('file not there', r.out, 'is not a file in the tree')
+	r = t.spec('mutate', m + '/build.json', '{"tree": "${gd}", "test": "${plain}", "build": "ls ${gd} > /dev/null", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('build names the tree', 2, r)
+	t.has('build names the tree', r.out, 'names the tree')
+	r = t.spec('mutate', m + '/endpath.json', '{"tree": "${gd}", "test": "${plain} ${gd}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('command ends with the tree', 2, r)
+	t.has('command ends with the tree', r.out, 'names the tree')
+	r = t.spec('mutate', m + '/same.json', '{"tree": "${gd}", "work": "${gd}", "test": "${plain}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('work is the tree', 2, r)
+	t.has('work is the tree', r.out, 'hold one another')
+	r = t.spec('mutate', m + '/holds.json', '{"tree": "${gd}", "work": "${m}", "test": "${plain}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('work holds the tree', 2, r)
+	t.has('work holds the tree', r.out, 'hold one another')
+	os.mkdir_all(gd + '/keepw') or { t.stop('cannot make ${gd}/keepw') }
+	r = t.spec('mutate', m + '/keep.json', '{"tree": "${gd}", "work": "${gd}/keepw", "test": "${plain}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('existing work inside', 2, r)
+	t.has('existing work inside', r.out, 'hold one another')
+	t.cases++
+	if !os.is_dir(gd + '/keepw') {
+		t.fail('existing work inside', 'the work folder that was already there was removed')
+	}
+	os.rmdir_all(gd + '/keepw') or {}
+	// Copies need a tree; a command that names a longer name the tree's path starts is not the tree.
+	r = t.spec('mutate', m + '/jobsnotree.json', '{"jobs": 2, "test": "${plain}", "mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('jobs without a tree', 2, r)
+	t.has('jobs without a tree', r.out, '"jobs" needs "tree"')
+	r = t.spec('mutate', m + '/longer.json', '{"tree": "${gd}", "jobs": 1, "test": "${plain} ${os.real_path(gd)}2/x","mutants": [${mutant(gd +
+		'/src.txt', 'a', 'b', 'longer')}]}')
+	t.expect_exit('a longer name', 0, r)
+	t.has('a longer name', r.out, r'longer\) \| KILLED by test_real')
+
+	// With no "jobs", four copies.
+	dj := m + '/dj'
+	t.put(dj + '/src.txt', 'a\n')
+	os.rm(m + '/pwds') or {}
+	r = t.spec('mutate', m + '/dj.json', '{"tree": "${dj}", "work": "${m}/djw", "test": "${plain}", "mutants": [${mutant(dj +
+		'/src.txt', 'a', 'b', 'four')}]}')
+	t.expect_exit('four copies', 0, r)
+	t.has('four copies', text_of(m + '/pwds'), '/djw/copy_4$')
+	t.lacks('four copies', text_of(m + '/pwds'), '/djw/copy_5$')
+	// The folder a progress line names is the copy the mutant ran in, `copy_<n>`: the test names
+	// the copy it fails in.
+	t.plant('incopy.sh', m + '/incopy.sh', {})
+	fc := m + '/fc'
+	t.put(fc + '/src.txt', 'a\n')
+	mut fcm := []string{}
+	for c in ['b', 'c', 'd', 'e', 'f', 'g'] {
+		fcm << mutant(fc + '/src.txt', 'a', c, 'to ${c}')
+	}
+	r = t.spec('mutate', m + '/fc.json', '{"tree": "${fc}", "jobs": 3, "work": "${m}/fcw", "test": "sh ${m}/incopy.sh", "mutants": [${fcm.join(',')}]}')
+	t.expect_exit('progress copy', 0, r)
+	mut named := 0
+	for line in r.out.split_into_lines() {
+		if !line.contains('failing: test_in_copy_') {
+			continue
+		}
+		named++
+		ran_in := line.all_after('test_in_copy_').all_before(' ').all_before(',')
+		folder := line.all_after_last(', folder ').all_before(')')
+		if ran_in != folder {
+			t.fail('progress copy', 'the line names folder ${folder}, the test ran in copy_${ran_in}: ${line}')
+		}
+	}
+	t.cases++
+	if named != 6 {
+		t.fail('progress copy', '${named} progress lines name a copy, wanted 6')
+	}
+
+	// In place, a backup left by an earlier run stops the run, whichever file it is of.
+	ip := m + '/ip'
+	for f in ['f1', 'f2', 'f3'] {
+		t.put('${ip}/${f}.txt', 'a\n')
+	}
+	t.put(ip + '/f2.txt.vprobe-orig', 'a\n')
+	three := ['f1', 'f2', 'f3'].map(mutant('${ip}/${it}.txt', 'a', 'b', it)).join(',\n  ')
+	r = t.spec('mutate', m + '/backup.json', '{"test": "true", "mutants": [${three}]}')
+	t.expect_exit('backup of the second file', 2, r)
+	t.has('backup of the second file', r.out, r'f2.txt.vprobe-orig exists')
+
+	// A null mutant for each file: a test that fails whenever either file is edited.
+	nt := m + '/nt'
+	t.put(nt + '/f1.txt', 'a\n')
+	t.put(nt + '/f2.txt', 'x\n')
+	t.plant('nulls.sh', m + '/nulls.sh', vars)
+	two := [mutant(nt + '/f1.txt', 'a', 'b', 'f1 fails'),
+		mutant(nt + '/f2.txt', 'x', 'xx', 'f2 edited')].join(',\n  ')
+	r = t.spec('mutate', m + '/nulls.json', '{"tree": "${nt}", "jobs": 1, "test": "sh ${m}/nulls.sh", "mutants": [${two}]}')
+	t.expect_exit('null per file', 1, r)
+	t.has('null per file', r.out, '^Failing whenever the file is edited.*test_hashes_f1')
+	t.has('null per file', r.out, '^Failing whenever the file is edited.*test_hashes_f2')
+	t.has('null per file', r.out, r'f1 fails\) \| KILLED by test_real')
+	t.has('null per file', r.out, r'f2 edited\) \| \*\*SURVIVED\*\*')
+
+	// Unmutated runs that fail two names and crash: a mutant that does the same shows no kill.
+	src := m + '/r2.txt'
+	t.put(src, 'a\n')
+	t.plant('red2.sh', m + '/red2.sh', {
+		'@src@': src
+	})
+	red := [mutant(src, 'a', 'aa', 'as red'), mutant(src, 'a', 'b', 'redder')].join(',\n  ')
+	r = t.spec('mutate', m + '/red2.json', '{"test": "sh ${m}/red2.sh", "control_may_fail": true, "mutants": [${red}]}')
+	t.expect_exit('red names', 1, r)
+	t.has('red names', r.out, r'as red\) \| \*\*SURVIVED\*\*')
+	t.has('red names', r.out, r'redder\) \| KILLED by test_real \|')
+	// Both red names count as failing without a mutant, not only one of them.
+	t.has('red names', r.out, '^Failing without a mutant.*test_red1')
+	t.has('red names', r.out, '^Failing without a mutant.*test_red2')
+	t.lacks('red names', r.out, '^Failing whenever the file is edited')
+
+	// What a mutant's tests can give, in place with a build: a build that fails (its first line),
+	// a compile error, an error line beside a named failure, an error line in a passing run, a
+	// failure with no name (its first line), a timeout with a name (not run again), and a name
+	// that fails only in the first run, the second failing with no name. The build that fails
+	// is not followed by the tests, and the last build is of the restored source.
+	csrc := m + '/cases.txt'
+	t.put(csrc, 'a\n')
+	cvars := {
+		'@src@': csrc
+		'@m@':   m
+	}
+	t.plant('cases.sh', m + '/cases.sh', cvars)
+	t.plant('bfail.sh', m + '/bfail.sh', cvars)
+	cm := ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map(mutant(csrc, 'a', it, 'to ' + it)).join(',\n  ')
+	r = t.spec('mutate', m + '/cases.json', '{"test": "sh ${m}/cases.sh", "build": "sh ${m}/bfail.sh", "mutants": [${cm}]}')
+	t.expect_exit('verdicts', 1, r)
+	t.has('verdicts', r.out, r'to b\) \| INVALID: does not build \(line one\) \|$')
+	t.has('verdicts', r.out, r'to c\) \| INVALID: does not compile \(x.v:1:1: error: bad\) \|$')
+	t.has('verdicts', r.out, r'to d\) \| KILLED by test_named \|$')
+	t.has('verdicts', r.out, r'to e\) \| \*\*SURVIVED\*\* \|$')
+	t.has('verdicts', r.out, r'to f\) \| KILLED \(exit 3, no test named: one\) \|$')
+	t.has('verdicts', r.out, r'to g\) \| KILLED by test_hung \|$')
+	t.has('verdicts', r.out, r'to h\) \| KILLED \(exit 3, no test named: second\) \|$')
+	cruns := text_of(m + '/caseruns').split_into_lines()
+	t.cases++
+	if cruns.filter(it == 'b').len != 0 || cruns.filter(it == 'g').len != 1 {
+		t.fail('verdicts', 'the tests ran ${cruns.filter(it == 'b').len} times for the build that fails, wanted 0, and ${cruns.filter(it == 'g').len} times for the timeout, wanted 1')
+	}
+	t.cases++
+	if text_of(m + '/bruns').split_into_lines()#[-1..] != ['a'] {
+		t.fail('verdicts', 'the last build was not of the restored source: ${text_of(m + '/bruns').split_into_lines()}')
+	}
+
+	// The unmutated tests run again after every fourth mutant applied, while mutants are left:
+	// not after one that could not be applied, not after the last.
+	mc := m + '/mc'
+	t.put(mc + '/src.txt', 'a\n')
+	four := '{"file": "${mc}/src.txt", "line": 9, "find": "a", "replace": "b"},\n  ' + [
+		'aa',
+		'ab',
+		'ac',
+		'ad',
+	].map(mutant(mc + '/src.txt', 'a', it, it)).join(',\n  ')
+	r = t.spec('mutate', m + '/four.json', '{"tree": "${mc}", "jobs": 1, "test": "${plain}", "mutants": [${four}]}')
+	t.has('every fourth', r.out, r'the unmutated tests ran 2 times')
+	six := ['aa', 'ab', 'ac', 'ad', 'ae', 'af'].map(mutant(mc + '/src.txt', 'a', it, it)).join(',\n  ')
+	r = t.spec('mutate', m + '/six.json', '{"tree": "${mc}", "jobs": 1, "test": "${plain}", "mutants": [${six}]}')
+	t.expect_exit('every fourth, six', 1, r)
+	t.has('every fourth, six', r.out, r'the unmutated tests ran 3 times')
+
+	// A resume gives the report of the run it resumes: every field of the journal's rows counts.
+	// The progress line says what each mutant gave and how long it took.
+	jr := m + '/jr'
+	t.put(jr + '/src.txt', 'a\n')
+	t.plant('jr.sh', m + '/jr.sh', vars)
+	jm := [mutant(jr + '/src.txt', 'a', 'b', 'jb'), mutant(jr + '/src.txt', 'a', 'aa', 'jaa'),
+		'{"file": "${jr}/src.txt", "line": 9, "find": "a", "replace": "b", "note": "j9"}',
+		mutant(jr + '/src.txt', 'a', 'c', 'jc'), mutant(jr + '/src.txt', 'a', 'd', 'jd'),
+		mutant(jr + '/src.txt', 'a', 'e', 'je'), mutant(jr + '/src.txt', 'a', 'f', 'jf')].join(',\n  ')
+	jspec := '{"tree": "${jr}", "jobs": 1, "test": "sh ${m}/jr.sh", "control_may_fail": true, "mutants": [${jm}]}'
+	first := t.spec('mutate', m + '/jr.json', jspec)
+	t.expect_exit('journal', 1, first)
+	t.has('journal', first.out, r'the unmutated tests ran 3 times, exits \[1, 0, 0\]')
+	t.has('journal', first.out, r'jc\) \| KILLED \(exit 1, no test named: V panic: once\) \|$')
+	t.has('journal', first.out, r'jf\) \| KILLED \(the tests crashed: V panic: other\) \|$')
+	t.has('journal', first.out, r'jd\) \| KILLED \(exit 3, no test named: first d\) \|$')
+	t.has('journal', first.out, '^FLAKY.*test_first_only')
+	t.has('journal', first.out, '^FLAKY.*test_wobble')
+	t.has('journal', first.out, '^Failing whenever the file is edited.*test_hashes')
+	t.has('progress', first.out, r'^\[[1-7]/7\] k[0-9a-f]{8} src.txt:9 INVALID: no such line \([0-9]+ s, folder 1\)$')
+	t.has('progress', first.out, r'^\[[1-7]/7\] k[0-9a-f]{8} src.txt:1 failing: test_real \(')
+	t.has('progress', first.out, r'^\[[1-7]/7\] k[0-9a-f]{8} src.txt:1 passing \(')
+	t.has('progress', first.out, r'^\[[1-7]/7\] k[0-9a-f]{8} src.txt:1 exit 3 \([1-9][0-9]* s, folder 1\)$')
+	again := t.spec('mutate', m + '/jr.json', jspec)
+	t.expect_exit('journal resumed', 1, again)
+	t.has('journal resumed', again.out, '^Resumed 7 of 7 mutants')
+	t.has('journal resumed', again.out, r'the unmutated tests ran 5 times, exits \[1, 0, 0, 0, 0\]')
+	report := fn (out string) []string {
+		return out.split_into_lines().filter(it.starts_with('| ') || it.starts_with('FLAKY')
+			|| it.starts_with('Failing') || it.contains(' survived.')
+			|| it.contains(' could not be tested'))
+	}
+	t.cases++
+	if report(first.out) != report(again.out) {
+		t.fail('journal resumed', 'the resumed report differs from the first:')
+		show(report(first.out).filter(it !in report(again.out)), 6)
+		show(report(again.out).filter(it !in report(first.out)), 6)
+	}
+
+	// A journal row is of one file: the same mutant in a file of the same name in another folder is
+	// run, not resumed.
+	rk := m + '/rk'
+	t.put(rk + '/a/s.txt', 'a\n')
+	t.put(rk + '/b/s.txt', 'a\n')
+	t.put(m + '/rk.json', '{"tree": "${rk}", "jobs": 1, "test": "grep -q a a/s.txt", "mutants": [${mutant(rk +
+		'/a/s.txt', 'a', 'b', 'same')}]}\n')
+	r = t.probe(['mutate', m + '/rk.json'])
+	t.has('row of one file', r.out, r'same\) \| KILLED \(exit 1, no test named')
+	t.put(m + '/rk.json', '{"tree": "${rk}", "jobs": 1, "test": "grep -q a a/s.txt", "mutants": [${mutant(rk +
+		'/b/s.txt', 'a', 'b', 'same')}]}\n')
+	r = t.probe(['mutate', m + '/rk.json'])
+	t.lacks('row of one file', r.out, '^Resumed')
+	t.has('row of one file', r.out, r'same\) \| \*\*SURVIVED\*\*')
+
+	// The default work folder is a new one in the temp folder, removed at the end; a work folder
+	// with a space in its name works, and holds no copy after the run; a build runs in the tree
+	// and in the copies, never where vprobe was started.
+	dw := m + '/dw'
+	t.put(dw + '/src.txt', 'a\n')
+	d := m + '/tmpd'
+	os.mkdir_all(d) or { t.stop('cannot make ${d}') }
+	os.rm(m + '/pwds') or {}
+	t.put(m + '/dw.json', '{"tree": "${dw}", "jobs": 1, "test": "${plain}", "build": "pwd >> ${m}/dwbuilds", "mutants": [${mutant(dw +
+		'/src.txt', 'a', 'b', 'dw')}]}\n')
+	r = run(t.tmp, [t.probe, 'mutate', m + '/dw.json'], env_with({
+		'TMPDIR': d
+	}), probe_limit)
+	t.expect_exit('default work', 0, r)
+	t.has('default work', text_of(m + '/pwds'), '^' + os.real_path(d) +
+		r'/vprobe_mutate_[0-9]+_[0-9a-f]{16}/copy_1$')
+	t.lacks('default work removed', listing(d), '.')
+	t.lacks('build where started', text_of(m + '/dwbuilds'), '^' + os.real_path(t.tmp) + r'$')
+	r = t.spec('mutate', m + '/space.json', '{"tree": "${dw}", "jobs": 2, "work": "${m}/w s", "test": "${plain}", "mutants": [${mutant(dw +
+		'/src.txt', 'a', 'b', 'space')}]}')
+	t.expect_exit('work with a space', 0, r)
+	t.has('work with a space', r.out, r'space\) \| KILLED by test_real')
+	t.lacks('work with a space', listing(m + '/w s'), 'copy_')
 }
 
 // red_case: tests that are red without a mutant stop the run, unless the spec allows judging
@@ -450,9 +766,40 @@ fn (mut t T) red_case() {
 	m := t.tmp + '/m'
 	src := m + '/dummy.txt'
 	t.put(src, 'a\n')
-	r := t.spec('mutate', m + '/red.json', '{"test": "exit 1", "mutants": [{"file": "${src}", "line": 1, "find": "a", "replace": "b"}]}')
+	// The stop message ends with the first line the tests printed, and only that line.
+	mut r := t.spec('mutate', m + '/red.json', '{"test": "echo red-first-line && echo red-second && exit 1", "mutants": [{"file": "${src}", "line": 1, "find": "a", "replace": "b"}]}')
 	t.expect_exit('red', 2, r)
-	t.has('red', r.out, 'fails before any mutant')
+	t.has('red', r.out, r'fails before any mutant.*: red-first-line ?$')
+	t.lacks('red', r.out, '^red-second')
+	// A build that fails before any mutant stops the run with its first line.
+	r = t.spec('mutate', m + '/redbuild.json', '{"test": "exit 0", "build": "echo nope && exit 1", "mutants": [{"file": "${src}", "line": 1, "find": "a", "replace": "b"}]}')
+	t.expect_exit('build fails first', 2, r)
+	t.has('build fails first', r.out, r'the build fails: nope ?, before any mutant')
+	if is_windows {
+		// On Windows a command that names the tree in other case names it too.
+		tr := t.tmp + '/nc'
+		t.put(tr + '/src.txt', 'a\n')
+		upper := tr.to_upper().replace('/', '\\\\')
+		r = t.spec('mutate', t.tmp + '/nc.json', '{"tree": "${tr}", "test": "findstr a ${upper}\\\\src.txt", "mutants": [${mutant(tr +
+			'/src.txt', 'a', 'b', 'x')}]}')
+		t.expect_exit('names the tree, case', 2, r)
+		t.has('names the tree, case', r.out, 'names the tree')
+	}
+}
+
+// place_case: a mutate run in place with no shell script, so that it runs on Windows too, where
+// a run in place must not change folders.
+fn (mut t T) place_case() {
+	m := t.tmp + '/pl'
+	src := m + '/src.txt'
+	t.put(src, 'a\n')
+	// findstr reads `/x` as an option: on Windows the path has backslashes, doubled in JSON.
+	find := if is_windows { 'findstr a ${src.replace('/', '\\\\')}' } else { 'grep -q a ${src}' }
+	r := t.spec('mutate', m + '/place.json', '{"test": "${find}", "mutants": [${mutant(src, 'a', 'b', 'in place')}]}')
+	t.expect_exit('in place', 0, r)
+	t.has('in place', r.out, r'in place\) \| KILLED \(exit 1, no test named')
+	t.has('in place', r.out, r'^\[1/1\] k[0-9a-f]{8} src.txt:1 .*, folder 1\)$')
+	t.same_file('in place', src, 'a')
 }
 
 // list_cases runs the two cases of the mutants generated for named and for changed functions.
@@ -487,6 +834,205 @@ fn (mut t T) list_cases() {
 	t.has('list2', r.out, r'pred2.v:10 .* -> `if false \{` \(same_place: guard never fires\)')
 	t.has('list2', r.out, r'pred2.v:14 \| `a == b` -> `false`')
 	t.lacks('list2', r.out, 'pred2.v:18 ')
+
+	// changed_lines_only keeps the generated mutants of the lines that differ from the base: the
+	// changed comparison on line 9, and not the guard on line 10, which did not change.
+	t.put(m + '/list3.json', '{"test": "true", "source": "${m}/pred2.v", "changed_from": "${m}/pred2_base.v", "changed_lines_only": true}\n')
+	r = t.probe(['mutate', m + '/list3.json', '--list'])
+	t.expect_exit('list3', 0, r)
+	t.has('list3', r.out, r'pred2.v:9 \| `spell\(a\) == b` -> `true`')
+	t.lacks('list3', r.out, 'pred2.v:10 ')
+	t.has('list3', r.out, r'^changed_lines_only: [1-9][0-9]* generated mutants on unchanged lines left out')
+}
+
+// lines_of counts the lines of `file`, and 0 for a file that cannot be read.
+fn lines_of(file string) int {
+	return text_of(file).split_into_lines().len
+}
+
+// tree_cases runs the mutate cases with a `tree`: the copies, the journal and its resume, the
+// check that the tests pass in a copy as in the tree, and the narrowed confirm run.
+fn (mut t T) tree_cases() {
+	m := t.tmp + '/tm'
+	vars := {
+		'@m@': m
+	}
+	src := m + '/tree/src.txt'
+	t.put(src, 'a\n')
+	t.put(m + '/tree/other.txt', 'one\n')
+	t.plant('tree.sh', m + '/tree.sh', vars)
+	three := '[' + [mutant(src, 'a', 'b', 'really fails'), mutant(src, 'a', 'aa', 'passes one'),
+		mutant(src, 'a', 'ab', 'passes two')].join(',\n  ') + ']'
+	spec := '{"tree": "${m}/tree", "jobs": 2, "test": "sh ${m}/tree.sh", "mutants": ${three}}'
+	// Two copies: the run gives the verdicts of a serial run, leaves the tree as it was, and
+	// writes a progress line and a journal row per mutant.
+	mut r := t.spec('mutate', m + '/tree.json', spec)
+	t.expect_exit('tree', 1, r)
+	t.has('tree', r.out, r'really fails\) \| KILLED by test_real')
+	t.has('tree', r.out, r'passes one\) \| \*\*SURVIVED\*\*')
+	t.has('tree', r.out, r'passes two\) \| \*\*SURVIVED\*\*')
+	t.has('tree', r.out, r'^\[3/3\] k[0-9a-f]{8} ')
+	t.same_file('tree', src, 'a')
+	t.cases++
+	if os.exists(src + '.vprobe-orig') || os.exists(m + '/tree_mutated') {
+		t.fail('tree', 'a mutant was applied to the tree, not to a copy: ${text_of(m + '/tree_mutated')}')
+	}
+	t.cases++
+	rows := text_of(m + '/tree.json.journal').split_into_lines().filter(it.contains('"kind":"mutant"'))
+	if rows.len != 3 {
+		t.fail('tree', 'the journal holds ${rows.len} mutant rows, wanted 3')
+	}
+	// The same tree again: every mutant comes from the journal, only the unmutated runs are run
+	// (one in the tree, one in each copy), and the verdicts are the same.
+	before := lines_of(m + '/runs')
+	r = t.spec('mutate', m + '/tree.json', spec)
+	t.expect_exit('tree resumed', 1, r)
+	t.has('tree resumed', r.out, '^Resumed 3 of 3 mutants from the journal')
+	t.has('tree resumed', r.out, r'really fails\) \| KILLED by test_real')
+	t.has('tree resumed', r.out, r'passes two\) \| \*\*SURVIVED\*\*')
+	t.cases++
+	if lines_of(m + '/runs') - before != 3 {
+		t.fail('tree resumed', 'the tests ran ${lines_of(m + '/runs') - before} times, wanted 3')
+	}
+	// A file of the tree changed: the journal is set aside and every mutant runs again.
+	t.put(m + '/tree/other.txt', 'two\n')
+	before2 := lines_of(m + '/runs')
+	r = t.spec('mutate', m + '/tree.json', spec)
+	t.expect_exit('tree changed', 1, r)
+	t.has('tree changed', r.out, '^The journal is for another tree or spec')
+	t.lacks('tree changed', r.out, '^Resumed')
+	t.cases++
+	if lines_of(m + '/runs') - before2 < 7 {
+		t.fail('tree changed', 'the tests ran ${lines_of(m + '/runs') - before2} times, wanted at least 7')
+	}
+
+	// A run killed during its third mutant keeps the two before it in the journal; the rerun
+	// runs only the third.
+	t.plant('killer.sh', m + '/killer.sh', vars)
+	t.put(m + '/k/src.txt', 'a\n')
+	ksrc := m + '/k/src.txt'
+	ksurvive := '[' + [mutant(ksrc, 'a', 'aa', 'one'), mutant(ksrc, 'a', 'ab', 'two'),
+		mutant(ksrc, 'a', 'ac', 'three')].join(',\n  ') + ']'
+	kspec := '{"tree": "${m}/k", "jobs": 1, "work": "${m}/kwork", "test": "sh ${m}/killer.sh", "mutants": ${ksurvive}}'
+	r = t.spec('mutate', m + '/kill.json', kspec)
+	t.cases++
+	if r.rc == 0 || r.rc == 1 {
+		t.fail('killed', 'the run was not killed (exit ${r.rc})')
+	}
+	t.has('killed', r.out, r'^\[2/3\] ')
+	krows := text_of(m + '/kill.json.journal').split_into_lines().filter(it.contains('"kind":"mutant"'))
+	t.cases++
+	if krows.len != 2 {
+		t.fail('killed', 'the journal holds ${krows.len} mutant rows, wanted 2')
+	}
+	t.same_file('killed', ksrc, 'a')
+	kbefore := lines_of(m + '/kruns')
+	r = t.spec('mutate', m + '/kill.json', kspec)
+	t.expect_exit('killed resumed', 1, r)
+	t.has('killed resumed', r.out, '^Resumed 2 of 3 mutants from the journal')
+	t.has('killed resumed', r.out, r'three\) \| \*\*SURVIVED\*\*')
+	t.cases++
+	// The tree's unmutated run, the copy's, and the third mutant.
+	if lines_of(m + '/kruns') - kbefore != 3 {
+		t.fail('killed resumed', 'the tests ran ${lines_of(m + '/kruns') - kbefore} times, wanted 3')
+	}
+
+	// A test that fails only when the copies run at once stops the run before any mutant.
+	t.plant('shared.sh', m + '/shared.sh', vars)
+	t.put(m + '/s/src.txt', 'a\n')
+	r = t.spec('mutate', m + '/shared.json', '{"tree": "${m}/s", "jobs": 2, "test": "sh ${m}/shared.sh", "mutants": [${mutant(m +
+		'/s/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('shared', 2, r)
+	t.has('shared', r.out, 'fail in a copy of the tree and not in the tree.*test_shared')
+
+	// So does a test that needs what the copy leaves out (here a file named in tree_skip; in a
+	// checkout, `.git`).
+	t.plant('gitlike.sh', m + '/gitlike.sh', vars)
+	t.put(m + '/g/src.txt', 'a\n')
+	t.put(m + '/g/only_in_tree', '\n')
+	// Two copies, each failing two names: every name is listed, once, in the order found.
+	r = t.spec('mutate', m + '/gitlike.json', '{"tree": "${m}/g", "tree_skip": ["only_in_tree"], "jobs": 2, "test": "sh ${m}/gitlike.sh", "mutants": [${mutant(m +
+		'/g/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('gitlike', 2, r)
+	t.has('gitlike', r.out, r'fail in a copy of the tree and not in the tree: test_needs_git, test_needs_git2\.')
+	// The copies leave `.git` out with no tree_skip.
+	t.plant('gitdir.sh', m + '/gitdir.sh', vars)
+	t.put(m + '/gg/src.txt', 'a\n')
+	t.put(m + '/gg/.git/HEAD', 'one\n')
+	r = t.spec('mutate', m + '/gitdir.json', '{"tree": "${m}/gg", "jobs": 1, "test": "sh ${m}/gitdir.sh", "mutants": [${mutant(m +
+		'/gg/src.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('dotgit', 2, r)
+	t.has('dotgit', r.out, r'fail in a copy of the tree and not in the tree: test_needs_dotgit\.')
+
+	// A command that names the tree would run the tree's code from every copy: refused.
+	r = t.spec('mutate', m + '/names.json', '{"tree": "${m}/tree", "test": "sh ${m}/tree.sh ${m}/tree/src.txt", "mutants": ${three}}')
+	t.expect_exit('names the tree', 2, r)
+	t.has('names the tree', r.out, 'names the tree')
+
+	// The narrowed confirm run: a catch it repeats is confirmed by it alone; a catch it does
+	// not repeat (a helper, which a name filter does not select) gets the full run again.
+	t.plant('confirm.sh', m + '/confirm.sh', vars)
+	csrc := m + '/c/src.txt'
+	t.put(csrc, 'ab\n')
+	two := '[' + [mutant(csrc, 'a', 'x', 'test fails'), mutant(csrc, 'b', 'c', 'helper fails')].join(',\n  ') + ']'
+	r = t.spec('mutate', m + '/confirm.json', '{"tree": "${m}/c", "jobs": 1, "test": "sh ${m}/confirm.sh", "confirm": "sh ${m}/confirm.sh {tests}", "mutants": ${two}}')
+	t.expect_exit('confirm', 0, r)
+	t.has('confirm', r.out, r'test fails\) \| KILLED by test_real')
+	t.has('confirm', r.out, r'helper fails\) \| KILLED by check_helper')
+	calls := text_of(m + '/cfruns').split_into_lines()
+	t.cases++
+	if calls.filter(it == 'args:test_real').len != 1 || calls.filter(it == 'args:check_helper').len != 1
+		|| calls.filter(it == 'args:').len != 6 {
+		t.fail('confirm', 'the runs were ${calls}, wanted 6 full, one narrowed to test_real, one to check_helper')
+	}
+
+	// A journal row counts only for a mutant at the same place: the same mutant moved to another
+	// line runs again.
+	t.plant('lines.sh', m + '/lines.sh', vars)
+	t.put(m + '/l/src.txt', 'a\na\n')
+	lspec := '{"tree": "${m}/l", "jobs": 1, "test": "sh ${m}/lines.sh", "mutants": [{"file": "${m}/l/src.txt", "line": @L@, "find": "a", "replace": "aa", "note": "moved"}]}'
+	r = t.spec('mutate', m + '/line.json', lspec.replace('@L@', '1'))
+	t.expect_exit('moved', 0, r)
+	r = t.spec('mutate', m + '/line.json', lspec.replace('@L@', '2'))
+	t.expect_exit('moved', 0, r)
+	t.lacks('moved', r.out, '^Resumed')
+	t.has('moved', r.out, r'src.txt:2 \| `a` -> `aa` \(moved\) \| KILLED by test_real')
+
+	// A work folder inside the tree would be copied into the copies: refused, unless tree_skip
+	// leaves it out.
+	r = t.spec('mutate', m + '/inside.json', '{"tree": "${m}/tree", "work": "${m}/tree/w", "test": "sh ${m}/tree.sh", "mutants": ${three}}')
+	t.expect_exit('work inside', 2, r)
+	t.has('work inside', r.out, 'hold one another')
+	t.cases++
+	if os.exists(m + '/tree/w') {
+		t.fail('work inside', 'the refused work folder was left in the tree')
+	}
+	r = t.spec('mutate', m + '/inside2.json', '{"tree": "${m}/tree", "tree_skip": ["w"], "work": "${m}/tree/w", "test": "sh ${m}/tree.sh", "mutants": ${three}}')
+	t.expect_exit('work inside, skipped', 1, r)
+	t.has('work inside, skipped', r.out, r'really fails\) \| KILLED by test_real')
+	os.rmdir_all(m + '/tree/w') or {}
+
+	// The tree's path written with the other slash is still the tree's path.
+	r = t.spec('mutate', m + '/names2.json', '{"tree": "${m}/tree", "test": "sh ${m}/tree.sh ${m}\\\\tree/src.txt", "mutants": ${three}}')
+	t.expect_exit('names the tree, backslash', 2, r)
+	t.has('names the tree, backslash', r.out, 'names the tree')
+
+	// In place, a stop while handling an event (here a build that fails on the restored source,
+	// the eighth build) leaves the file restored: the worker waits until the event is handled,
+	// and starts no further mutant.
+	t.plant('stopbuild.sh', m + '/stopbuild.sh', vars)
+	ssrc := m + '/st/src.txt'
+	t.put(ssrc, 'a\n')
+	six := '[' + ['b', 'c', 'd', 'e', 'f', 'g'].map(mutant(ssrc, 'a', it, 'to ' + it)).join(',\n  ') + ']'
+	r = t.spec('mutate', m + '/stop.json', '{"test": "true", "build": "sh ${m}/stopbuild.sh", "mutants": ${six}}')
+	t.expect_exit('stop in place', 2, r)
+	t.has('stop in place', r.out, 'the build fails: boom: the build broke, on the restored source')
+	t.same_file('stop in place', ssrc, 'a')
+	t.cases++
+	if os.exists(ssrc + '.vprobe-orig') || lines_of(m + '/sbuilds') != 8 {
+		t.fail('stop in place', 'a mutant was started after the stop: ${lines_of(m + '/sbuilds')} builds, backup ${os.exists(ssrc +
+			'.vprobe-orig')}')
+	}
 }
 
 // matrix_cases runs the matrix cases.
@@ -1096,10 +1642,11 @@ t.sibling_files()
 t.controls()
 if is_windows {
 	t.red_case()
+	t.place_case()
 	t.list_cases()
 	t.sibling_cases()
 	t.faults_refused()
-	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red and the two lists, matrix, race, trace, asm), and faults but for its refusal')
+	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red, in place and the two lists, matrix, race, trace, asm), and faults but for its refusal')
 } else {
 	// The same probe with a 3 s time limit, for the case of a test that never ends.
 	source := text_of(repo + '/probes/vprobe.v').replace('\r\n', '\n')
@@ -1112,7 +1659,10 @@ if is_windows {
 		exit(1)
 	}
 	t.mutate_cases()
+	t.tree_cases()
+	t.gap_cases()
 	t.red_case()
+	t.place_case()
 	t.list_cases()
 	t.matrix_cases()
 	t.race_cases()

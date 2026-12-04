@@ -38,6 +38,12 @@
 //   after every fourth mutant, a null mutant (a comment appended) runs once per file, and every
 //   killed mutant runs a second time. A test that fails without a mutant, under the null mutant,
 //   or in only one of two runs of the same code is named and shows no kill.
+//   Each finished mutant prints a progress line on stderr (`[n/N] key file:line outcome (secs,
+//   folder k)`, with `tree` the copy `copy_<k>` it ran in; the verdict comes at the end) and
+//   adds a row to the journal `<spec>.journal`, written at once.
+//   With `tree`, the mutants run in `jobs` copies of the tree at once, and a rerun over the same
+//   tree and commands takes from the journal the mutants it already ran, so a run that was
+//   stopped goes on where it stopped (the unmutated runs are made again).
 // trace: wraps every call of the named bool functions of `source`, and of the bool functions
 //   that call them, runs `test` once, restores the files, and prints for each shape of input which
 //   caller brought it to the function and in which tests. An input one caller is tested with and
@@ -104,7 +110,8 @@
 //   copies (2), rounds (20), actor          race
 //   edits [{file, line, find, replace}], build, in_pause   race with a held-open window: `replace`
 //                is `find` with `{pause}` in front; `head` names the program `build` produces
-//   test, build, mutants [{file, line, find, replace, note}], fail_regex, control_may_fail   mutate
+//   test, build, mutants [{file, line, find, replace, note}], fail_regex, control_may_fail,
+//                tree, tree_skip, jobs, confirm, work   mutate
 //   source, functions   mutate: also generate the mutants of these functions of `source`, one per
 //                clause of each `&&`/`||` condition and of each bracketed group in it, one per
 //                early-return guard (it never fires), one per `if` guard of any body (it always
@@ -123,6 +130,30 @@
 //                `functions`, so a function changed after its last run cannot be left out.
 //                Every top-level integer constant whose line differs also gets two mutants,
 //                its value halved and doubled (rev 148). Required whenever `source` is given.
+//   changed_lines_only  mutate: keep only the generated mutants on lines that differ from
+//                `changed_from` (a function's lines outside a longest common subsequence with the
+//                base's function of the same header line; every line of a function whose header
+//                is new). It prints how many it left out. Off by default: the rule of /vreview is
+//                the whole changed function.
+//   tree         mutate: the folder that holds every mutant file. The mutants then run in copies
+//                of it (`.git` and the top-level names in `tree_skip` left out), each copy checked
+//                against the tree by a hash of its files before use, and the tree is never
+//                mutated. Every command runs in the tree or in a copy, so a command that names the
+//                tree's path is refused (with either slash, on Windows in any case; another
+//                spelling, such as a link to it, is not seen). The unmutated tests run once in
+//                the tree and then once in every copy at once: a test that fails in a copy and not in the tree (it needs
+//                `.git`, or the copies share a path or a port) stops the run with exit 2. The
+//                copies are made in `work` (new, empty, or made by vprobe; not inside the tree
+//                unless `tree_skip` leaves it out) or in a new temp folder. A journal row counts
+//                for a mutant with the same key, file and line.
+//                Files a build or the tests write into the tree change its hash: name them in
+//                `tree_skip`, or a rerun starts over.
+//   jobs         mutate: the number of copies with `tree` (default 4); without `tree`, 1.
+//   confirm      mutate: a command that runs only the named tests, `{tests}` replaced by their
+//                names joined by commas (V: `v -run-only {tests} test file_test.v`). A killed
+//                mutant is confirmed by it when every name fails again; otherwise (a helper's name,
+//                which the filter does not select, or a test that fails only after another) the
+//                whole `test` runs a second time, as without it.
 //   source, functions, test, test_file      trace
 //   source, changed_from, markers, functions, window   siblings
 //   dispositions mutate: a file of `id<TAB>key<TAB>kind<TAB>reason` rows, one per survivor (kind
@@ -209,42 +240,47 @@ struct Shape {
 
 struct Spec {
 mut:
-	base             string
-	head             string
-	cmd              string
-	prepare          string
-	setup            string
-	env              map[string]string
-	work             string
-	user             string
-	places           []string
-	named            []string
-	shapes           []Shape
-	kinds            []string
-	accounts         []string
-	copies           int
-	rounds           int
-	actor            string
-	build            string
-	test             string
-	fail_regex       string
-	control_may_fail bool
-	mutants          []Mutant
-	source           string
-	functions        []string
-	ignore_tests     []string
-	test_file        string
-	edits            []Mutant
-	in_pause         string
-	changed_from     string
-	markers          []string
-	window           int
-	dispositions     string
-	assemblers       []Assembler
-	sequences        []string
-	wrap             string
-	check            string
-	faults           []Fault
+	base               string
+	head               string
+	cmd                string
+	prepare            string
+	setup              string
+	env                map[string]string
+	work               string
+	user               string
+	places             []string
+	named              []string
+	shapes             []Shape
+	kinds              []string
+	accounts           []string
+	copies             int
+	rounds             int
+	actor              string
+	build              string
+	test               string
+	fail_regex         string
+	control_may_fail   bool
+	mutants            []Mutant
+	source             string
+	functions          []string
+	ignore_tests       []string
+	test_file          string
+	edits              []Mutant
+	in_pause           string
+	changed_from       string
+	markers            []string
+	window             int
+	dispositions       string
+	tree               string
+	tree_skip          []string
+	jobs               int
+	confirm            string
+	changed_lines_only bool
+	assemblers         []Assembler
+	sequences          []string
+	wrap               string
+	check              string
+	faults             []Fault
 }
 
 // Fault is one system call made to fail on one object, once per code of `codes` (faults).
@@ -450,25 +486,30 @@ fn make_default_work(prefix string) string {
 	return path
 }
 
-fn new_ctx(spec Spec) Ctx {
-	work := if spec.work != '' {
-		spec.work
-	} else {
-		make_default_work('vprobe')
-	}
-	// vprobe deletes `root` and `template` inside the work folder, so it only uses a folder that
-	// is new, empty, or carries its own marker.
+// claim_work makes `work` ready for the folders vprobe puts in it (`what`): it must be new,
+// empty, or one vprobe made, which holds the marker `.vprobe-work`, since vprobe deletes those
+// folders. Anything else stops the run with exit 2.
+fn claim_work(work string, what string) {
 	marker := os.join_path(work, '.vprobe-work')
 	if os.exists(work) {
 		entries := os.ls(work) or { ['?'] }
 		if entries.len > 0 && !os.exists(marker) {
-			fail('the work folder ${work} is not empty and was not made by vprobe. Name a new or empty folder: vprobe deletes `root` and `template` inside it.')
+			fail('the work folder ${work} is not empty and was not made by vprobe. Name a new or empty folder: vprobe deletes ${what} inside it.')
 		}
 	}
 	os.mkdir_all(work) or { fail('cannot make ${work}: ${err}') }
 	if !os.exists(marker) {
 		os.write_file(marker, '') or { fail('cannot write in ${work}: ${err}') }
 	}
+}
+
+fn new_ctx(spec Spec) Ctx {
+	work := if spec.work != '' {
+		spec.work
+	} else {
+		make_default_work('vprobe')
+	}
+	claim_work(work, '`root` and `template`')
 	mut uid := 0
 	mut gid := 0
 	root_mode := is_root()
@@ -2407,14 +2448,525 @@ fn crash_line(output string) string {
 	return ''
 }
 
-// control_pass runs the unmutated tests once: the exit code, the failing names, the first line
-// and the crash line, if any.
-fn control_pass(test string, pattern string) (int, []string, string, string) {
-	res := run_limited(test)
-	return res.exit_code, signature(res.output, pattern), first_line(res.output), crash_line(res.output)
+// lcs_kept marks the lines of `b` that belong to a longest common subsequence of `a` and `b`:
+// the lines `b` shares with `a` in the same order. The rest are the lines `b` added or changed.
+fn lcs_kept(a []string, b []string) []bool {
+	n := a.len
+	m := b.len
+	mut t := [][]int{len: n + 1, init: []int{len: m + 1}}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			t[i][j] = if a[i] == b[j] {
+				t[i + 1][j + 1] + 1
+			} else if t[i + 1][j] >= t[i][j + 1] {
+				t[i + 1][j]
+			} else {
+				t[i][j + 1]
+			}
+		}
+	}
+	mut kept := []bool{len: m}
+	mut i := 0
+	mut j := 0
+	for i < n && j < m {
+		if a[i] == b[j] {
+			kept[j] = true
+			i++
+			j++
+		} else if t[i + 1][j] >= t[i][j + 1] {
+			i++
+		} else {
+			j++
+		}
+	}
+	return kept
 }
 
-fn cmd_mutate(given Spec, list_only bool) int {
+// changed_lines gives the line numbers (from 1, as a mutant's `line`) of `path` that differ from
+// `base_path`, the same file at an earlier revision. A function is matched to the base's function
+// with the same header line; its changed lines are those outside a longest common subsequence of
+// the two bodies. Every line of a function whose header the base lacks (new, or its signature
+// changed) is changed. Lines outside functions are not listed.
+fn changed_lines(base_path string, path string) map[int]bool {
+	base_text := os.read_file(base_path) or {
+		fail('cannot read ${base_path}: ${err}')
+		return {}
+	}
+	text := os.read_file(path) or {
+		fail('cannot read ${path}: ${err}')
+		return {}
+	}
+	base_lines := base_text.replace('\r', '').split('\n')
+	lines := text.replace('\r', '').split('\n')
+	mut base_fns := map[string]FnInfo{}
+	for f in parse_fns(base_lines) {
+		base_fns[base_lines[f.start].trim_space()] = f
+	}
+	mut out := map[int]bool{}
+	for f in parse_fns(lines) {
+		header := lines[f.start].trim_space()
+		b := base_fns[header] or {
+			for i in f.start .. f.end + 1 {
+				out[i + 1] = true
+			}
+			continue
+		}
+		kept := lcs_kept(base_lines[b.start..b.end + 1], lines[f.start..f.end + 1])
+		for j, k in kept {
+			if !k {
+				out[f.start + j + 1] = true
+			}
+		}
+	}
+	return out
+}
+
+// norm_path is `path` made absolute and real, with `/` between its parts and none at its end:
+// the form in which the tree, the mutant files and the commands are compared.
+fn norm_path(path string) string {
+	return os.real_path(path).replace('\\', '/').trim_right('/')
+}
+
+// names_path says whether `cmd` holds `path` as a whole path or as the start of a longer one:
+// followed by nothing, a slash, a quote or a space, and not by more of a name (`tree` in `tree2`).
+// `/` and `\` count as one, and on Windows, where names ignore case, so does case. Another
+// spelling of the same folder (a short name, a link to it) is not seen.
+fn names_path(cmd string, path string) bool {
+	mut c := cmd.replace('\\', '/')
+	mut p := path.replace('\\', '/')
+	$if windows {
+		c = c.to_lower()
+		p = p.to_lower()
+	}
+	mut from := 0
+	for from < c.len {
+		at := from + (c[from..].index(p) or { break })
+		end := at + p.len
+		if end == c.len || c[end] in [`/`, `"`, `'`, ` `] {
+			return true
+		}
+		from = at + 1
+	}
+	return false
+}
+
+// tree_skipped says whether `rel`, a path inside the tree with `/` between its parts, is left out
+// of the copies and of the digest: its first part is `.git` or one of `skip`.
+fn tree_skipped(rel string, skip []string) bool {
+	first := rel.all_before('/')
+	return first == '.git' || first in skip
+}
+
+// tree_digest is a hash of every path under `root` and of the bytes of every file, the skipped
+// paths left out (and not walked). Two trees with one digest hold the same paths, and the same
+// bytes in each file. A link counts by its name only; a file that cannot be read counts as such.
+fn tree_digest(root string, skip []string) string {
+	mut snap := map[string]string{}
+	names := os.ls(root) or {
+		fail('cannot list the tree ${root}: ${err}')
+		return ''
+	}
+	for name in names {
+		if tree_skipped(name, skip) {
+			continue
+		}
+		full := os.join_path(root, name)
+		if os.is_link(full) {
+			snap[name] = 'l'
+		} else if os.is_dir(full) {
+			snap[name] = 'd'
+			walk_tree(root, name, mut snap)
+		} else {
+			snap[name] = 'f'
+		}
+	}
+	mut rels := snap.keys()
+	rels.sort()
+	mut parts := []string{cap: rels.len}
+	for rel in rels {
+		mut kind := snap[rel]
+		if kind == 'f' {
+			data := os.read_bytes(os.join_path(root, rel)) or { []u8{} }
+			kind = if os.is_readable(os.join_path(root, rel)) {
+				'f' + fnv1a.sum64(data).hex()
+			} else {
+				'unreadable'
+			}
+		}
+		parts << '${rel}\x00${kind}'
+	}
+	return fnv1a.sum64_string(parts.join('\n')).hex()
+}
+
+// copy_into copies the tree at `from` into `to`, which it makes, leaving out the skipped names at
+// the top. On Linux and macOS `cp -a` keeps links as links; on Windows a link is copied as what
+// it points to. A failure stops the run with exit 2.
+fn copy_into(from string, to string, skip []string) {
+	os.mkdir_all(to) or { fail('cannot make ${to}: ${err}') }
+	names := os.ls(from) or {
+		fail('cannot list the tree ${from}: ${err}')
+		return
+	}
+	for name in names {
+		if tree_skipped(name, skip) {
+			continue
+		}
+		src := os.join_path(from, name)
+		dst := os.join_path(to, name)
+		$if windows {
+			if os.is_dir(src) {
+				os.cp_all(src, dst, true) or { fail('cannot copy ${src}: ${err}') }
+			} else {
+				os.cp(src, dst) or { fail('cannot copy ${src}: ${err}') }
+			}
+		} $else {
+			res := os.exec(['cp', '-a', src, dst])
+			if res.exit_code != 0 {
+				fail('cannot copy ${src}: ${res.output}')
+			}
+		}
+	}
+}
+
+// run_in runs a spec command with `dir` as its current folder, under the time limit of
+// `run_limited`; with `dir` empty, in vprobe's current folder.
+fn run_in(dir string, cmd string) os.Result {
+	if dir == '' {
+		return run_limited(cmd)
+	}
+	$if windows {
+		return run_limited('cd /d "${dir.replace('/', '\\')}" && ${cmd}')
+	} $else {
+		return run_limited('cd ${quoted(dir)} && ${cmd}')
+	}
+}
+
+// JournalRow is one line of a mutate journal (JSON): the head, which holds the digest of the
+// tree and of the commands (`head`); an unmutated run of the tests (`control`); the names a null
+// mutant made fail (`null`, with `file`); or a finished mutant (`mutant`, with `key`).
+struct JournalRow {
+	kind     string
+	digest   string
+	key      string
+	file     string
+	line     int
+	invalid  string
+	exit     int
+	names    []string
+	first    string
+	crash    string
+	unstable []string
+}
+
+// journal_add appends `row` to the journal at `path` and closes the file, so that the row is on
+// disk when the next run starts, whatever ends this one. A journal that cannot be written stops
+// the run with exit 2.
+fn journal_add(path string, row JournalRow) {
+	mut f := os.open_append(path) or {
+		fail('cannot write the journal ${path}: ${err}')
+		return
+	}
+	f.writeln(json2.encode(row)) or { fail('cannot write the journal ${path}: ${err}') }
+	f.close()
+}
+
+// MutateEvent is what a worker sends back: a finished mutant (`mutant`, with `index`), an
+// unmutated run of the tests (`control`) or a null mutant's run (`null`, with `file`), each with
+// its outcome in `run`; or `done`, when the queue is empty.
+struct MutateEvent {
+	kind     string
+	index    int
+	worker   int
+	file     string
+	run      MutantRun
+	unstable []string
+	secs     f64
+}
+
+// MutateWorker runs the tests in one folder: `dir`, a copy of `tree`, or, with `dir` empty, in
+// place, in vprobe's current folder.
+struct MutateWorker {
+	id   int
+	dir  string
+	tree string
+}
+
+// path_of is where the mutant file `file` is in this worker's folder.
+fn (w MutateWorker) path_of(file string) string {
+	if w.dir == '' {
+		return file
+	}
+	return os.join_path(w.dir, norm_path(file)[w.tree.len + 1..])
+}
+
+fn (w MutateWorker) run(cmd string) os.Result {
+	return run_in(w.dir, cmd)
+}
+
+// control runs the unmutated tests once in this worker's folder, after `build` when the spec has
+// one. A build that fails is reported in `run.invalid`.
+fn (w MutateWorker) control(spec Spec, pattern string) MutateEvent {
+	mut run := MutantRun{}
+	if spec.build != '' {
+		b := w.run(spec.build)
+		if b.exit_code != 0 {
+			run.invalid = 'the build fails: ${first_line(b.output)}'
+			return MutateEvent{
+				kind:   'control'
+				worker: w.id
+				run:    run
+			}
+		}
+	}
+	res := w.run(spec.test)
+	run.exit = res.exit_code
+	run.names = signature(res.output, pattern)
+	run.first = first_line(res.output)
+	run.crash = crash_line(res.output)
+	return MutateEvent{
+		kind:   'control'
+		worker: w.id
+		run:    run
+	}
+}
+
+// write_mutated keeps `original` in `<file>.vprobe-orig` and writes `text` over `file`;
+// `restore_file` undoes both. A file that cannot be written stops the run with exit 2.
+fn write_mutated(file string, original string, text string) {
+	os.write_file(file + '.vprobe-orig', original) or { fail('cannot write the backup: ${err}') }
+	os.write_file(file, text) or { fail('cannot write ${file}: ${err}') }
+}
+
+// null_mutant appends a comment to `file` in this worker's folder, builds, runs the tests,
+// restores the file, and reports the failing names. A file that cannot be read gives no names.
+fn (w MutateWorker) null_mutant(spec Spec, pattern string, file string) MutateEvent {
+	path := w.path_of(file)
+	mut run := MutantRun{}
+	original := os.read_file(path) or {
+		return MutateEvent{
+			kind:   'null'
+			worker: w.id
+			file:   file
+			run:    run
+		}
+	}
+	write_mutated(path, original, original + '\n// vprobe: null mutant\n')
+	if spec.build != '' {
+		w.run(spec.build)
+	}
+	res := w.run(spec.test)
+	run.names = signature(res.output, pattern)
+	restore_file(path, original)
+	return MutateEvent{
+		kind:   'null'
+		worker: w.id
+		file:   file
+		run:    run
+	}
+}
+
+// confirm runs the tests of a mutant that failed some (`run.names`) a second time, and keeps in
+// `run.names` the names that fail in both runs. With a `confirm` command, only those tests run
+// (`{tests}` is their names, joined by commas); when every name fails again, that is the
+// confirmation. When one does not (a name the filter does not select, such as a helper's, or a
+// test that fails only after another), the whole test command runs again, as without `confirm`.
+// The second run never refutes a catch on its own: a name that fails in only one of the two full
+// runs is returned as unstable, as before.
+fn (w MutateWorker) confirm(spec Spec, pattern string, mut run MutantRun) []string {
+	if spec.confirm != '' {
+		narrow := w.run(spec.confirm.replace('{tests}', run.names.join(',')))
+		again_names := signature(narrow.output, pattern)
+		if run.names.all(it in again_names) {
+			return []string{}
+		}
+	}
+	again := w.run(spec.test)
+	names2 := signature(again.output, pattern)
+	mut unstable := minus(run.names, names2)
+	unstable << minus(names2, run.names)
+	run.names = run.names.filter(it in names2)
+	if run.names.len == 0 {
+		run.exit = again.exit_code
+		run.first = first_line(again.output)
+	}
+	return unstable
+}
+
+// apply applies mutant `m` in this worker's folder, builds, runs the tests (confirming a catch),
+// and restores the file. It returns the outcome, the unstable names, and whether the mutant was
+// applied at all (a file it cannot read, a line not there, or text not once on the line is not).
+fn (w MutateWorker) apply(spec Spec, pattern string, m Mutant) (MutantRun, []string, bool) {
+	mut run := MutantRun{}
+	file := w.path_of(m.file)
+	original := os.read_file(file) or {
+		run.invalid = 'INVALID: cannot read the file'
+		return run, []string{}, false
+	}
+	mut lines := original.split('\n')
+	if m.line < 1 || m.line > lines.len {
+		run.invalid = 'INVALID: no such line'
+		return run, []string{}, false
+	}
+	hits := lines[m.line - 1].count(m.find)
+	if m.find == '' || hits != 1 {
+		run.invalid = 'INVALID: the text occurs ${hits} times on that line'
+		return run, []string{}, false
+	}
+	lines[m.line - 1] = lines[m.line - 1].replace_once(m.find, m.replace)
+	mut unstable := []string{}
+	write_mutated(file, original, lines.join('\n'))
+	if spec.build != '' {
+		b := w.run(spec.build)
+		if b.exit_code != 0 {
+			run.invalid = 'INVALID: does not build (${first_line(b.output)})'
+		}
+	}
+	if run.invalid == '' {
+		res := w.run(spec.test)
+		run.exit = res.exit_code
+		run.names = signature(res.output, pattern)
+		run.first = first_line(res.output)
+		run.crash = crash_line(res.output)
+		if res.exit_code != 0 && run.names.len == 0 && res.output.contains(': error: ') {
+			run.invalid = 'INVALID: does not compile (${run.first})'
+		} else if run.names.len > 0 && res.exit_code !in [124, 137, 139] {
+			// A kill is confirmed by a second run of the same mutant. A test that fails in only
+			// one of the two runs of the same code is flaky, and shows no kill anywhere.
+			unstable << w.confirm(spec, pattern, mut run)
+		}
+	}
+	restore_file(file, original)
+	return run, unstable, true
+}
+
+// mutate_worker takes jobs from `queue` until it is closed and empty, and sends each outcome to
+// `out`: an index from 0 is a mutant, -1 - i the null mutant of `files[i]`. With `first_control`
+// it first builds and runs the unmutated tests once. After every fourth mutant it applied, when
+// jobs are left, it rebuilds the restored source and runs the unmutated tests again. It ends by
+// sending `done`. After every other event it waits for `ack`, so that it never changes a file
+// while vprobe handles that event: when the handling stops the run, the worker's file is restored.
+fn mutate_worker(w MutateWorker, spec Spec, pattern string, files []string, first_control bool, queue chan int, out chan MutateEvent, ack chan bool) {
+	if first_control {
+		report(out, ack, w.control(spec, pattern))
+	}
+	mut tested := 0
+	for {
+		job := <-queue or { break }
+		if job < 0 {
+			report(out, ack, w.null_mutant(spec, pattern, files[-1 - job]))
+			continue
+		}
+		watch := time.new_stopwatch()
+		run, unstable, applied := w.apply(spec, pattern, spec.mutants[job])
+		report(out, ack, MutateEvent{
+			kind:     'mutant'
+			index:    job
+			worker:   w.id
+			run:      run
+			unstable: unstable
+			secs:     watch.elapsed().seconds()
+		})
+		if applied {
+			tested++
+		}
+		if applied && tested % 4 == 0 && queue.len > 0 {
+			// The source is restored, but the built program is still the mutant's: `control`
+			// rebuilds it, or this control would test the last mutant and count its kills as
+			// failing controls.
+			report(out, ack, w.control(spec, pattern))
+		}
+	}
+	out <- MutateEvent{
+		kind:   'done'
+		worker: w.id
+	}
+}
+
+// ack_worker tells worker `id` that its event is handled. An id with no ack is a bug in vprobe:
+// the run stops with exit 2.
+fn ack_worker(acks map[int]chan bool, id int) {
+	ack := acks[id] or {
+		fail('no worker ${id}: an event named a worker vprobe did not start')
+		return
+	}
+	ack <- true
+}
+
+// report sends `ev` to `out` and waits until vprobe has handled it (`ack`).
+fn report(out chan MutateEvent, ack chan bool, ev MutateEvent) {
+	out <- ev
+	handled := <-ack or { false }
+	_ = handled
+}
+
+// Controls gathers the unmutated runs of the tests: every exit code, how many runs each name
+// failed in, and every crash line.
+struct Controls {
+mut:
+	exits   []int
+	failing map[string]int
+	crashes []string
+}
+
+fn (mut c Controls) add(run MutantRun) {
+	c.exits << run.exit
+	if run.crash != '' {
+		c.crashes << run.crash
+	}
+	for name in run.names {
+		c.failing[name]++
+	}
+}
+
+// as_run is the outcome a journal row holds.
+fn (r JournalRow) as_run() MutantRun {
+	return MutantRun{
+		invalid: r.invalid
+		exit:    r.exit
+		names:   r.names
+		first:   r.first
+		crash:   r.crash
+	}
+}
+
+// control_row is the journal row of an unmutated run.
+fn control_row(run MutantRun) JournalRow {
+	return JournalRow{
+		kind:  'control'
+		exit:  run.exit
+		names: run.names
+		first: run.first
+		crash: run.crash
+	}
+}
+
+// first_control_ok stops the run (exit 2) when an unmutated run before the mutants could not
+// judge anything: its build failed, or the tests failed and no name matches `pattern`.
+fn first_control_ok(run MutantRun, pattern string) {
+	if run.invalid != '' {
+		fail('${run.invalid}, before any mutant')
+	}
+	if run.exit != 0 && run.names.len == 0 {
+		fail('the test command fails before any mutant and no failing test name matches fail_regex `${pattern}`: ${run.first}')
+	}
+}
+
+// progress_state is a short account of a mutant's raw outcome for the progress line: it is not
+// the verdict, which waits for every unmutated run.
+fn progress_state(run MutantRun) string {
+	if run.invalid != '' {
+		return run.invalid
+	}
+	if run.names.len > 0 {
+		return 'failing: ${sample(run.names, 3)}'
+	}
+	if run.exit == 0 {
+		return 'passing'
+	}
+	return 'exit ${run.exit}'
+}
+
+fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	mut spec := given
 	if spec.source != '' && spec.changed_from == '' {
 		// rev 111: a hand-named `functions` list missed a changed function on vlang/v PR 31407.
@@ -2456,7 +3008,18 @@ fn cmd_mutate(given Spec, list_only bool) int {
 		if spec.source == '' {
 			fail('"functions" needs "source", the file they are in')
 		}
-		spec.mutants << generate_mutants(spec.source, spec.functions)
+		mut generated := generate_mutants(spec.source, spec.functions)
+		if spec.changed_lines_only {
+			if spec.changed_from == '' {
+				fail('"changed_lines_only" needs "changed_from", the revision the lines are compared with')
+			}
+			changed := changed_lines(spec.changed_from, spec.source)
+			kept := generated.filter(it.line in changed)
+			println('changed_lines_only: ${generated.len - kept.len} generated mutants on unchanged lines left out, ${kept.len} kept')
+			println('')
+			generated = kept.clone()
+		}
+		spec.mutants << generated
 	}
 	assign_mutant_keys(mut spec.mutants)
 	if list_only {
@@ -2473,155 +3036,292 @@ fn cmd_mutate(given Spec, list_only bool) int {
 	// A failing V assert prints `file.v:LINE: fn name`, the test or a helper it called; a passing
 	// test prints no name.
 	pattern := if spec.fail_regex != '' { spec.fail_regex } else { r'\.v:\d+: fn \w+' }
-	for m in spec.mutants {
-		if os.exists(m.file + '.vprobe-orig') {
-			fail('${m.file}.vprobe-orig exists: an earlier run stopped half way. Copy it back over ${m.file}, delete it, then rerun.')
-		}
-	}
-	if spec.build != '' {
-		b := run_limited(spec.build)
-		if b.exit_code != 0 {
-			fail('the build command fails before any mutant: ${first_line(b.output)}')
-		}
-	}
-	// The unmutated tests run twice before the mutants and once more after every fourth one, and
-	// the mutants are judged at the end: a test that fails in any unmutated run shows no kill.
-	mut control_exits := []int{}
-	mut failing_runs := map[string]int{}
-	mut control_crashes := []string{}
-	for _ in 0 .. 2 {
-		code, names, first, crash := control_pass(spec.test, pattern)
-		if code != 0 && names.len == 0 {
-			fail('the test command fails before any mutant and no failing test name matches fail_regex `${pattern}`: ${first}')
-		}
-		if crash != '' {
-			control_crashes << crash
-		}
-		control_exits << code
-		for name in names {
-			failing_runs[name]++
-		}
-	}
-	if !control_exits.all(it == 0) && !spec.control_may_fail {
-		fail('the test command fails before any mutant (exits ${control_exits}; ${sample(failing_runs.keys(), 4)}). Use a green command, or set control_may_fail to judge by newly failing names.')
-	}
-	// A null mutant per file: a comment appended and nothing else. A test that fails under it
-	// fails because the file was edited, not because of what a mutant changes.
-	mut null_names := []string{}
 	mut files := []string{}
 	for m in spec.mutants {
 		if m.file !in files {
 			files << m.file
 		}
 	}
-	for file in files {
-		original := os.read_file(file) or { continue }
-		os.write_file(file + '.vprobe-orig', original) or { fail('cannot write the backup: ${err}') }
-		os.write_file(file, original + '\n// vprobe: null mutant\n') or {
-			fail('cannot write ${file}: ${err}')
+	// Where the tests run: in place, in the current folder, one mutant at a time; or, with `tree`,
+	// in `jobs` copies of the tree at once, the tree itself never mutated.
+	mut tree := ''
+	mut jobs := 1
+	if spec.tree != '' {
+		tree = norm_path(spec.tree)
+		if !os.is_dir(tree) {
+			fail('"tree" is not a folder: ${spec.tree}')
 		}
-		if spec.build != '' {
-			run_limited(spec.build)
+		jobs = if spec.jobs > 0 { spec.jobs } else { 4 }
+		for file in files {
+			if !os.is_file(file) || !norm_path(file).starts_with(tree + '/') {
+				fail('the mutant file ${file} is not a file in the tree ${tree}: with "tree", every mutant file is in it')
+			}
 		}
-		_, names, _, _ := control_pass(spec.test, pattern)
-		os.write_file(file, original) or { fail('COULD NOT RESTORE ${file}: ${err}') }
-		back := os.read_file(file) or { '' }
-		if back != original {
-			fail('COULD NOT RESTORE ${file}: copy ${file}.vprobe-orig back by hand')
+		for cmd in [spec.test, spec.build, spec.confirm] {
+			if cmd != '' && names_path(cmd, tree) {
+				fail('the command `${cmd}` names the tree ${tree}: with "tree" every command runs in the tree or in a copy of it, so name the files of the tree relative to it')
+			}
 		}
-		os.rm(file + '.vprobe-orig') or {}
-		for name in names {
-			if name !in null_names {
-				null_names << name
+	} else if spec.jobs > 1 {
+		fail('"jobs" needs "tree", the folder the copies are made of')
+	} else {
+		for file in files {
+			if os.exists(file + '.vprobe-orig') {
+				fail('${file}.vprobe-orig exists: an earlier run stopped half way. Copy it back over ${file}, delete it, then rerun.')
 			}
 		}
 	}
-	mut runs := []MutantRun{}
-	mut unstable := []string{}
-	mut tested := 0
+	// The journal: one row per unmutated run, null mutant and mutant, written as each ends. With
+	// `tree` a rerun over the same tree and commands takes the mutants and null mutants from it;
+	// without `tree` nothing says that a file the tests read is unchanged, so a rerun starts over.
+	journal := spec_path + '.journal'
+	mut digest := ''
+	mut old_rows := []JournalRow{}
+	mut resuming := false
+	if tree != '' {
+		digest = fnv1a.sum64_string([tree_digest(tree, spec.tree_skip), spec.test, spec.build,
+			spec.confirm, pattern].join('\x00')).hex()
+		if os.exists(journal) {
+			lines := os.read_lines(journal) or { []string{} }
+			head := if lines.len > 0 {
+				json2.decode[JournalRow](lines[0]) or { JournalRow{} }
+			} else {
+				JournalRow{}
+			}
+			if head.kind == 'head' && head.digest == digest {
+				resuming = true
+				for line in lines[1..] {
+					// A row cut short by a run that was killed while writing it is skipped.
+					old_rows << json2.decode[JournalRow](line) or { continue }
+				}
+			} else {
+				os.rm(journal + '.old') or {}
+				os.mv(journal, journal + '.old') or {
+					fail('cannot set aside the journal ${journal}: ${err}')
+				}
+				println('The journal is for another tree or spec: kept as ${journal}.old; every mutant runs.')
+				println('')
+			}
+		}
+	} else if os.exists(journal) {
+		println('No "tree": the journal ${journal} is written again, not resumed from (a change to a file the tests read would not be seen).')
+		println('')
+	}
+	if !resuming {
+		os.rm(journal) or {}
+		journal_add(journal, JournalRow{
+			kind:   'head'
+			digest: digest
+		})
+	}
+	mut runs := []MutantRun{len: spec.mutants.len}
+	mut have := []bool{len: spec.mutants.len}
+	mut index_of := map[string]int{}
 	for i, m in spec.mutants {
-		what := '`${m.find}` -> `${m.replace}`' + if m.note != '' { ' (${m.note})' } else { '' }
-		mut run := MutantRun{
-			row: '| ${i + 1} | ${m.file}:${m.line} | ${what} |'
-		}
-		original := os.read_file(m.file) or {
-			run.invalid = 'INVALID: cannot read the file'
-			runs << run
-			continue
-		}
-		mut lines := original.split('\n')
-		if m.line < 1 || m.line > lines.len {
-			run.invalid = 'INVALID: no such line'
-			runs << run
-			continue
-		}
-		hits := lines[m.line - 1].count(m.find)
-		if m.find == '' || hits != 1 {
-			run.invalid = 'INVALID: the text occurs ${hits} times on that line'
-			runs << run
-			continue
-		}
-		lines[m.line - 1] = lines[m.line - 1].replace_once(m.find, m.replace)
-		os.write_file(m.file + '.vprobe-orig', original) or { fail('cannot write the backup: ${err}') }
-		os.write_file(m.file, lines.join('\n')) or { fail('cannot write ${m.file}: ${err}') }
-		if spec.build != '' {
-			b := run_limited(spec.build)
-			if b.exit_code != 0 {
-				run.invalid = 'INVALID: does not build (${first_line(b.output)})'
+		index_of[m.key] = i
+	}
+	// The unmutated tests run before the mutants and once more after every fourth one in each
+	// folder, and the mutants are judged at the end: a test that fails in any unmutated run shows
+	// no kill.
+	mut ctl := Controls{}
+	mut unstable := []string{}
+	mut null_names := []string{}
+	mut nulls_done := []string{}
+	mut resumed := 0
+	for row in old_rows {
+		match row.kind {
+			'control' {
+				ctl.add(row.as_run())
 			}
+			'null' {
+				nulls_done << row.file
+				null_names << minus(row.names, null_names)
+			}
+			'mutant' {
+				i := index_of[row.key] or { continue }
+				// The key leaves the line out (for dispositions); a row counts only for the same
+				// mutant at the same place.
+				if !have[i] && spec.mutants[i].file == row.file && spec.mutants[i].line == row.line {
+					runs[i] = row.as_run()
+					unstable << row.unstable
+					have[i] = true
+					resumed++
+				}
+			}
+			else {}
 		}
-		if run.invalid == '' {
-			res := run_limited(spec.test)
-			run.exit = res.exit_code
-			run.names = signature(res.output, pattern)
-			run.first = first_line(res.output)
-			run.crash = crash_line(res.output)
-			if res.exit_code != 0 && run.names.len == 0 && res.output.contains(': error: ') {
-				run.invalid = 'INVALID: does not compile (${run.first})'
-			} else if run.names.len > 0 && res.exit_code !in [124, 137, 139] {
-				// A kill is confirmed by a second run of the same mutant. A test that fails in only
-				// one of the two runs of the same code is flaky, and shows no kill anywhere.
-				again := run_limited(spec.test)
-				names2 := signature(again.output, pattern)
-				unstable << minus(run.names, names2)
-				unstable << minus(names2, run.names)
-				run.names = run.names.filter(it in names2)
-				if run.names.len == 0 {
-					run.exit = again.exit_code
-					run.first = first_line(again.output)
+	}
+	if resumed > 0 {
+		println('Resumed ${resumed} of ${spec.mutants.len} mutants from the journal ${journal}.')
+		println('')
+	}
+	// The first unmutated runs: twice in place; or once in the tree, and then once in each copy,
+	// all copies at once. A test that fails in a copy and not in the tree reads something the copy
+	// does not have (a `.git`, a file in `tree_skip`) or shares something with the other copies (a
+	// fixed path, a port), and would show as a kill or hide one: the run stops.
+	home := MutateWorker{
+		dir:  tree
+		tree: tree
+	}
+	mut tree_names := []string{}
+	for _ in 0 .. (if tree == '' { 2 } else { 1 }) {
+		ev := home.control(spec, pattern)
+		first_control_ok(ev.run, pattern)
+		ctl.add(ev.run)
+		journal_add(journal, control_row(ev.run))
+		tree_names = ev.run.names.clone()
+	}
+	mut copies := []string{}
+	if tree != '' {
+		made := spec.work != '' && !os.exists(spec.work)
+		work := norm_path(if spec.work != '' {
+			os.mkdir_all(spec.work) or { fail('cannot make ${spec.work}: ${err}') }
+			spec.work
+		} else {
+			make_default_work('vprobe_mutate')
+		})
+		inside := work == tree
+			|| (work.starts_with(tree + '/') && !tree_skipped(work[tree.len + 1..], spec.tree_skip))
+		if inside || tree.starts_with(work + '/') {
+			if made {
+				os.rmdir(work) or {}
+			}
+			fail('the work folder ${work} and the tree ${tree} hold one another: the copies would copy themselves or delete the tree. Name a work folder outside the tree, or one the tree leaves out in tree_skip.')
+		}
+		claim_work(work, 'the copies `copy_<n>`')
+		sum := tree_digest(tree, spec.tree_skip)
+		for n in 1 .. jobs + 1 {
+			dir := work + '/copy_${n}'
+			remove_tree(dir)
+			copy_into(tree, dir, spec.tree_skip)
+			if tree_digest(dir, spec.tree_skip) != sum {
+				fail('the copy ${dir} differs from the tree ${tree}: a file changed while it was copied, or (on Windows) a link was copied as what it points to')
+			}
+			copies << dir
+		}
+	}
+	mut workers := []MutateWorker{}
+	if tree == '' {
+		workers << MutateWorker{
+			id: 1
+		}
+	}
+	for n, dir in copies {
+		workers << MutateWorker{
+			id:   n + 1
+			dir:  dir
+			tree: tree
+		}
+	}
+	queue := chan int{cap: spec.mutants.len + files.len + 1}
+	out := chan MutateEvent{cap: 64}
+	// Each worker's ack, by its id: the events name the worker by id.
+	mut acks := map[int]chan bool{}
+	mut threads := []thread{}
+	for w in workers {
+		ack := chan bool{cap: 1}
+		acks[w.id] = ack
+		threads << spawn mutate_worker(w, spec, pattern, files, tree != '', queue, out, ack)
+	}
+	if tree != '' {
+		mut in_copy := []string{}
+		for _ in 0 .. workers.len {
+			ev := <-out
+			first_control_ok(ev.run, pattern)
+			ctl.add(ev.run)
+			journal_add(journal, control_row(ev.run))
+			for name in minus(ev.run.names, tree_names) {
+				if name !in in_copy {
+					in_copy << name
 				}
 			}
 		}
-		os.write_file(m.file, original) or { fail('COULD NOT RESTORE ${m.file}: ${err}') }
-		back := os.read_file(m.file) or { '' }
-		if back != original {
-			fail('COULD NOT RESTORE ${m.file}: copy ${m.file}.vprobe-orig back by hand')
+		if in_copy.len > 0 {
+			fail('these tests fail in a copy of the tree and not in the tree: ${in_copy.join(', ')}. They read something the copy leaves out (`.git`, a name in tree_skip) or share something with the other copies (a fixed path, a port). Make them pass in a copy, or run without "tree".')
 		}
-		os.rm(m.file + '.vprobe-orig') or {}
-		runs << run
-		tested++
-		if tested % 4 == 0 && i + 1 < spec.mutants.len {
-			// The source is restored, but the built program is still the mutant's: rebuild it, or
-			// this control tests the last mutant and counts its kills as failing controls.
-			if spec.build != '' {
-				b := run_limited(spec.build)
-				if b.exit_code != 0 {
-					fail('the build command fails on the restored source: ${first_line(b.output)}')
+		for _, ack in acks {
+			ack <- true
+		}
+	}
+	if !ctl.exits.all(it == 0) && !spec.control_may_fail {
+		fail('the test command fails before any mutant (exits ${ctl.exits}; ${sample(ctl.failing.keys(), 4)}). Use a green command, or set control_may_fail to judge by newly failing names.')
+	}
+	// A null mutant per file: a comment appended and nothing else. A test that fails under it
+	// fails because the file was edited, not because of what a mutant changes.
+	for i, file in files {
+		if file !in nulls_done {
+			queue <- -1 - i
+		}
+	}
+	for i in 0 .. spec.mutants.len {
+		if !have[i] {
+			queue <- i
+		}
+	}
+	queue.close()
+	mut finished := resumed
+	mut done_workers := 0
+	for done_workers < workers.len {
+		ev := <-out
+		match ev.kind {
+			'done' {
+				done_workers++
+			}
+			'control' {
+				if ev.run.invalid != '' {
+					fail('${ev.run.invalid}, on the restored source')
 				}
+				ctl.add(ev.run)
+				journal_add(journal, control_row(ev.run))
+				ack_worker(acks, ev.worker)
 			}
-			code, names, _, crash := control_pass(spec.test, pattern)
-			control_exits << code
-			if crash != '' {
-				control_crashes << crash
+			'null' {
+				null_names << minus(ev.run.names, null_names)
+				journal_add(journal, JournalRow{
+					kind:  'null'
+					file:  ev.file
+					names: ev.run.names
+				})
+				ack_worker(acks, ev.worker)
 			}
-			for name in names {
-				failing_runs[name]++
+			else {
+				m := spec.mutants[ev.index]
+				runs[ev.index] = ev.run
+				unstable << ev.unstable
+				finished++
+				journal_add(journal, JournalRow{
+					kind:     'mutant'
+					key:      m.key
+					file:     m.file
+					line:     m.line
+					invalid:  ev.run.invalid
+					exit:     ev.run.exit
+					names:    ev.run.names
+					first:    ev.run.first
+					crash:    ev.run.crash
+					unstable: ev.unstable
+				})
+				eprintln('[${finished}/${spec.mutants.len}] ${m.key} ${os.base(m.file)}:${m.line} ${progress_state(ev.run)} (${ev.secs:.0f} s, folder ${ev.worker})')
+				ack_worker(acks, ev.worker)
 			}
 		}
 	}
-	if spec.build != '' {
+	for th in threads {
+		th.wait()
+	}
+	for dir in copies {
+		remove_tree(dir)
+	}
+	if tree == '' && spec.build != '' {
 		run_limited(spec.build)
 	}
+	for i, m in spec.mutants {
+		what := '`${m.find}` -> `${m.replace}`' + if m.note != '' { ' (${m.note})' } else { '' }
+		runs[i].row = '| ${i + 1} | ${m.file}:${m.line} | ${what} |'
+	}
+	control_exits := ctl.exits.clone()
+	failing_runs := ctl.failing.clone()
+	control_crashes := ctl.crashes.clone()
 	mut ignored := spec.ignore_tests.clone()
 	mut flaky := []string{}
 	for name, count in failing_runs {
@@ -4166,7 +4866,7 @@ fn main() {
 		'siblings' { cmd_siblings(spec) }
 		'asm' { cmd_asm(spec) }
 		'faults' { cmd_faults(spec) }
-		else { cmd_mutate(spec, '--list' in args) }
+		else { cmd_mutate(spec, '--list' in args, paths[1]) }
 	}
 	exit(code)
 }

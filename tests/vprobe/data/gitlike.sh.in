@@ -1,0 +1,1 @@
+[ -e only_in_tree ] || { echo "x_test.v:4: fn test_needs_git"; echo "x_test.v:5: fn test_needs_git2"; exit 1; }

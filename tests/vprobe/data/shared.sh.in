@@ -1,0 +1,15 @@
+# A run in a copy writes its folder to `arrivals`, then waits up to 10 s for another copy's folder
+# to be there: a copy that meets another fails, as a test sharing a fixed path does when the copies
+# run at once. The run in the tree itself does not wait.
+case "$PWD" in
+*/copy_*)
+	echo "$PWD" >> "@m@/arrivals"
+	i=0
+	while [ "$i" -lt 100 ]; do
+		if [ "$(sort -u "@m@/arrivals" | wc -l)" -ge 2 ]; then echo "x_test.v:3: fn test_shared"; exit 1; fi
+		sleep 0.1
+		i=$((i + 1))
+	done
+	;;
+esac
+grep -q a src.txt || { echo "x_test.v:2: fn test_real"; exit 1; }

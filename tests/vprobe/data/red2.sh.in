@@ -1,0 +1,5 @@
+echo "x_test.v:1: fn test_red1"
+echo "x_test.v:2: fn test_red2"
+echo "V panic: boom"
+grep -q a "@src@" || echo "x_test.v:3: fn test_real"
+exit 1

@@ -1,0 +1,5 @@
+head -n1 "@src@" >> "@m@/bruns"
+[ "$(head -n1 "@src@")" = b ] || exit 0
+echo "line one"
+echo "line two"
+exit 1

@@ -1,5 +1,5 @@
 if mkdir "$1/held" 2>/dev/null; then
-  sleep 0.3
+  sleep 2
   rm -f "$1/data"
   rmdir "$1/held"
   echo "wiped"
