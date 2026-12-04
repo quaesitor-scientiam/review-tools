@@ -4189,10 +4189,12 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the tree, not on the PR's worktree. The probe guards its own verdicts: it runs the
   unmutated tests (twice first, again during the sweep) and a null mutant (a comment
   appended to the file), reruns every killed mutant once, and ignores a test that fails
-  without a mutant, under the null mutant, or in only one of two runs of the same code. It
-  names those tests. A flaky test, or one that fails whenever the source file is edited,
-  in the diff's own test files is a finding of its own. An INVALID row was not tested: the
-  probe exits 1 for it, and it is neither a kill nor a survivor. On vlang/v#31848 two blind
+  without a mutant or under the null mutant. A test that fails in only one of a mutant's two
+  runs is ignored for that mutant only, and the row reads `UNSTABLE` when no other test
+  killed it. The probe names those tests. A flaky test, or one that fails whenever the source
+  file is edited, in the diff's own test files is a finding of its own. An INVALID or
+  UNSTABLE row was not settled: the probe exits 1 for it, and it is neither a kill nor a
+  survivor. On vlang/v#31848 two blind
   runs took a test of what the changed predicate still refuses for coverage of what it
   newly accepts; the run that ran mutants reported the gap.
   **A mutant ended at the time limit is a kill only when the code never reached it (rev

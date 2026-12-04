@@ -1,0 +1,9 @@
+case "$(head -n1 src.txt)" in
+u) [ -e "@m@/un_u" ] && exit 0; touch "@m@/un_u"; echo "x_test.v:3: fn test_shared"; exit 1;;
+k) echo "x_test.v:3: fn test_shared"; exit 1;;
+w) [ -e "@m@/un_w" ] && { echo "x_test.v:5: fn test_two"; exit 1; }; touch "@m@/un_w"; echo "x_test.v:4: fn test_one"; exit 1;;
+x) [ -e "@m@/un_x" ] || { touch "@m@/un_x"; echo "x_test.v:6: fn test_extra"; }; echo "x_test.v:2: fn test_real"; exit 1;;
+v) echo "x_test.v:7: fn test_ignored"; [ -e "@m@/un_v" ] && exit 1; touch "@m@/un_v"; echo "x_test.v:8: fn test_once"; exit 1;;
+i) [ -e "@m@/un_i" ] && exit 0; touch "@m@/un_i"; echo "x_test.v:7: fn test_ignored"; exit 1;;
+esac
+exit 0

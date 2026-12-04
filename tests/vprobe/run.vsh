@@ -340,7 +340,9 @@ fn (mut t T) mutate_cases() {
 	t.has('helper', r.out, '^1 could not be tested')
 	t.same_file('helper', src, 'a')
 
-	// A test that fails in only some runs of the same code shows no kill.
+	// A test that fails in only some runs of the same code shows no kill. Here it fails in one of a
+	// mutant's two runs, so FLAKY is not printed (no unmutated run changed): that mutant reads
+	// UNSTABLE.
 	t.plant('flaky.sh', m + '/flaky.sh', vars)
 	t.put(src, 'a\n')
 	os.rm(m + '/count') or {}
@@ -348,10 +350,13 @@ fn (mut t T) mutate_cases() {
 		mutant(src, 'a', 'b', 'really fails'), mutant(src, 'a', 'ac', 'passes three')].join(',\n  ')
 	r = t.spec('mutate', m + '/flaky.json', '{"test": "sh ${m}/flaky.sh", "control_may_fail": true, "mutants": [${flaky}]}')
 	t.expect_exit('flaky', 1, r)
-	t.has('flaky', r.out, '^FLAKY.*test_flaky')
+	t.lacks('flaky', r.out, '^FLAKY')
+	t.has('flaky', r.out, r'^Failed in one of the two runs with a mutant.*: #1 test_flaky; #3 test_flaky$')
+	t.has('flaky', r.out, r'passes one\) \| UNSTABLE: test_flaky failed in one of two runs \|$')
 	t.has('flaky', r.out, r'really fails\) \| KILLED by test_real')
 	t.lacks('flaky', r.out, 'KILLED by test_flaky')
-	t.has('flaky', r.out, '^3 survived')
+	t.has('flaky', r.out, '^2 survived')
+	t.has('flaky', r.out, '^1 are UNSTABLE')
 	t.same_file('flaky', src, 'a')
 
 	// A test that fails whenever the file is edited shows no kill.
@@ -680,6 +685,9 @@ fn (mut t T) gap_cases() {
 	r = t.spec('mutate', m + '/six.json', '{"tree": "${mc}", "jobs": 1, "test": "${plain}", "mutants": [${six}]}')
 	t.expect_exit('every fourth, six', 1, r)
 	t.has('every fourth, six', r.out, r'the unmutated tests ran 3 times')
+	// With no test unstable under a mutant, neither line about unstable tests is printed.
+	t.lacks('quietline', r.out, '^Failed in one')
+	t.lacks('quietline', r.out, 'UNSTABLE')
 
 	// A resume gives the report of the run it resumes: every field of the journal's rows counts.
 	// The progress line says what each mutant gave and how long it took.
@@ -698,7 +706,8 @@ fn (mut t T) gap_cases() {
 	t.has('journal', first.out, r'jf\) \| KILLED \(the tests crashed: V panic: other\) \|$')
 	t.has('journal', first.out, r'jd\) \| KILLED \(exit 3, no test named: first d\) \|$')
 	t.has('journal', first.out, '^FLAKY.*test_first_only')
-	t.has('journal', first.out, '^FLAKY.*test_wobble')
+	t.lacks('journal', first.out, '^FLAKY.*test_wobble')
+	t.has('journal', first.out, r'je\) \| UNSTABLE: test_wobble failed in one of two runs \|$')
 	t.has('journal', first.out, '^Failing whenever the file is edited.*test_hashes')
 	t.has('progress', first.out, r'^\[[1-7]/7\] k[0-9a-f]{8} src.txt:9 INVALID: no such line \([0-9]+ s, folder 1\)$')
 	t.has('progress', first.out, r'^\[[1-7]/7\] k[0-9a-f]{8} src.txt:1 failing: test_real \(')
@@ -718,6 +727,43 @@ fn (mut t T) gap_cases() {
 		t.fail('journal resumed', 'the resumed report differs from the first:')
 		show(report(first.out).filter(it !in report(again.out)), 6)
 		show(report(again.out).filter(it !in report(first.out)), 6)
+	}
+
+	// A test that fails in only one of a mutant's two runs is set aside for that mutant only: the
+	// mutant reads UNSTABLE when one run passed (but for ignored tests), neither killed nor
+	// survived, and another mutant that the test fails every time is killed by it. Two runs that
+	// both fail, under different names, are a kill. FLAKY names only tests that change between
+	// unmutated runs. A resume gives the same report.
+	un := m + '/un'
+	t.put(un + '/src.txt', 'a\n')
+	t.plant('unstable.sh', m + '/unstable.sh', vars)
+	um := ['u', 'k', 'w', 'x', 'v', 'i'].map(mutant(un + '/src.txt', 'a', it, 'u' + it)).join(',\n  ')
+	uspec := '{"tree": "${un}", "jobs": 1, "test": "sh ${m}/unstable.sh", "ignore_tests": ["test_ignored"], "mutants": [${um}]}'
+	r = t.spec('mutate', m + '/un.json', uspec)
+	t.expect_exit('unstable', 1, r)
+	t.has('unstable', r.out, r'uu\) \| UNSTABLE: test_shared failed in one of two runs \|$')
+	t.has('unstable', r.out, r'uk\) \| KILLED by test_shared \|$')
+	t.has('unstable', r.out, r'uw\) \| KILLED \(exit 1, no test named: x_test.v:5: fn test_two\) \|$')
+	t.has('unstable', r.out, r'ux\) \| KILLED by test_real \|$')
+	t.has('unstable', r.out, r'uv\) \| UNSTABLE: test_once failed in one of two runs \|$')
+	// An ignored test that fails in one run only is no reason for UNSTABLE, and is not listed.
+	t.has('unstable', r.out, r'ui\) \| \*\*SURVIVED\*\* \|$')
+	t.lacks('unstable', r.out, '^FLAKY')
+	t.lacks('unstable', r.out, '^Failing without a mutant.*test_(shared|one|two|extra|once)')
+	t.has('unstable', r.out, r'^Failed in one of the two runs with a mutant.*: #1 test_shared; #3 test_one, test_two; #4 test_extra; #5 test_once$')
+	t.has('unstable', r.out, r'^2 are UNSTABLE')
+	t.has('unstable', r.out, r'^1 survived')
+	uagain := t.spec('mutate', m + '/un.json', uspec)
+	t.has('unstable resumed', uagain.out, '^Resumed 6 of 6 mutants')
+	t.cases++
+	ureport := fn (out string) []string {
+		return out.split_into_lines().filter(it.starts_with('| ') || it.starts_with('FLAKY')
+			|| it.starts_with('Failed in one') || it.contains(' UNSTABLE'))
+	}
+	if ureport(r.out) != ureport(uagain.out) {
+		t.fail('unstable resumed', 'the resumed report differs from the first:')
+		show(ureport(r.out).filter(it !in ureport(uagain.out)), 6)
+		show(ureport(uagain.out).filter(it !in ureport(r.out)), 6)
 	}
 
 	// A journal row is of one file: the same mutant in a file of the same name in another folder is

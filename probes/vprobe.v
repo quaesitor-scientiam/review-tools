@@ -36,8 +36,10 @@
 //   SURVIVED. A killed mutant names the tests that newly fail, so "killed only by a test of
 //   something else" is visible. Its own controls: the unmutated tests run twice first and again
 //   after every fourth mutant, a null mutant (a comment appended) runs once per file, and every
-//   killed mutant runs a second time. A test that fails without a mutant, under the null mutant,
-//   or in only one of two runs of the same code is named and shows no kill.
+//   killed mutant runs a second time. A test that fails without a mutant or under the null mutant
+//   is named and shows no kill; one that fails in only one of a mutant's two runs is named and
+//   shows no kill of that mutant only, which reads UNSTABLE when no other test killed it.
+//   FLAKY names the tests that differ between unmutated runs.
 //   Each finished mutant prints a progress line on stderr (`[n/N] key file:line outcome (secs,
 //   folder k)`, with `tree` the copy `copy_<k>` it ran in; the verdict comes at the end) and
 //   adds a row to the journal `<spec>.journal`, written at once.
@@ -2778,7 +2780,7 @@ fn (w MutateWorker) null_mutant(spec Spec, pattern string, file string) MutateEv
 // confirmation. When one does not (a name the filter does not select, such as a helper's, or a
 // test that fails only after another), the whole test command runs again, as without `confirm`.
 // The second run never refutes a catch on its own: a name that fails in only one of the two full
-// runs is returned as unstable, as before.
+// runs is returned as unstable.
 fn (w MutateWorker) confirm(spec Spec, pattern string, mut run MutantRun) []string {
 	if spec.confirm != '' {
 		narrow := w.run(spec.confirm.replace('{tests}', run.names.join(',')))
@@ -2838,7 +2840,7 @@ fn (w MutateWorker) apply(spec Spec, pattern string, m Mutant) (MutantRun, []str
 			run.invalid = 'INVALID: does not compile (${run.first})'
 		} else if run.names.len > 0 && res.exit_code !in [124, 137, 139] {
 			// A kill is confirmed by a second run of the same mutant. A test that fails in only
-			// one of the two runs of the same code is flaky, and shows no kill anywhere.
+			// one of the two runs of the same mutant shows no kill of that mutant (cmd_mutate).
 			unstable << w.confirm(spec, pattern, mut run)
 		}
 	}
@@ -3131,7 +3133,9 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	// folder, and the mutants are judged at the end: a test that fails in any unmutated run shows
 	// no kill.
 	mut ctl := Controls{}
-	mut unstable := []string{}
+	// The names that failed in only one of the two runs of each mutant: set aside for that mutant
+	// only.
+	mut unstable_of := [][]string{len: spec.mutants.len}
 	mut null_names := []string{}
 	mut nulls_done := []string{}
 	mut resumed := 0
@@ -3150,7 +3154,7 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 				// mutant at the same place.
 				if !have[i] && spec.mutants[i].file == row.file && spec.mutants[i].line == row.line {
 					runs[i] = row.as_run()
-					unstable << row.unstable
+					unstable_of[i] = row.unstable
 					have[i] = true
 					resumed++
 				}
@@ -3294,7 +3298,7 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 			else {
 				m := spec.mutants[ev.index]
 				runs[ev.index] = ev.run
-				unstable << ev.unstable
+				unstable_of[ev.index] = ev.unstable
 				finished++
 				journal_add(journal, JournalRow{
 					kind:     'mutant'
@@ -3339,14 +3343,6 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 			flaky << name
 		}
 	}
-	for name in unstable {
-		if name !in ignored {
-			ignored << name
-		}
-		if name !in flaky {
-			flaky << name
-		}
-	}
 	println('# mutants: ${spec.mutants.len}; the unmutated tests ran ${control_exits.len} times, exits ${control_exits}')
 	// rev 119: when the unmutated tests reach the time limit, the limit says nothing about a mutant:
 	// a mutant that reaches it too was slow like the code, not stopped by what it changed.
@@ -3365,11 +3361,24 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 		println('Failing whenever the file is edited (a comment appended, nothing else), so they show no kill: ${edit_only.join(', ')}. Report it: such a test depends on the source file, not on the code.')
 		ignored << edit_only
 	}
+	// A name that failed in only one of a mutant's two runs shows no kill of that mutant, and only
+	// of that one: the mutant may be what makes the test unstable.
+	mut unstable_rows := []string{}
+	for i, names in unstable_of {
+		left := minus(names, ignored)
+		if left.len > 0 {
+			unstable_rows << '#${i + 1} ${left.join(', ')}'
+		}
+	}
+	if unstable_rows.len > 0 {
+		println('Failed in one of the two runs with a mutant, so they show no kill of that mutant (the mutant may make the test unstable, or the test is flaky): ${unstable_rows.join('; ')}')
+	}
 	println('')
 	println('| # | file:line | mutant | result |')
 	println('|---|---|---|---|')
 	mut survived := 0
 	mut untested := 0
+	mut unstable_count := 0
 	mut kills := map[string]int{}
 	mut survivors := map[int]Mutant{}
 	mut not_applicable := 0
@@ -3402,6 +3411,14 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 			} else if run.exit in [124, 137, 139] {
 				// `timeout` ended it, or a signal did: a hang or a crash, whatever failed before it.
 				verdict = 'KILLED (exit ${run.exit}: the tests hung or crashed)'
+			} else if (run.exit == 0 || run.names.len > 0) && minus(unstable_of[i], ignored).len > 0 {
+				// One run of the mutant passed but for the ignored tests, and a test failed in the
+				// other: neither a kill nor a survivor. When both runs failed under different names
+				// and no name failed in both, the mutant is killed (below). When an ignored test
+				// failed in both, the two runs' other names are not told apart, so a mutant whose
+				// runs each failed another test reads UNSTABLE too.
+				verdict = 'UNSTABLE: ${sample(minus(unstable_of[i], ignored), 6)} failed in one of two runs'
+				unstable_count++
 			} else if run.exit == 0 || run.names.len > 0 {
 				// Green, or only the tests that fail without the mutant too.
 				verdict = '**SURVIVED**'
@@ -3421,6 +3438,9 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	}
 	if untested > 0 {
 		println('${untested} could not be tested (the INVALID and TIMEOUT rows): they are neither killed nor survived. Correct them and rerun.')
+	}
+	if unstable_count > 0 {
+		println('${unstable_count} are UNSTABLE: a test failed in only one of the two runs with the mutant, so they are neither killed nor survived. Rerun them; one that stays UNSTABLE needs a look by hand.')
 	}
 	for name, count in kills {
 		if count >= 3 {
@@ -3443,8 +3463,8 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 			}
 		}
 	}
-	// A mutant that was not tested is not a killed mutant.
-	return if survived > 0 || untested > 0 { 1 } else { 0 }
+	// A mutant that was not tested, or tested with an unstable result, is not a killed mutant.
+	return if survived > 0 || untested > 0 || unstable_count > 0 { 1 } else { 0 }
 }
 
 struct FnInfo {
