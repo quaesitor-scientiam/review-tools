@@ -15,7 +15,8 @@
 //
 // This is an enumerate-and-verify aid: a listed function is a candidate, not a bug.
 // A function that creates a temp file its caller renames is listed too; its answer
-// names that caller. A test file (`_test.v`) is not scanned.
+// names that caller. A V source (`.v`) and a V script (`.vsh`) are scanned; a test
+// file (`_test.v`) is not.
 //
 // Usage: detect_in_place_file_write <file> [base_copy_or_empty]
 //   The second argument is accepted and never scanned.
@@ -54,7 +55,7 @@ fn main() {
 		exit(2)
 	}
 	file := os.args[1]
-	if !file.ends_with('.v') || file.ends_with('_test.v') {
+	if !(file.ends_with('.v') || file.ends_with('.vsh')) || file.ends_with('_test.v') {
 		println('=== in-place file write detector: ${file} (not a V source, skipping) ===')
 		exit(0)
 	}

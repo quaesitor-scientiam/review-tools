@@ -48,7 +48,7 @@ const flag_lp = r'FLAG\] detect_lenient_parse'
 const docs_flag = r'FLAG\] detect_external_behavior_claims\.v +RESULT: 1 new'
 const docs_line = r'\| +line 2: Docs line added on feature\.'
 const wt_flag = r'FLAG\] detect_external_behavior_claims\.v +RESULT: 2 new'
-const noarg_count = r'run_detectors: 4 target file\(s\), base '
+const noarg_count = r'run_detectors: 5 target file\(s\), base '
 const docs_at_ok = r'\[ OK \] detect_external_behavior_claims\.v'
 
 struct Ran {
@@ -537,7 +537,8 @@ fn count_of(dir string, prefix string) int {
 // smoke_repos builds the three throwaway repos of the smoke checks. The main one: master
 // holds the known_good lenient-parse fixture, feature the known_bad one; doc/docs.md has one
 // line on master and one more on feature; doc/aa.md and doc/wt.md gain lines in the working
-// tree only, and notes.txt is a changed file of no target kind; vlib/h2a and vlib/h2b each
+// tree only, notes.txt is a changed file of no target kind, and tools/parse.vsh, a V script
+// added on feature, holds the known_bad lenient-parse text; vlib/h2a and vlib/h2b each
 // hold the arm-parity known_bad pair and a file that sorts before it. Two more repos have no
 // master: one has main, the other only trunk and feature and an origin/HEAD that names
 // origin/trunk.
@@ -556,6 +557,7 @@ fn (s &Suite) smoke_repos() bool {
 		&& copy_to('${lp}/known_bad/unguarded/parse.v', '${r}/vlib/x/parse.v')
 		&& add('${r}/doc/docs.md', 'Docs line added on feature.\n')
 		&& put('${r}/notes.txt', 'Not a target kind, added on feature.\n')
+		&& copy_to('${lp}/known_bad/unguarded/parse.v', '${r}/tools/parse.vsh')
 		&& commit_all(r, 'feature')
 		&& add('${r}/doc/wt.md', 'Working-tree line one, uncommitted.\nWorking-tree line two, uncommitted.\n')
 		&& add('${r}/doc/aa.md', 'Aa line one.\nAa line two.\nAa line three.\n')
@@ -633,6 +635,12 @@ fn (mut s Suite) runner_cases() {
 	s.smoke('${p}/no-arg-selects-changed-docs', 1, docs_flag, [])
 	s.smoke('${p}/no-arg-selects-working-tree-docs', 1, wt_flag, [])
 	s.smoke('${p}/no-arg-skips-other-kinds', 1, noarg_count, [])
+	// A V script is V source: named or changed, the V detectors scan it.
+	s.smoke('${p}/no-arg-selects-changed-vsh', 1, r'target: tools/parse\.vsh', [])
+	s.smoke('${p}/vsh-target-is-scanned', 1, one_flagged, ['--only', 'lenient_parse', 'tools/parse.vsh'])
+	// Every detector not tied to a file name takes a script, as it takes a .v source.
+	s.smoke('${p}/vsh-target-gets-every-general-detector', 1, 'summary: 14 detector runs, ',
+		['tools/parse.vsh'])
 	s.smoke('${p}/at-master-scans-old-docs', 0, docs_at_ok, ['--at', 'master', 'doc/docs.md'])
 	s.smoke('${p}/at-master-scans-every-target', 0, r'2 target file\(s\) @ master', [
 		'--at',

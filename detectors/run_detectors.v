@@ -16,9 +16,14 @@
 //
 //   file.v ...   target files (repo-relative or absolute; Windows separators and
 //                CRLF-polluted args are normalised). With no files, the target
-//                set is every changed .v, .md, .yml, .yaml and .sh file (working
+//                set is every changed .v, .vsh, .md, .yml, .yaml and .sh file (working
 //                tree vs HEAD, plus the branch diff vs the merge base with the
-//                default branch). A target that is not .v goes to the detectors
+//                default branch). A V script (.vsh) goes to the detectors of a .v
+//                source that are not tied to a file name. Much of a script is code
+//                outside any function, and five of them read functions only: their
+//                known_bad code moved out of its function is not flagged
+//                (cache_key_environment, in_place_file_write, look_then_recursive_remove,
+//                scheduler_field_coverage, unbounded_accum). A target that is neither goes to the detectors
 //                whose manifest globs name its kind (the claims detector, which
 //                lists a doc's new prose lines and a workflow's or script's new
 //                `#` comments), with its base copy. A named file that does not exist is reported as
@@ -52,22 +57,22 @@ import crypto.sha256
 // Manifest: detector stem -> space-separated basename globs (one `*` each)
 // the detector applies to. A detector runs once per matching target file.
 const manifest = {
-	'detect_lenient_parse':                            '*.v'
-	'detect_info_leak':                                '*.v'
-	'detect_unsafe_blocks':                            '*.v'
-	'detect_unshared_getter_return':                   '*.v'
-	'detect_unbounded_accum':                          '*.v'
-	'detect_scheduler_field_coverage':                 '*.v'
-	'detect_cache_key_environment':                    '*.v'
-	'detect_external_behavior_claims':                 '*.v *.md *.yml *.yaml *.sh'
+	'detect_lenient_parse':                            '*.v *.vsh'
+	'detect_info_leak':                                '*.v *.vsh'
+	'detect_unsafe_blocks':                            '*.v *.vsh'
+	'detect_unshared_getter_return':                   '*.v *.vsh'
+	'detect_unbounded_accum':                          '*.v *.vsh'
+	'detect_scheduler_field_coverage':                 '*.v *.vsh'
+	'detect_cache_key_environment':                    '*.v *.vsh'
+	'detect_external_behavior_claims':                 '*.v *.vsh *.md *.yml *.yaml *.sh'
 	'detect_platform_gated_tests':                     '*_test.v'
 	'detect_nested_vexe_env':                          '*_test.v'
-	'detect_look_then_recursive_remove':               '*.v'
-	'detect_partial_dedup_return':                     '*.v'
-	'detect_numeric_text_compare':                     '*.v'
-	'detect_in_place_file_write':                      '*.v'
-	'detect_misplaced_doc_comment':                    '*.v'
-	'detect_inband_marker':                            '*.v'
+	'detect_look_then_recursive_remove':               '*.v *.vsh'
+	'detect_partial_dedup_return':                     '*.v *.vsh'
+	'detect_numeric_text_compare':                     '*.v *.vsh'
+	'detect_in_place_file_write':                      '*.v *.vsh'
+	'detect_misplaced_doc_comment':                    '*.v *.vsh'
+	'detect_inband_marker':                            '*.v *.vsh'
 	'detect_error_scope':                              'h2_*.v'
 	'detect_hpack_decode_scope':                       'h2_*.v'
 	'detect_swallowed_write':                          'h2_*.v'
@@ -252,7 +257,7 @@ fn main() {
 		for f in skipped {
 			eprintln('run_detectors: skipped: ${f} (${missing})')
 		}
-		eprintln('run_detectors: no target .v or .md files (pass paths explicitly or make changes first)')
+		eprintln('run_detectors: no target files (pass paths explicitly or make changes first)')
 		c.quit(2)
 	}
 	if c.base_rev != '' {
@@ -449,10 +454,11 @@ fn make_private_dir(parent string) !string {
 	return path
 }
 
-// is_target_kind reports whether no-arg mode selects a changed path: V sources,
-// and Markdown docs, workflows and shell scripts for the claims detector.
+// is_target_kind reports whether no-arg mode selects a changed path: V sources and V
+// scripts, and Markdown docs, workflows and shell scripts for the claims detector.
 fn is_target_kind(path string) bool {
-	return path.ends_with('.v') || path.ends_with('.md') || path.ends_with('.yml')
+	return path.ends_with('.v') || path.ends_with('.vsh') || path.ends_with('.md')
+		|| path.ends_with('.yml')
 		|| path.ends_with('.yaml') || path.ends_with('.sh')
 }
 
