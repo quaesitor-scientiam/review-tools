@@ -216,7 +216,7 @@ memory, because memory does not sync.
      read every notes, state and artifact file that an earlier pass on the branch left (a pass
      saved half way included) and what each adversarial round returned as set aside, and find
      what was dropped and the reason given for it. This search lists most of them:
-     `grep -nEi "not a regression|possible limit|moot|anyway|rare|set (it |that |this )?aside|(can.{1,3}t|cannot|could not|not) (easily )?(be )?(test|run|reproduc|check|verif)|unverified|(^|[.;] )low[.;]|only costs|by reading|harmless|benign" <files>`.
+     `grep -nEi "not a regression|limit|out of scope|stays (raw|as)|as on (base|master)|same on base|follow-up|moot|anyway|rare|set (it |that |this )?aside|(can.{1,3}t|cannot|could not|not) (easily )?(be )?(test|run|reproduc|check|verif)|unverified|(^|[.;] )low[.;]|only costs|by reading|harmless|benign" <files>`.
      The reason is a claim like any other: "not a regression" is settled by a run of base, "it
      fails there anyway" by a run of the thing said to fail, "can't be tested" by trying to force
      it. A dropped candidate whose reason was never run goes back on the list, whoever dropped it.
@@ -226,6 +226,23 @@ memory, because memory does not sync.
      the finding. Nobody ran it or asked: base removes the entry, a warm cache takes no lock and
      works, and a cold build does not fail but was still trying after 200 s. Round 11
      settled "every doubt from this round's answers" and did not open that file.
+   - **A recorded limit expires when the code under it changes (rev 160).** A limit, an "out of
+     scope" line, or a sentence that a shape "stays as on base", written in a brief, one of its
+     amendments or a notes file, states what one shape did at the commit where it was run. A
+     later commit that changes a function on that shape's path (the reader, a context it takes,
+     a fallback it reaches) turns the sentence into a claim about a head nobody ran. Every pass
+     reruns each such row on the current head, crossed with every context the branch added after
+     the row was written (each new reader, each new source of a type or a value), and writes the
+     output beside the sentence. A rerun whose output differs from the sentence is a finding,
+     also when the sentence said "the same as base". The search above lists these sentences
+     since rev 160 (`limit`, `out of scope`, `stays raw`, `as on base`, `follow-up`). Missed on
+     vlang/v PR 33236 (maintainer review of `105158aea5`, 2026-12-05): amendments 1 and 2 of the
+     brief recorded `is_other((.other))` as a limit that "stays raw in both modes (as on
+     master)". Amendment 3 then gave if and match branches the target's type, and amendment 4
+     made a call's `(` pick the parameter's type. Inside a branch, `conv((.yy))` now took the
+     target's enum, `main__conv((Access__yy))`: valid C with the wrong member, where base emitted
+     raw `.yy` and failed to compile. Every later pass reran the probes of its own amendment and
+     none reran that limit.
 
    Why: on vlang branch `os-walk-windows-reuse-find-attrs` (adversarial round 1, 2026-11-20,
    12 of 12 confirmed, all unanimous) the inline passes had already written down most of what
@@ -1235,6 +1252,19 @@ platform makes this wrong?
   callable branch (`comptime.v:1540`, rev 96): `type Cb = fn (int) int` followed by
   `$zero(Cb)` failed, though the unnamed `$zero(fn (int) int)` worked; `/vreview` read the
   branch and the unnamed test only.
+- **A test of the nearest bracket gets rows with wrappers inside it (rev 160).** Code
+  that classifies a token by the innermost open bracket or by the token beside it (is this `(`
+  a call, is this `.` after an operator, is this name a field) gives another answer once a
+  wrapper sits between them: grouping parentheses, which change nothing, or a unary operator
+  or a cast, which may change the answer and get rows of their own. Probe rows vary both sides
+  of the bracket: what comes before it (a name, `)`, `]`, a keyword) and what lies between it
+  and the token (`(.x)`, `((.x))`, `-x`, `T(x)`). Rows that vary one side only are half the
+  crossing. Missed on vlang/v PR 33236
+  (maintainer review, 2026-12-05): `rewrite_contextual_enum_shorthand` takes the parameter's
+  enum when the innermost open bracket is a call's `(`. Probes r12 and r13 varied the callee
+  (`(conv)(.yy)`, `mk()(.yy)`, `fs[0](.yy)`), and no row put a grouping `(` between the call
+  and the shorthand. In `conv((.yy))` the innermost bracket is the grouping one, so the
+  shorthand took the enum of the enclosing return or assignment.
 
 ### Angle B — Removed-behavior audit
 For every line the diff **deletes or replaces**: name the invariant it enforced,
