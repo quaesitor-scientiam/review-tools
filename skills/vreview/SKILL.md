@@ -325,9 +325,26 @@ and a per-commit diff shows only the latest change — so the review never sees 
 rest of the PR. Codex always reviews the full PR diff against base; you must too.
 
 1. **Determine the base branch.** PR number passed → use `gh pr view <N> --json
-   baseRefName`. Otherwise the base is `master` (the repo's default; confirm with
-   `git remote show origin` only if `master` does not exist). Find the merge base:
-   `git merge-base <base> HEAD`.
+   baseRefName`. No PR number → ask for the branch's own PR first: `gh pr view --json
+   number,baseRefName` on the current branch (for a fork, `--repo <upstream>` and the
+   `<fork-owner>:<branch>` head), and use its base. Only a branch with no PR falls back to
+   `master` (the repo's default; confirm with `git remote show origin` only if `master` does
+   not exist). Fetch the base first and use the remote branch (`<remote>/<base>`), never a
+   local copy. Find the merge base: `git merge-base <remote>/<base> HEAD`.
+   **The pass builds HEAD merged into the base's tip (rev 161).** In a scratch worktree of
+   the fetched `<remote>/<base>`, merge HEAD (with any uncommitted diff applied) and build
+   with the command the maintainer or CI uses (in vlang `make`, never `./v self` on the
+   checkout). Write the command, the tip and the exit beside the Required checks artifact. A
+   merge conflict, or a build that fails where the base alone builds, is a finding. Pass the
+   detectors the same base (`run_detectors.v --base $(git merge-base <remote>/<base> HEAD)`),
+   since the runner picks `master` first. Missed on vlang/v PR 31407 (maintainer review,
+   comment 4814790748, 2026-12-05, P1): every pass ran without a PR number, so every base was
+   `master`, and the branch had only ever merged `master`. The PR targets `dev`, which had
+   renamed `Scope.lookup_owner(string)` to `lookup_owner_id(u32)`; the new call in
+   `checker_asm_raw.v` broke the self-build on `dev` (`./v self` in the review; `make` on a
+   merge with `dev` reproduces it) with `unknown method or field: Scope.lookup_owner`. The
+   session's own answers had said the branch was 1,750 commits behind `master`, and nothing
+   was run for it (hard rule 5).
 
 2. **Get the diff at PR scope:**
    - PR number passed → `gh pr diff <N>`.
@@ -744,6 +761,7 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Reference-grammar trace (Angle K, rev 101): <reference function and its full line range, one row per consuming branch with adjacency and nesting probe results, plus the caller's line range and a leftover row per token class (rev 104)> (or "no model of another tool's grammar in this diff")
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists, and per comment line a rerun's fix adds> (or "no new comment states what another tool does")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
+- [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
 - [ ] Required checks (Angle J, rev 134): <per check the project's guide or CI requires for the changed area: command, where it ran, summary line; per failing file the test, assert and message on base and head; a check not run with its reason and the user's answer> (or "none required — the guide and CI files read")
 - [ ] Exclusions declared: <what and why> (or "none — full scope covered")
 ```
@@ -5067,6 +5085,9 @@ Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
 Base-vs-head variation table (Angle J):
 <rule — shape — base result — head result — same / program justifying the change / finding> (or "N/A — reason")
+
+Integration build (Phase 0 step 1, rev 161):
+<PR base (`gh pr view` output) — fetched tip — build command on HEAD merged into it — exit; conflict or failure = finding>
 
 Required checks (Angle J, rev 134):
 <check — where the guide or CI requires it (file:line) — command and system — summary line — per failing file: test, assert and message on base and on head, same / finding; not run: reason and the user's answer> (or "none required — the guide and CI files read")
