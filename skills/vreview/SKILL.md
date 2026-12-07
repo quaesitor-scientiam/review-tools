@@ -3352,6 +3352,16 @@ changes:
   output writes the header's text; it called the C backend's output byte-identical over a measured
   one-line difference in the embedded build hash. The fix of the first then said "as under the C
   backend's gc.h", and the C backend writes its own `v_gc_` redirects instead; a run caught that.
+- **Every error a changed dispatch returns is a row per kind of input (rev 163).** When the diff
+  changes how input is sorted into handlers (a frame type, a message kind, a token), list every
+  error the changed code returns, run one input of each kind on base and head, and write the code
+  each gives. A code that changed is a sentence in the commit message, also when the new one is
+  the one the specification names. A comment or message that says when a check fires ("as soon as
+  its type is read") is checked against the bytes the code reads before it fires. Missed on
+  vlang/v PR 28164's h3 client fixes (adversarial round of 2026-12-06, confirmed 3 of 3): an empty
+  CANCEL_PUSH or GOAWAY on a request stream went from H3_FRAME_ERROR to H3_FRAME_UNEXPECTED with
+  no word in the message, and the comment said a refused type is refused as soon as its type is
+  read, while the reader waits for the length too.
 - **A subsystem is one consumer per operation (rev 104).** When a comment says what a
   subsystem of another tool does with the input ("V's ORM skips it", "json ignores it"), each
   operation that reads the input is a consumer of its own: `create table`, `insert`, `select`
@@ -3635,6 +3645,30 @@ adds or changes:
   covered, and a field that cannot be left out (a required one) shows as INVALID. Missed on
   graphify gc-giant-blocks (adversarial round 1, 2026-12-01): with `copy:` removed from both
   entries of the C call table, all 629 tests passed.
+  **A constant with no planted bug is a row (rev 163).** Since rev 163 `vprobe` also reads a value
+  cast to an integer type and an expression of integer literals (`u64(1024 * 1024)`, `1 << 20`),
+  and prints every changed constant it planted no bug for (a name, a call, a string, 0). Each one
+  it prints gets a mutation-log row filled by hand: the value changed by hand, and the test that
+  fails. "Integer constants changed: none" on a diff that adds a constant is not a clean line:
+  open the diff's `const` lines. Missed on vlang/v PR 28164's h3 client fixes (adversarial round
+  of 2026-12-06, confirmed 3 of 3): `max_h3_request_headers_frame_payload = u64(1024 * 1024)` was
+  skipped and the run printed "none"; no test sends a HEADERS frame near 1 MiB.
+- **A state check is tried in every state (rev 163).** For a comparison of a value with one member
+  of an enum that has three or more members (`r.mode == .frame_header`), the tests put the value
+  in each member at that line, and a test fails when the check also accepts any one other state.
+  `vprobe` plants these (`x == .a` becomes `x != .b`, one per other member, for enums declared
+  in the same file). A planted bug that drops the comparison whole is killed by any test of the
+  state the check keeps out; read which test killed it (hard rule 5): a kill with "no test
+  named" is no evidence for the states. Missed on vlang/v PR 28164's h3 client fixes (adversarial
+  round of 2026-12-06, confirmed 3 of 3): the reader has three modes and the tests ended a stream
+  inside a frame header and inside a DATA payload, never inside an unknown frame's payload, so
+  `r.mode != .data_payload` passed every test.
+- **An item with a length is run with length 0 (rev 163).** Every branch that acts on an item that
+  carries a length (a frame, a record, a chunk, a field) gets a test with an empty one, in each
+  position it can take (first, between others, last). An empty item is where a check on "is there
+  data" and a check on "did the item start" part. Missed on vlang/v PR 28164's h3 client fixes
+  (adversarial round of 2026-12-06, confirmed 3 of 3): an empty DATA frame before HEADERS is
+  refused by base and head, and `if decoded.data_start && decoded.data.len > 0` passed every test.
 - **A new test is run on base (rev 154).** Run each test the change adds on the base revision
   (copy the test and the helpers it needs into a base tree). A test of behaviour the change
   claims to alter that passes on base cannot tell head from base: it names the planted bug it

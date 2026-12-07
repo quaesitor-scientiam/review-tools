@@ -475,13 +475,109 @@ fn test_changed_constant_mutants_halve_and_double_each_new_integer_constant() {
 		'11|= 1_000|= 2000|const u: the value doubled',
 		'12|= 40|= 20|const w: the value halved',
 		'12|= 40|= 80|const w: the value doubled',
+		'13|= i64(5)|= i64(2)|const y: the value halved',
+		'13|= i64(5)|= i64(10)|const y: the value doubled',
 	]
+	// What gets no planted bug is named, so the pass fills those rows by hand (rev 163).
+	assert changed_constants_skipped(base, head) == ['z', 's', 't', 'big']
 	// A new file: every integer constant is new.
 	empty := tmp_file('const_empty.v', '')
 	defer {
 		os.rm(empty) or {}
 	}
 	assert changed_constant_mutants(empty, base).map(it.line) == [1, 1, 2, 2, 4, 4, 5, 5]
+}
+
+fn test_changed_constant_mutants_read_a_cast_and_an_integer_expression() {
+	// Missed on vlang/v PR 28164's h3 client fixes (adversarial round of 2026-12-06): the value
+	// `u64(1024 * 1024)` got no planted bug and the run printed "none" (rev 163).
+	base := tmp_file('cexpr_base.v', '')
+	head := tmp_file('cexpr_head.v', "const a = u64(1024 * 1024)\nconst b = 1 << 20\nconst c = u8(200)\nconst d = 0x105\nconst e = 2 * time.second\nconst f = 10 + 6 - 2 * 3\nconst g = 1 << 63\nconst h = -4\nconst s = 'x'\nconst z = 0\nconst k = f32(2)\nconst m = u16(0x1_00)\n")
+	defer {
+		os.rm(base) or {}
+		os.rm(head) or {}
+	}
+	got := changed_constant_mutants(base, head).map('${it.line}|${it.find}|${it.replace}')
+	assert got == [
+		'1|= u64(1024 * 1024)|= u64(524288)',
+		'1|= u64(1024 * 1024)|= u64(2097152)',
+		'2|= 1 << 20|= 524288',
+		'2|= 1 << 20|= 2097152',
+		// Doubled, 400 does not fit in a u8: no planted bug that cannot compile.
+		'3|= u8(200)|= u8(100)',
+		'4|= 0x105|= 130',
+		'4|= 0x105|= 522',
+		// `*` binds tighter than `+` and `-`: 10 + 6 - 6.
+		'6|= 10 + 6 - 2 * 3|= 5',
+		'6|= 10 + 6 - 2 * 3|= 20',
+		'12|= u16(0x1_00)|= u16(128)',
+		'12|= u16(0x1_00)|= u16(512)',
+	]
+	assert changed_constants_skipped(base, head) == ['e', 'g', 'h', 's', 'z', 'k']
+}
+
+fn test_generate_mutants_tries_a_state_check_in_each_other_state() {
+	// Missed on vlang/v PR 28164's h3 client fixes (adversarial round of 2026-12-06):
+	// `r.mode == .frame_header` passed every test as `r.mode != .data_payload` (rev 163).
+	// A one-line enum and a struct's fields are no members; a comment or an attribute in an
+	// enum adds none; a member may hold `_`; `pub enum` counts.
+	path := tmp_file('states.v', 'enum One { z }\nstruct S {\n\ta int\n\tq int\n}\nenum Two {\n\tx\n\ty\n}\npub enum Mode {\n\ta\n\t// a comment\n\tb_x = 4\n\t@[deprecated]\n\tc\n}\n\nenum Other {\n\tp\n\tq\n\tc\n}\n\nfn f(m Mode, t Two) bool {\n\tif m == .a && t == .x {\n\t\treturn true\n\t}\n\t// m == .b_x\n\treturn m != .c || r.mode != .b_x || m == .a\n}\n')
+	defer {
+		os.rm(path) or {}
+	}
+	ms := generate_mutants(path, ['f']).filter(it.note.contains(': state check '))
+	assert ms.all(it.file == path)
+	// Two has two members: its other state is the guard forced on or off, already planted.
+	// `.c` is a member of two enums of the file: which one `m` is cannot be read from the text.
+	// On one line, `==` comes before `!=`.
+	assert ms.map('${it.line}|${it.find}|${it.replace}') == [
+		'25|m == .a|m != .b_x',
+		'25|m == .a|m != .c',
+		'29|m == .a|m != .b_x',
+		'29|m == .a|m != .c',
+		'29|r.mode != .b_x|r.mode == .a',
+		'29|r.mode != .b_x|r.mode == .c',
+	]
+	states := {
+		'a': ['a', 'b', 'c']
+		'b': ['a', 'b', 'c']
+	}
+	// At the start of the line; with nothing on the left; twice on one line.
+	assert state_check_mutants(path, 1, 'm == .a', 'f', states).map(it.replace) == [
+		'm != .b',
+		'm != .c',
+	]
+	assert state_check_mutants(path, 1, '\tg( == .a)', 'f', states).len == 0
+	assert state_check_mutants(path, 1, '\tif m == .a || m == .a {', 'f', states).len == 0
+}
+
+// civ is const_int_value's value, or -1 when it reads none.
+fn civ(raw string) i64 {
+	value, _ := const_int_value(raw) or { return -1 }
+	return value
+}
+
+fn test_const_int_value_refuses_what_it_cannot_read_exactly() {
+	// No space around `<<`; one `<` is a comparison, not a shift.
+	assert civ('2<<3') == 16
+	assert civ('1 < 2') == -1
+	assert civ('1 <') == -1
+	// An operator with no literal after it.
+	assert civ('3 *') == -1
+	// 0 times anything is 0, with no division by zero on the way.
+	assert civ('0 * 4') == 0
+	// Bits shifted past the top, a sum that wraps back to a positive value, and a negative result.
+	assert civ('17 << 60') == -1
+	assert civ('0x7ffffffffffffffe + 0x7ffffffffffffffe + 10') == -1
+	assert civ('2 - 5') == -1
+	// A value whose double passes the i64 maximum is halved only.
+	base := tmp_file('chuge_base.v', '')
+	head := tmp_file('chuge_head.v', 'const huge = 0x4000000000000001\n')
+	defer {
+		os.rm(base) or {}
+		os.rm(head) or {}
+	}
+	assert changed_constant_mutants(base, head).map(it.replace) == ['= 2305843009213693952']
 }
 
 fn test_generate_mutants_cuts_and_reverses_each_loop_of_a_named_function() {

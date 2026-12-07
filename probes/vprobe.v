@@ -197,6 +197,7 @@ import json2
 import regex
 import time
 import hash.fnv1a
+import strconv
 
 const user_kinds = ['own_file', 'own_dir', 'own_empty_dir', 'link_to_file', 'link_to_dir']
 const root_kinds = ['other_file', 'other_dir', 'other_link_to_file', 'other_link_to_dir', 'root_file',
@@ -2051,12 +2052,65 @@ fn changed_functions(base_path string, path string) []string {
 // changed_constant_mutants lists two mutants, the value halved and doubled, for every top-level
 // integer constant of `path` whose line is not in `base_path`, the same file at an earlier
 // revision: `const n = 3600`, `pub const n = 3600`, or `n = 3600` inside a `const (` block, with
-// an optional `_` in the digits and a `//` comment after them. A value that halving or doubling
-// leaves unchanged (0) gives no mutant; any other value (a cast, an expression, a string) gives
-// none. A test set that tries only a threshold's far extremes passes one of the two (graphify
-// gc-large-blocks, adversarial round 4, 2026-11-28: no test kept a temp between 1 s and 2 h old,
-// so `stale_temp_age = 3600` could be anything from 1 to 7199).
+// a `//` comment after the value allowed. The value is an integer literal (`1_000`, `0x105`), an
+// expression of such literals with `*`, `<<`, `+` and `-` (`1 << 20`), or either inside a cast to
+// an integer type (`u64(1024 * 1024)`, rev 163); the mutant keeps the cast. A value that halving
+// or doubling leaves unchanged (0) gives no mutant, nor does a doubled value the cast's type
+// cannot hold; any other value (a name, a call, a float, a string) gives none, and
+// `changed_constants_skipped` names it. A test set that tries only a threshold's far extremes
+// passes one of the two (graphify gc-large-blocks, adversarial round 4, 2026-11-28: no test kept
+// a temp between 1 s and 2 h old, so `stale_temp_age = 3600` could be anything from 1 to 7199).
 fn changed_constant_mutants(base_path string, path string) []Mutant {
+	mut out := []Mutant{}
+	for d in changed_constants(base_path, path) {
+		value, cast := const_int_value(d.raw) or { continue }
+		for new_value, what in {
+			value / 2: 'halved'
+			value * 2: 'doubled'
+		} {
+			if new_value == value || new_value < 0 || new_value > int_type_max(cast) {
+				continue
+			}
+			out << Mutant{
+				file:    path
+				line:    d.line
+				find:    '= ${d.raw}'
+				replace: if cast == '' { '= ${new_value}' } else { '= ${cast}(${new_value})' }
+				note:    'const ${d.name}: the value ${what}'
+			}
+		}
+	}
+	return out
+}
+
+// changed_constants_skipped names, in file order, every constant that `changed_constant_mutants`
+// reads as changed and plants no bug for: a value it cannot evaluate to an integer, or 0. The
+// summary line prints them, so a pass fills their rows by hand instead of reading "none" (rev 163:
+// `u64(1024 * 1024)` on vlang/v PR 28164 got no bug while the line said no constant changed).
+fn changed_constants_skipped(base_path string, path string) []string {
+	mut out := []string{}
+	for d in changed_constants(base_path, path) {
+		value, _ := const_int_value(d.raw) or {
+			out << d.name
+			continue
+		}
+		if value == 0 {
+			out << d.name
+		}
+	}
+	return out
+}
+
+struct ConstDecl {
+	line int
+	name string
+	raw  string
+}
+
+// changed_constants lists the top-level constants of `path` whose line is not in `base_path`:
+// `const n = v`, `pub const n = v`, or `n = v` inside an unindented `const (` block. `raw` is the
+// value as written, without a trailing `//` comment.
+fn changed_constants(base_path string, path string) []ConstDecl {
 	base_text := os.read_file(base_path) or {
 		fail('cannot read ${base_path}: ${err}')
 		return []
@@ -2069,7 +2123,7 @@ fn changed_constant_mutants(base_path string, path string) []Mutant {
 	for line in base_text.replace('\r', '').split('\n') {
 		old[line.trim_space()] = true
 	}
-	mut out := []Mutant{}
+	mut out := []ConstDecl{}
 	mut in_block := false
 	for i, line in text.replace('\r', '').split('\n') {
 		code := line.trim_space()
@@ -2091,31 +2145,127 @@ fn changed_constant_mutants(base_path string, path string) []Mutant {
 		if code in old || !decl.contains(' = ') {
 			continue
 		}
-		name := decl.all_before(' = ').trim_space()
-		raw := decl.all_after(' = ').all_before('//').trim_space()
-		digits := raw.replace('_', '')
-		// an empty value (all() is true) is 0, which gives no mutant; past 17 digits i64 overflows
-		if !digits.bytes().all(it.is_digit()) || digits.len > 17 {
-			continue
-		}
-		value := digits.i64()
-		for new_value, what in {
-			value / 2: 'halved'
-			value * 2: 'doubled'
-		} {
-			if new_value == value {
-				continue
-			}
-			out << Mutant{
-				file:    path
-				line:    i + 1
-				find:    '= ${raw}'
-				replace: '= ${new_value}'
-				note:    'const ${name}: the value ${what}'
-			}
+		out << ConstDecl{
+			line: i + 1
+			name: decl.all_before(' = ').trim_space()
+			raw:  decl.all_after(' = ').all_before('//').trim_space()
 		}
 	}
 	return out
+}
+
+// The integer types of V's documentation (doc/docs.md, "Primitive types").
+const int_type_names = ['i8', 'i16', 'i32', 'i64', 'i128', 'u8', 'u16', 'u32', 'u64', 'u128', 'int',
+	'uint']
+
+// int_type_max is the largest value of the integer type `name` that a planted bug may take,
+// capped at the i64 maximum vprobe computes in; '' (no cast) and the wide types get that cap.
+fn int_type_max(name string) i64 {
+	return match name {
+		'i8' { 127 }
+		'u8' { 255 }
+		'i16' { 32767 }
+		'u16' { 65535 }
+		'i32' { 2147483647 }
+		'u32' { 4294967295 }
+		else { max_i64 }
+	}
+}
+
+// const_int_value evaluates `raw`, a constant's value as written, to a non-negative integer, and
+// gives the integer type it is cast to ('' when there is none). It returns none for anything
+// else: a name, a call that is not an integer cast, a float, a string, a leading sign, a value
+// past the i64 maximum, or a negative result.
+fn const_int_value(raw string) ?(i64, string) {
+	mut cast := ''
+	mut expr := raw
+	if raw.ends_with(')') && raw.contains('(') {
+		cast = raw.all_before('(')
+		if cast !in int_type_names {
+			return none
+		}
+		expr = raw.all_after('(')#[..-1]
+	}
+	// Tokens: literals and the four operators; any other character ends the reading.
+	mut toks := []string{}
+	mut i := 0
+	for i < expr.len {
+		c := expr[i]
+		if c == ` ` {
+			i++
+		} else if c in [`*`, `+`, `-`] {
+			toks << c.ascii_str()
+			i++
+		} else if c == `<` && i + 1 < expr.len && expr[i + 1] == `<` {
+			toks << '<<'
+			i += 2
+		} else if c.is_digit() {
+			start := i
+			for i < expr.len && (expr[i].is_alnum() || expr[i] == `_`) {
+				i++
+			}
+			toks << expr[start..i]
+		} else {
+			return none
+		}
+	}
+	// Literals stand at the even places and operators at the odd ones. `*` and `<<` bind tighter
+	// than `+` and `-`, as in V.
+	if toks.len % 2 == 0 {
+		return none
+	}
+	mut sum := i64(0)
+	mut sign := u8(`+`)
+	mut term := i64(0)
+	for k := 0; k < toks.len; k += 2 {
+		// An operator where a literal belongs does not parse.
+		v := strconv.parse_int(toks[k], 0, 64) or { return none }
+		// parse_int gives the maximum, not an error, for a literal past it.
+		if v == max_i64 {
+			return none
+		}
+		op := if k == 0 { '+' } else { toks[k - 1] }
+		match op {
+			'*' {
+				if term != 0 && v > max_i64 / term {
+					return none
+				}
+				term *= v
+			}
+			'<<' {
+				if v >= 63 || term > max_i64 >> v {
+					return none
+				}
+				term <<= v
+			}
+			'+', '-' {
+				// At k == 0 this adds the 0 the term starts at.
+				sum = add_signed(sum, sign, term)?
+				sign = op[0]
+				term = v
+			}
+			else {
+				return none
+			}
+		}
+	}
+	sum = add_signed(sum, sign, term)?
+	if sum < 0 {
+		return none
+	}
+	return sum, cast
+}
+
+// add_signed adds `term` to `sum`, or subtracts it when `sign` is `-`, and returns none when the
+// sum would pass the i64 maximum.
+fn add_signed(sum i64, sign u8, term i64) ?i64 {
+	if sign == `-` {
+		return sum - term
+	}
+	if sum > max_i64 - term {
+		return none
+	}
+	return sum + term
 }
 
 // loop_iterable returns what a `for x in items {` loop goes over, so a mutant can cut it to its
@@ -2262,6 +2412,113 @@ fn release_statement(line string) ?string {
 	return none
 }
 
+// file_enum_members maps each member of an enum declared in the file (`enum E {` or
+// `pub enum E {`, one member per line) to all the members of its enum, in order. A member that
+// two enums of the file share is left out: which enum a comparison with it means cannot be read
+// from the text, and a planted member of the other enum would not compile.
+fn file_enum_members(lines []string) map[string][]string {
+	mut enums := [][]string{}
+	mut cur := []string{}
+	mut in_enum := false
+	for raw in lines {
+		code := raw.trim_space()
+		if !in_enum {
+			if (code.starts_with('enum ') || code.starts_with('pub enum ')) && code.ends_with(' {') {
+				in_enum = true
+				cur = []string{}
+			}
+			continue
+		}
+		if code.starts_with('}') {
+			enums << cur
+			in_enum = false
+			continue
+		}
+		// A blank line, a comment or an attribute starts with no name character and adds nothing.
+		mut n := 0
+		for n < code.len && (code[n].is_alnum() || code[n] == `_`) {
+			n++
+		}
+		if n > 0 {
+			cur << code[..n]
+		}
+	}
+	mut count := map[string]int{}
+	for e in enums {
+		for m in e {
+			count[m]++
+		}
+	}
+	mut out := map[string][]string{}
+	for e in enums {
+		for m in e {
+			if count[m] == 1 {
+				out[m] = e
+			}
+		}
+	}
+	return out
+}
+
+// state_check_mutants lists, for each `x == .m` and `x != .m` on `line` where `.m` is a member of
+// an enum in `states` with three or more members, one mutant per other member `.o`: `x != .o` for
+// `==` (the check also holds in every state but `.o`) and `x == .o` for `!=`. A check tested in
+// two of three states passes with the third added. Missed on vlang/v PR 28164's h3 client fixes
+// (adversarial round of 2026-12-06): `r.mode == .frame_header` passed every test as
+// `r.mode != .data_payload`. A comment line, text after `//`, and a comparison whose text occurs
+// twice on the line give none.
+fn state_check_mutants(path string, line_no int, line string, current string, states map[string][]string) []Mutant {
+	code := line.all_before('//')
+	mut out := []Mutant{}
+	for op in [' == .', ' != .'] {
+		mut from := 0
+		for from < code.len {
+			rel := code[from..].index(op) or { break }
+			at := from + rel
+			from = at + op.len
+			mut m_end := from
+			for m_end < code.len && (code[m_end].is_alnum() || code[m_end] == `_`) {
+				m_end++
+			}
+			member := code[from..m_end]
+			mut l_start := at
+			for l_start > 0 && (code[l_start - 1].is_alnum() || code[l_start - 1] in [
+				`_`,
+				`.`,
+			]) {
+				l_start--
+			}
+			left := code[l_start..at]
+			// A name no enum of the file holds reads as an empty list.
+			if left == '' || states[member].len < 3 {
+				continue
+			}
+			find := code[l_start..m_end]
+			if line.count(find) != 1 {
+				continue
+			}
+			flipped := if op == ' == .' { '!=' } else { '==' }
+			for o in states[member] {
+				if o == member {
+					continue
+				}
+				out << Mutant{
+					file:    path
+					line:    line_no
+					find:    find
+					replace: '${left} ${flipped} .${o}'
+					note:    if flipped == '!=' {
+						'${current}: state check also holds in every state but .${o}'
+					} else {
+						'${current}: state check holds only in .${o}'
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
 // generate_mutants lists, for the named functions of `path`, one mutant per clause of every
 // condition and one per guard that returns early, so a predicate's checks are covered in full;
 // one per `if` guard, whatever its body, forced to always fire (not a smart cast or binding);
@@ -2269,7 +2526,9 @@ fn release_statement(line string) ?string {
 // of a local function that respells a string, the argument as it came; one per statement that
 // only releases a resource, with that statement dropped; one per statement that only stores
 // a value in a field, with that statement dropped; and one per field line of a literal written one
-// field per line, dropped so the field takes its default (rev 154).
+// field per line, dropped so the field takes its default (rev 154); and for a comparison with a
+// member of an enum of the file that has three or more members, one per other member, so the
+// check is tried in each state (rev 163).
 fn generate_mutants(path string, names []string) []Mutant {
 	text := os.read_file(path) or {
 		fail('cannot read ${path}: ${err}')
@@ -2277,6 +2536,7 @@ fn generate_mutants(path string, names []string) []Mutant {
 	}
 	lines := text.split('\n')
 	wrappers := string_wrappers(lines)
+	states := file_enum_members(lines)
 	mut out := []Mutant{}
 	mut current := ''
 	mut seen := map[string]bool{}
@@ -2305,6 +2565,7 @@ fn generate_mutants(path string, names []string) []Mutant {
 				note:    '${current}: clause dropped'
 			}
 		}
+		out << state_check_mutants(path, i + 1, line, current, states)
 		code := line.trim_space()
 		// Forcing a guard on finds a test that never sends the case the guard
 		// keeps out, whatever its body does (rev 125).
@@ -3007,6 +3268,13 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 		}
 		println('Integer constants changed since `changed_from`, each halved and doubled: ${if const_names.len > 0 {
 			const_names.join(', ')
+		} else {
+			'none'
+		}}')
+		// rev 163: a changed constant with no planted bug is a row the pass fills by hand.
+		skipped := changed_constants_skipped(spec.changed_from, spec.source)
+		println('Constants changed since `changed_from` with no planted bug (fill their rows by hand): ${if skipped.len > 0 {
+			skipped.join(', ')
 		} else {
 			'none'
 		}}')
