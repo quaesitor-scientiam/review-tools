@@ -3417,6 +3417,19 @@ changes:
   graphify `gc-large-blocks` (adversarial round 3, 2026-11-28): the fix for the line above said
   Boehm "warns of every large block it gives out with blacklisted pages"; the source warns only
   when `size_needed > BL_LIMIT && size_avail - size_needed > BL_LIMIT`, and the pass had read it.
+  **A list of cases is a claim that it is complete (rev 162).** A doc or comment that lists the
+  cases of something ("the two differ where `dst` exists: ...") is checked for what it leaves
+  out, not only for whether each item is true. Take the cases from the whole text of each
+  system's documentation of the call (the description and remarks, not only the error list) and
+  add two axes that kinds of object do not cover: how the arguments relate (the same file through
+  two hard links, the same path) and how they are spelled (a separator at the end, a relative
+  path). One row each, run on every system the doc names. A case that differs and is not listed
+  is a finding, unless the doc says its list holds only the cases the tests pin. Missed on vlang
+  branch `os-replace-file` (adversarial round 1, 2026-12-06, 3 of 7 findings): the doc comment
+  of the new `os.replace_file` listed four differences, each true. The brief took its cases from
+  the ERRORS section of `rename(2)`, and its axes were kinds of `src` and `dst`; the page's
+  DESCRIPTION says that for two hard links to one file `rename()` "does nothing" (Windows
+  removes `src`), and a separator at the end of `dst` is dropped on Windows and refused on POSIX.
   **A sentence that names one cited line as the thing lists the others (rev 148).** A comment or
   doc sentence that says something is the one at a cited line ("a refused block is the abort at
   `gc.c:18672`") is a claim that no other path gives the same outcome. Its ledger row lists every
@@ -4155,6 +4168,18 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   listing without kinds. The same tests fail under the review's `LD_PRELOAD` wrapper, which
   the tree does not have. The hand mutants of two rounds had "unknown kind not looked up"
   one line further on, and its survival was filed as equal in results.
+  **A survivor is a limit only where no test host can build its killing input (rev 162).** A
+  probe run by hand that shows the code right in the state a mutant needs settles how head
+  behaves today, not whether the suite catches the mutant. A `limit` disposition whose reason is
+  that every cell sits where the mutant changes nothing (one volume, one account) while a test
+  could arrange the other state (a folder on another volume from an environment variable,
+  `/dev/shm` or the cache folder; a second handle; another process) is a finding: write that
+  test, with a printed skip where the state is missing, and read the mutant's killer by name.
+  "Limit" stays for a state no host the tests run on can build, and the reason says why.
+  Missed on vlang branch `os-replace-file` (adversarial round 1, 2026-12-06, 2 of 7 findings):
+  the pass generated `u32(3)` (`MOVEFILE_COPY_ALLOWED` added, rev 128), saw it survive, and
+  filed it as a limit, "every cell is on one volume ... the cross-volume case is shown by the
+  probe xvol.v"; the round added a copy on `EXDEV` on Linux, which also passed every test.
 - **The tests that guard one line must not all skip at once (rev 142).** For each line of new
   code, list the tests that fail when it is broken, and beside each test the conditions under
   which it returns early or gives up (the user is root, a limit is too high to reach, a
@@ -4167,6 +4192,18 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   of 1048576, a container's usual state, both print a skip line and the file exits 0 with
   `return walk_is_dir_by_name(item.path)` changed to `return false`. Each skip had been
   named in its own row.
+  **A skip at run time on a capability is a gate, also inside a fixture helper (rev 162).** The
+  rev 101 per-platform rule and `detect_platform_gated_tests` see `$if` gates only. A test or a
+  helper it calls that gives up when the machine lacks something (`os.symlink(...) or { return
+  error('skip') }` under a loop that goes on; a second volume; root; a tool) is gated the same
+  way, and a helper's skip is a skip of every cell built through it. Its row in the test
+  discrimination table names the hosts where it runs and where it does not (Windows without the
+  right to create symbolic links: no Developer Mode, not elevated); the skip prints a line that
+  names what was left out; and the PR names where those cells do not run. Missed on vlang branch
+  `os-replace-file` (adversarial round 1, 2026-12-06, 1 of 7 findings): where `os.symlink`
+  fails, all 12 link cells of `replace_file_test.v`, the only test of the documented link
+  behaviour, are skipped and the file still reports OK. Nothing skipped on the review machine,
+  and the runtime skip was not treated as a gate.
 - **An expected value does not come from the function the code uses (rev 137).** For each new or
   changed test, list the calls in its expected values and the calls in the code under test. A call
   on both lists makes the test compare the code with itself. Give the test another source: the
@@ -4526,6 +4563,17 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   Windows check skipped), and the spelling branch that only macOS reaches survived every ext4
   run. Each was caught only because the mutant was run by hand, with the test's own line read,
   before the kill was logged.
+  **A kill under a build flag counts only where a CI job uses that flag (rev 162).** A branch
+  under a compile-time condition other than the system (`freestanding || syscalls`, `$if prod`, a
+  `-d` name, `-gc none`) is reached only by a build with that flag, so a kill there is a
+  per-flag kill, as a kill by a platform-gated test is a per-platform one (rev 101). Search the
+  CI configuration (`.github/workflows`, `ci/`) for the flag and name the job that builds with it.
+  With none, the mutant is a survivor in CI: the PR says that no CI job runs that branch and how
+  it was run by hand (in vlang, `./v -syscalls -stats file_test.v`; `v -syscalls test` stops
+  with "exec not supported in freestanding builds"). Missed on vlang branch `os-replace-file`
+  (adversarial round 1, 2026-12-06, 1 of 7 findings): `bf_rename`'s result set to 0 passed the
+  default run and failed only under `-syscalls`, which no job builds; the pass logged it as
+  "killed under `-syscalls`" and stopped there.
 - **Every input advance is a mutant (rev 104).** In code that scans or parses, delete each
   statement the diff adds that moves the input on (`tok = scan.scan()`, `p.next()`, a
   `lookahead.scan()` whose result is kept), one mutant each. A dropped advance is the commonest
