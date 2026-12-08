@@ -131,6 +131,24 @@ fn (t &T) repo(name string) {
 	g(['checkout', '-q', '-b', 'pr'])
 }
 
+// cloned makes a repository as repo does, with `extra` appended to its skill on `main` when it
+// is not '', and a clone of it, which it makes the current folder. In the clone `origin` is the
+// first repository, with `main` on record as its default branch, and the branch `pr` is cut from
+// `origin/main` with no upstream. It returns the folder of the first repository.
+fn (t &T) cloned(name string, extra string) string {
+	t.repo(name)
+	g(['checkout', '-q', 'main'])
+	if extra != '' {
+		add(skill, extra)
+		commit('extra')
+	}
+	first := t.work + '/' + name
+	g(['clone', '-q', '-c', 'core.autocrlf=false', first, first + '_clone'])
+	os.chdir(first + '_clone') or { panic(err) }
+	g(['checkout', '-q', '--no-track', '-b', 'pr', 'origin/main'])
+	return first
+}
+
 fn (mut t T) check(name string, ok bool, detail string) {
 	t.n++
 	if ok {
@@ -439,6 +457,44 @@ g(['checkout', '-q', 'pr'])
 t.expect('a_line_the_upstream_shortened_since_is_not_this_change', '-', [])
 add(skill, 'not committed\n')
 t.expect('nor_is_it_beside_an_uncommitted_edit', '-', [])
+// With no upstream, in a clone, the change starts where the branch left the default branch of
+// origin, which the clone has on record.
+t.cloned('long_remote', '')
+add(skill, 'k'.repeat(101) + '\n')
+commit('c')
+t.expect('with_no_upstream_a_committed_line_is_compared_with_the_default_branch_of_origin',
+	'-', [
+		long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+	])
+add(skill, 'm'.repeat(102) + '\n')
+t.expect('and_an_uncommitted_line_beside_it_is_counted_too', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+	long_line('skills/a/SKILL.md:3', 102, 'm'.repeat(80)),
+])
+// Without that record the commits are not seen, whatever the branches of origin are called.
+g(['checkout', '-q', '--', skill])
+g(['remote', 'set-head', 'origin', '-d'])
+t.expect('with_no_default_branch_on_record_a_committed_line_is_not_seen', '-', [])
+// An upstream comes first: the long line of the branch this one is stacked on is not its own.
+t.cloned('long_stacked', '')
+g(['checkout', '-q', '--no-track', '-b', 'stack', 'origin/main'])
+add(skill, 'k'.repeat(101) + '\n')
+commit('stack')
+g(['checkout', '-q', '-B', 'pr', 'stack'])
+g(['branch', '-q', '--set-upstream-to=stack'])
+add(skill, 'mine\n')
+commit('c')
+t.expect('an_upstream_comes_before_the_default_branch_of_origin', '-', [])
+// As with an upstream, the change starts where the branch left origin, not at origin as it is.
+moved := t.cloned('long_remote_moved', 'w'.repeat(120) + '\n')
+add(skill, 'mine\n')
+commit('c')
+os.chdir(moved) or { panic(err) }
+put(skill, 'a rule (rev 7)\nshortened on main\n')
+commit('shortened')
+os.chdir(moved + '_clone') or { panic(err) }
+g(['fetch', '-q', 'origin'])
+t.expect('a_line_origin_shortened_since_is_not_this_change', '-', [])
 t.repo('long_lookalikes')
 add(skill, '++ ' + 'h'.repeat(98) + '\n' + 'j'.repeat(101) + '\n' + 'w'.repeat(100) + '\r\n')
 t.expect('an_added_line_that_starts_like_a_header_and_a_line_ending_in_cr', '-', [
@@ -512,6 +568,11 @@ add(md, '| b | B | missed | check |\n')
 commit('other')
 g(['checkout', '-q', 'pr'])
 t.expect('rows_the_upstream_gained_since_are_not_this_change', '-', [])
+t.cloned('unpushed_remote', '')
+add(md, '| b | B | missed | check |\n')
+commit('c')
+t.expect('with_no_upstream_unpushed_rows_are_compared_with_the_default_branch_of_origin',
+	'-', ['corpus copies disagree: ${md} gains 1 row(s), ${js} gains 0 (a new row goes in both)'])
 t.repo('untracked')
 g(['branch', '-q', '--set-upstream-to=main'])
 // The data file leaves the commit and stays in the folder, where git no longer tracks it.

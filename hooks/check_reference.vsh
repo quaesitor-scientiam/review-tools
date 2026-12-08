@@ -199,26 +199,30 @@ fn rev_problems(page string, rev string) []string {
 // a `git diff <commit> -- <files>`, which compares that commit with the files in the folder: the
 // commit where the branch left its upstream, so that the diff holds the unpushed commits and the
 // uncommitted change, staged or not, as one change. When the branch has no upstream, or git finds
-// no such commit, it is `HEAD`, which leaves the uncommitted change alone. It is '' when git is
-// not on PATH.
+// no such commit, it is the commit where the branch left the default branch of `origin`, which a
+// clone has on record as refs/remotes/origin/HEAD. When git finds no such commit either (no
+// remote of that name, or no record), it is `HEAD`, which leaves the uncommitted change alone.
+// It is '' when git is not on PATH.
 fn change_base(root string) string {
-	code, text := git(root, ['merge-base', '@{upstream}', 'HEAD'])
-	if code == -1 {
-		return ''
+	for from in ['@{upstream}', 'refs/remotes/origin/HEAD'] {
+		code, text := git(root, ['merge-base', from, 'HEAD'])
+		if code == -1 {
+			return ''
+		}
+		base := text.trim_space()
+		if code == 0 && base != '' {
+			return base
+		}
 	}
-	base := text.trim_space()
-	if code != 0 || base == '' {
-		return 'HEAD'
-	}
-	return base
+	return 'HEAD'
 }
 
 // corpus_problems returns the problems of the rows this change adds to the corpus: a row of the
 // Markdown table that is not four cells, and a different number of rows gained by the two
 // copies. The change is the one change_base describes: the unpushed commits together with the
-// uncommitted change, or the uncommitted change alone on a branch with no upstream. A diff git
-// cannot make reads as empty: nothing is compared then. With no git on PATH that is the problem
-// it returns.
+// uncommitted change, or the uncommitted change alone where it finds no commit the branch left
+// from. A diff git cannot make reads as empty: nothing is compared then. With no git on PATH
+// that is the problem it returns.
 fn corpus_problems(root string) []string {
 	mut out := []string{}
 	base := change_base(root)
@@ -258,8 +262,8 @@ fn corpus_problems(root string) []string {
 // bytes: its path and line number in the new file and its first 80 characters. A line that is
 // edited is an added line; a long line left as it was is not counted. Like corpus_problems it
 // reads the change change_base describes: the unpushed commits together with the uncommitted
-// change, or the uncommitted change alone on a branch with no upstream. It finds nothing in a
-// file git does not track.
+// change, or the uncommitted change alone where it finds no commit the branch left from. It
+// finds nothing in a file git does not track.
 fn long_line_problems(root string) []string {
 	skills := skill_files(root)
 	if skills.len == 0 {

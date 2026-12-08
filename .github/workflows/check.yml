@@ -34,8 +34,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Track main
-        # check_reference.vsh compares the corpus copies with the upstream of the branch, and skips
-        # the comparison when there is none.
+        # check_reference.vsh measures a change from the upstream of the branch, so this step
+        # gives the branch one.
         run: git checkout -q -b pr-check && git branch --set-upstream-to=origin/main
       # The steps after this one need V.
       - name: Build V
