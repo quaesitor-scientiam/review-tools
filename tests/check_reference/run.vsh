@@ -397,6 +397,48 @@ put('skills/a/notes.md', 'an edit\n')
 t.expect('an_edit_to_another_file_under_skills_keeps_the_committed_lines', '-', [
 	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
 ])
+// The commits and the uncommitted change are one change: an edit of the skill file hides no
+// committed line, staged or not, and its own long line is counted beside it.
+add(skill, 'short\n')
+t.expect('an_uncommitted_skill_edit_keeps_the_committed_lines', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+])
+g(['add', '-A'])
+t.expect('a_staged_skill_edit_keeps_the_committed_lines', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+])
+add(skill, 'm'.repeat(102) + '\n')
+t.expect('a_committed_and_an_uncommitted_line_are_both_counted', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+	long_line('skills/a/SKILL.md:4', 102, 'm'.repeat(80)),
+])
+put(skill, 'a rule (rev 7)\nthe k line, made short\n')
+t.expect('a_committed_line_that_an_uncommitted_edit_shortens_is_gone', '-', [])
+// With no upstream only the uncommitted change is seen, beside a commit or not.
+t.repo('long_no_upstream')
+add(skill, 'k'.repeat(101) + '\n')
+commit('c')
+add(skill, 'n'.repeat(103) + '\n')
+t.expect('with_no_upstream_only_the_uncommitted_line_is_counted', '-', [
+	long_line('skills/a/SKILL.md:3', 103, 'n'.repeat(80)),
+])
+// The change starts where the branch left its upstream, not at the upstream as it is now: a long
+// line that both had, and that the upstream has shortened since, is no line of this change.
+t.repo('long_main_moved')
+g(['checkout', '-q', 'main'])
+add(skill, 'w'.repeat(120) + '\n')
+commit('long on main')
+g(['checkout', '-q', '-B', 'pr', 'main'])
+g(['branch', '-q', '--set-upstream-to=main'])
+add(skill, 'mine\n')
+commit('c')
+g(['checkout', '-q', 'main'])
+put(skill, 'a rule (rev 7)\nshortened on main\n')
+commit('shortened')
+g(['checkout', '-q', 'pr'])
+t.expect('a_line_the_upstream_shortened_since_is_not_this_change', '-', [])
+add(skill, 'not committed\n')
+t.expect('nor_is_it_beside_an_uncommitted_edit', '-', [])
 t.repo('long_lookalikes')
 add(skill, '++ ' + 'h'.repeat(98) + '\n' + 'j'.repeat(101) + '\n' + 'w'.repeat(100) + '\r\n')
 t.expect('an_added_line_that_starts_like_a_header_and_a_line_ending_in_cr', '-', [
@@ -455,9 +497,12 @@ commit('c')
 t.expect('no_upstream_compares_nothing', '-', [])
 g(['branch', '-q', '--set-upstream-to=main'])
 t.expect('unpushed_commits_are_compared_with_the_upstream', '-', ['corpus copies disagree: ${md} gains 1 row(s), ${js} gains 0 (a new row goes in both)'])
-// An uncommitted change of either copy is what is compared, in place of the commits.
+// An uncommitted change of either copy is compared together with the commits: the row the
+// commit gave the table and the row the edit gives the data are one row in both.
 put(js, js_head + js_row + js_row + js_tail)
-t.expect('an_uncommitted_change_is_compared_in_place_of_the_commits', '-', ['corpus copies disagree: ${md} gains 0 row(s), ${js} gains 1 (a new row goes in both)'])
+t.expect('an_uncommitted_change_is_compared_together_with_the_commits', '-', [])
+add(md, '| c | C | missed | check |\n')
+t.expect('a_committed_and_an_uncommitted_row_are_both_counted', '-', ['corpus copies disagree: ${md} gains 2 row(s), ${js} gains 1 (a new row goes in both)'])
 t.repo('main_moved')
 g(['branch', '-q', '--set-upstream-to=main'])
 add('README.md', 'x\n')

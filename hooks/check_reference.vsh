@@ -195,20 +195,38 @@ fn rev_problems(page string, rev string) []string {
 	return out
 }
 
+// change_base returns the commit that the change of the checkout at `root` is measured from, for
+// a `git diff <commit> -- <files>`, which compares that commit with the files in the folder: the
+// commit where the branch left its upstream, so that the diff holds the unpushed commits and the
+// uncommitted change, staged or not, as one change. When the branch has no upstream, or git finds
+// no such commit, it is `HEAD`, which leaves the uncommitted change alone. It is '' when git is
+// not on PATH.
+fn change_base(root string) string {
+	code, text := git(root, ['merge-base', '@{upstream}', 'HEAD'])
+	if code == -1 {
+		return ''
+	}
+	base := text.trim_space()
+	if code != 0 || base == '' {
+		return 'HEAD'
+	}
+	return base
+}
+
 // corpus_problems returns the problems of the rows this change adds to the corpus: a row of the
 // Markdown table that is not four cells, and a different number of rows gained by the two
-// copies. It compares the uncommitted change, or the unpushed commits when the two files have
-// none. A branch with no upstream has no such diff, and a diff git cannot make reads as empty:
-// nothing is compared then. With no git on PATH that is the problem it returns.
+// copies. The change is the one change_base describes: the unpushed commits together with the
+// uncommitted change, or the uncommitted change alone on a branch with no upstream. A diff git
+// cannot make reads as empty: nothing is compared then. With no git on PATH that is the problem
+// it returns.
 fn corpus_problems(root string) []string {
 	mut out := []string{}
-	code, dirty := git(root, ['status', '--porcelain', '--untracked-files=no', '--', md_rel, js_rel])
-	if code == -1 {
+	base := change_base(root)
+	if base == '' {
 		return ['git is not on PATH, so the corpus rows were not compared']
 	}
-	range := if dirty != '' { 'HEAD' } else { '@{upstream}...HEAD' }
-	_, md_diff := git(root, ['diff', range, '--', md_rel])
-	_, js_diff := git(root, ['diff', range, '--', js_rel])
+	_, md_diff := git(root, ['diff', base, '--', md_rel])
+	_, js_diff := git(root, ['diff', base, '--', js_rel])
 	mut md_net := 0
 	for line in md_diff.split('\n') {
 		if is_row(line, '+') {
@@ -239,22 +257,20 @@ fn corpus_problems(root string) []string {
 // `root` (skill_files) and that has more than `line_limit` characters, counted as characters, not
 // bytes: its path and line number in the new file and its first 80 characters. A line that is
 // edited is an added line; a long line left as it was is not counted. Like corpus_problems it
-// reads the uncommitted change, or the unpushed commits when no skill file has one, and finds
-// nothing on a branch with no upstream or in a file git does not track.
+// reads the change change_base describes: the unpushed commits together with the uncommitted
+// change, or the uncommitted change alone on a branch with no upstream. It finds nothing in a
+// file git does not track.
 fn long_line_problems(root string) []string {
 	skills := skill_files(root)
 	if skills.len == 0 {
 		return []
 	}
-	mut status_args := ['status', '--porcelain', '--untracked-files=no', '--']
-	status_args << skills
-	code, dirty := git(root, status_args)
-	if code == -1 {
+	base := change_base(root)
+	if base == '' {
 		return ['git is not on PATH, so the lines added to the skills were not measured']
 	}
-	range := if dirty != '' { 'HEAD' } else { '@{upstream}...HEAD' }
 	mut diff_args := ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/',
-		range, '--']
+		base, '--']
 	diff_args << skills
 	_, diff := git(root, diff_args)
 	mut out := []string{}
