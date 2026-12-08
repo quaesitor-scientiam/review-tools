@@ -1,0 +1,54 @@
+== git log -1 3490a2fa
+ssa: keep untyped integer literals from widening narrow native arithmetic
+
+On -native, `u32(x) - 1` was widened to i64 because the untyped literal 1
+counted as a 64-bit operand. `(u32(x ^ y) - 1) >> 31` then returned -1
+instead of 1, breaking crypto.subtle.constant_time_byte_eq/compare (and
+hmac.equal, ed25519 checks) under -native. An untyped literal now takes
+the other operand's type, matching the checker and the C backend.
+
+== git show --stat 3490a2fa
+3490a2fa
+
+ .../gen/amd64/native_untyped_literal_width_test.v  | 57 ++++++++++++++++++++++
+ vlib/v/ssa/builder.v                               | 10 +++-
+ 2 files changed, 65 insertions(+), 2 deletions(-)
+== test functions in the reviewed test
+17:// `u32(x) - 1` to i64 broke crypto.subtle's constant-time helpers on -native.
+18:fn test_native_untyped_literal_does_not_widen_narrow_arithmetic() {
+19:	$if linux && amd64 {
+29:    return int((u32(x ^ y) - 1) >> 31)
+47:    big := i64(1) << 40
+== blob of the reviewed amd64 test
+b4e32b59c293cd3b173d1912ea72fe0628098fd3
+== arm64 backend imports v.ssa at 3490a2fa
+3490a2fa:vlib/v/gen/arm64/atomic.v:3:import v.ssa
+3490a2fa:vlib/v/gen/arm64/c_abi_boundary_test.v:3:import v.ssa
+3490a2fa:vlib/v/gen/arm64/cshim.v:3:import v.ssa
+3490a2fa:vlib/v/gen/arm64/export_abi.v:3:import v.ssa
+3490a2fa:vlib/v/gen/arm64/gen.v:3:import v.ssa
+== global_constant_type at 3490a2fa
+sed: -e expression #1, char 1: unknown command: `,'
+== i8/i16 fit probe (checker, vbase)
+builder error:
+==================
+Boehm GC library `/home/gumpy/vrev/voldhead/thirdparty/tcc/lib/libgc.a` was not found.
+Reinstall V to restore its bundled libraries, or pass `-d use_bundled_libgc` to build GC from source.
+To compile without garbage collection, pass `-gc none`.
+== Mac amd64 test file run on arm64: blob b4e32b59c293cd3b173d1912ea72fe0628098fd3
+== global_constant_type at 3490a2fa
+1732:fn (mut b Builder) global_constant_type(id flat.NodeId) TypeID {
+fn (mut b Builder) global_constant_type(id flat.NodeId) TypeID {
+	if b.tc != unsafe { nil } {
+		return b.ssa_type_from_checker_type(b.tc.resolve_type(id))
+	}
+	node := b.a.nodes[int(id)]
+	if node.kind == .cast_expr {
+		return b.resolve_type(node.source_value_id())
+== i8/i16 fit probe (checker, vbase)
+i8(3) + -128: i8
+i8(3) + -129: int
+i8(3) + 127: i8
+i8(3) + 128: int
+i16(3) + -5: i16
+i16(3) + -40000: int

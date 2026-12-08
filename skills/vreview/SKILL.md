@@ -89,6 +89,29 @@ memory, because memory does not sync.
    the unlocked folder listing were patched one window per round (a root moved aside, a
    folder replaced, a root created, a second wipe), and other accounts' objects one kind per
    round (lock files, entries, junk, siblings), while no rule asked for a wipe-wide lock.
+   **Every confirmed adversarial finding teaches this skill, and a blind pass shows it (rev
+   164).** When an adversarial round closes, each confirmed finding gets, besides its code fix,
+   a change here that catches its class next time: a bullet under the angle the corpus row names,
+   a sharper wording of the bullet that should have caught it, or a detector, with its corpus
+   row. "An existing rule covers it" is a row and a sharper wording, never no change. Before the
+   change's PR, a subagent that is told nothing of the findings runs `/vreview` from the changed
+   skill (the worktree's `SKILL.md`, read from disk) on the commit the round reviewed, and its
+   report is compared with the confirmed list, one row per finding: caught, with the passage of
+   the report that names it, or missed. A finding reported in part (the defect named, with a
+   run, and one of its contexts or causes not) is a row that says what was left out, and it
+   counts as caught only on the user's decision; otherwise it is missed. On vlang branch
+   `native-untyped-literal-width` the user counted three such rows as caught.
+   A missed finding means the change does not catch it yet:
+   rework it and run the blind pass again, and say in each report and in the PR which findings it
+   still misses. A missed finding is never closed as taught. A finding that this rule sorts as a
+   disclosed limit (code that approximates another tool) still gets its corpus row, and a
+   `/vreview` change where one would have caught it. The PR body carries the table. Standing rule
+   from the user (2026-12-05: "any findings found by adversarial reviews should be fixed in
+   vreview", and "vreview teaching should confirm it can match the findings by adversarial
+   reviews"), first applied to vlang branch
+   `native-untyped-literal-width` (adversarial round 1, 8 confirmed in 3 classes; a blind pass with
+   this rev's rules, by an agent told nothing of them, reported all 8, three of them in part; the
+   PR has the rows).
 4. **A row that can be run is run (rev 107).** When a required table says what the program
    does with an object, an account, a second copy of itself or a changed line, and the
    program can be started, the cell comes from a run, not from reading the code. The
@@ -1283,6 +1306,37 @@ platform makes this wrong?
   (`(conv)(.yy)`, `mk()(.yy)`, `fs[0](.yy)`), and no row put a grouping `(` between the call
   and the shorthand. In `conv((.yy))` the innermost bracket is the grouping one, so the
   shorthand took the enum of the enclosing return or assignment.
+- **A predicate that names a kind of operand gets a row for every spelling of that kind (rev
+  164).** A change that treats an operand by what it is (`is_integer_literal_expr`, "is a
+  constant", "is untyped", "is a temporary") is a claim about every expression the language
+  gives that kind, not only about the node kinds the predicate tests. Derive the list from the
+  language and its checker, not from the predicate's body, and add the typed neighbours that
+  look alike. The checker decides the kind, so ask it: print `typeof(...)` of each spelling on
+  base, alone and beside each operand type the change handles. The cases below are what such
+  runs printed on V 704ce5b0; they are examples, not a complete list. An untyped integer: a
+  literal, a parenthesised or signed literal, an expression of literals (`1 + 1` and `1 << 2` are
+  both `int literal`), and a named `const` with an untyped value. Beside an operand the result
+  takes the operand's type (`x + (1 + 1)` and `x + one` with `x` u8 are u8; `w + (1 << 2)` with
+  `w` u32 is u32), except where the checker makes it `int`: beside an 8- or 16-bit operand, a
+  shift or bitwise expression of literals (`x + (1 << 2)`, `x + (8 >> 1)`, `x + (7 & 3)`,
+  `x + (7 | 1)`, `x + (7 ^ 1)` and `x + (~1)` are `int`, and so is a shift beside u16 or i8,
+  while `x + (2 * 3)`, `x + (7 % 3)` and `x + (3 - 1)` are u8) and a literal outside the
+  operand type's range, below its
+  minimum (for u8 and u16 any negative literal) or above its maximum (`u8(255) + -1`, `x + 256`,
+  `i8(3) + -129` and `i8(3) + 128` are `int`; `i8(3) + -128` is `i8`, and `u32(7) + -1` is
+  `u32`). Its neighbours are typed: `sizeof(T)` and `__offsetof` are u32, a character literal is
+  a rune, an enum value has its enum's type, and a literal under a cast has the cast's type.
+  Give each spelling and each neighbour a run on base, head and the reference build (for a
+  backend, the C backend). A spelling the predicate misses where the change meant to cover it is a
+  finding (a fix applied to part of its sites), regression or not; a spelling deliberately
+  left out is named in the commit text.
+  Missed on vlang branch `native-untyped-literal-width` (adversarial round 1, 2026-12-05,
+  found by 3 lenses, 3 of 3 refuters each): the fix stopped an untyped literal from widening
+  `u32(x) - 1` on `-native`, but `const one = 1` and `sizeof(u8)` in the same place still widened
+  it (`(u32(0) - one) >> 31` gave 4294967295 on base and head, 1 under the C backend). The
+  sibling branch for 32-bit targets coerces every non-literal operand to its checker type when
+  the builder has the checker (the driver passes it); the 64-bit branch reads the width of the
+  value built, and `sizeof` is built as an `i64` constant.
 
 ### Angle B — Removed-behavior audit
 For every line the diff **deletes or replaces**: name the invariant it enforced,
@@ -4522,6 +4576,44 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the machine the review ran on, and `vlib/builtin/linux_bare/bf.v` states the difference in
   a comment. The rev 138 bullet above was written from the same branch the same day and
   names struct fields and backends, not constants and targets.
+- **A change to how a backend computes a value gets an operand table against the reference
+  backend and base (rev 164).** For a diff that changes how a compiler backend picks a type,
+  width, sign or rounding for an operation, generate the table, do not pick cases: every operand
+  type (each width and sign), each operand position (left, right, both), each operand spelling
+  of Angle A's rev 164 bullet, and each context the result is used in (assigned, returned,
+  passed, compared, shifted, used as an index or as an operand of other arithmetic, each into a
+  slot of the same, a wider and a narrower type, and inside a cast to a wider and to a narrower
+  type). Run every row on base, on head and on the reference build (in vlang the C backend,
+  `v run`), and give each row a test row: a row with no test is a gap the pass reports. A row
+  where base agreed with the reference and head does not is a finding and
+  blocking, also when head agrees with the checker's type: say which meaning the change chose
+  and ask the user when it differs from what users got before. A commit or PR sentence that the
+  change "matches" the checker or another backend is checked against the whole table (rev 150).
+  Missed on vlang branch `native-untyped-literal-width` (adversarial round 1, 2026-12-05, 4
+  findings from the robustness and sibling-parity lenses and a rerun of the correctness lens, 3
+  of 3 refuters each): the fix computed a u8 or u16 operand with a literal at its own width, so
+  on `-native` `int(c - 48)` with `c` u8 47 gave 255 and with `c` u16 47 gave 65535, where base
+  and the C backend gave -1, and `i64(x + 1)` with `x` 255 gave 0 where both gave 256. With no
+  cast at all, `x + 1` passed to an `i64` parameter or returned as `i64` gave 0, `1000 + (x +
+  1)` gave 1000, and `arr[x + 1]` read element 0 instead of 256. The test's casts
+  (`int((u32(x ^ y) - 1) >> 31)`, `u32(x ^ y)`, `i64(1)`) held no u8 or u16 operand and a
+  literal in a wider slot or under a widening cast. Sharpens "Compare base and head on
+  variations", which asks for shapes written by hand, not a generated table of operands and
+  uses.
+- **A rule in a layer several targets share is tested on each target (rev 164).** When the
+  changed code is shared by targets the tests split up (an SSA builder that the amd64 and the
+  arm64 backends both lower, a C emitter used for each OS), list the targets that reach the line
+  and the test that covers it on each. A test gated to one target (`$if linux && amd64`) is a row
+  for that target only; the others need a test that runs there, or a target-independent test of
+  the shared layer, or the user's decision. Run the bug and the fix on each target this machine
+  or a reachable one has (an SSH host counts): a bug the gated test was written for may exist on
+  the others too. Missed on vlang branch `native-untyped-literal-width` (adversarial round 1,
+  2026-12-05, 3 of 3 refuters): the width rule lives in `vlib/v/ssa/builder.v`, which the arm64
+  backend uses too, and its only test ran under `$if linux && amd64`; on macOS arm64 it passed
+  with 0 asserts, and a probe built with `-b arm64` from base on the same Mac printed
+  `byte_eq(3, 3)` as -1 (1 under the C backend and with the reworked fix).
+  Sharpens the rev 101 and rev 140 bullets, which named platforms and C constants, not targets
+  of a shared layer.
 - **The checks the project requires are run to the end in every round (rev 134).** Read the
   reviewed project's own guide (`AGENTS.md`, `CONTRIBUTING.md`) and its CI configuration, list
   the checks they require for the changed area, and run each one on the code the round ends
@@ -5075,7 +5167,9 @@ the review.
 7. **A draft rule that a blind rerun does not apply is not kept (rev 130).** When a blind
    `/vreview` of the state that missed a defect, run with a draft rule or detector in place, still
    does not find it, do not add more rule text: drop the draft, log the row with "None new", and
-   put the hard rule 3 design question to the user (a change that removes the class). Missed on
+   put the hard rule 3 design question to the user (a change that removes the class). A finding
+   of an adversarial round is the exception: hard rule 3 says what is done with it (rev 164).
+   Missed on
    vlang/v#31407 (adversarial round 139, 2026-11-22): a draft advice ledger was retested blind
    twice, the second time with a detector that listed every fixture printing each fix text, and
    neither review applied the advice to a fixture; removing the advice from the diagnostic ended

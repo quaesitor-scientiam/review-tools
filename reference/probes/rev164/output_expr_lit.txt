@@ -1,0 +1,25 @@
+# expr_lit.v (WSL Ubuntu, amd64)
+## base 704ce5b0, -b amd64
+type x + (1 + 1), x u8: u8
+type x + (1 << 2), x u8: int
+control sub_lit (u32(x) - 2) >> 31, x 0: 4294967295
+control sub_one (u32(x) - one) >> 31, x 0: 4294967295
+sub_infix (u32(x) - (1 + 1)) >> 31, x 0: 4294967295
+sub_shift (u32(x) - (1 << 1)) >> 31, x 0: 4294967295
+exit=0
+## reviewed 3490a2fa, -b amd64
+type x + (1 + 1), x u8: u8
+type x + (1 << 2), x u8: int
+control sub_lit (u32(x) - 2) >> 31, x 0: 1
+control sub_one (u32(x) - one) >> 31, x 0: 4294967295
+sub_infix (u32(x) - (1 + 1)) >> 31, x 0: 4294967295
+sub_shift (u32(x) - (1 << 1)) >> 31, x 0: 4294967295
+exit=0
+## C backend of base
+type x + (1 + 1), x u8: u8
+type x + (1 << 2), x u8: int
+control sub_lit (u32(x) - 2) >> 31, x 0: 1
+control sub_one (u32(x) - one) >> 31, x 0: 1
+sub_infix (u32(x) - (1 + 1)) >> 31, x 0: 1
+sub_shift (u32(x) - (1 << 1)) >> 31, x 0: 1
+exit=0

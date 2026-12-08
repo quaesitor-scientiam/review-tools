@@ -311,7 +311,12 @@ new enforcement), and any new rule with its reference page entry (subtitle rev, 
 angle card and panel), as `/vreview` Phase R step 6 and the plugin's `CONTRIBUTING.md`
 require. Before
 writing a rule, grep the skill for it: most misses come from a rule that exists and wasn't
-applied, which is a row, not a new rule.
+applied, which is a row and a sharper wording of that rule, not a new rule.
+
+**Every confirmed finding teaches `/vreview`, and a blind pass shows it (rev 164).** When the
+round closes, each confirmed finding gets, besides its code fix, a `/vreview` change and the blind
+pass that shows it. `/vreview` hard rule 3 holds the rule and its steps; follow it from there.
+Standing rule from the user, 2026-12-05.
 
 ## Maintenance — where this skill lives
 

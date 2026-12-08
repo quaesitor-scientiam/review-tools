@@ -164,6 +164,11 @@ fn no_item(rev string) string {
 	return "no page item marked '(rev ${rev})': an angle card check-item and angleData panel entry per new bullet, or a Phase R <li> for a process rule"
 }
 
+// long_line returns the line printed for an added skill line of `n` characters at `where`.
+fn long_line(where string, n int, start string) string {
+	return '${where} is ${n} characters, over the 100 an added line of a skill may have: ${start}'
+}
+
 mut t := T{}
 t.work = os.join_path(os.vtmp_dir(), 'check_reference_test_${os.getpid()}').replace('\\', '/')
 os.rmdir_all(t.work) or {}
@@ -340,6 +345,65 @@ t.expect('each_line_with_a_dollar_and_a_digit', '-', [
 		'é'.repeat(70) + ' $1 zzzzzz',
 ])
 
+println('long lines added to a skill')
+t.repo('long_added')
+add(skill, 'x'.repeat(101) + '\n' + 'y'.repeat(100) + '\n' + 'é'.repeat(101) + '\n' +
+	'é'.repeat(100) + '\n')
+add(html, '<p>' + 'z'.repeat(150) + '</p>\n')
+t.expect('an_added_line_over_100_characters_counted_as_characters', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'x'.repeat(80)),
+	long_line('skills/a/SKILL.md:4', 101, 'é'.repeat(80)),
+])
+t.repo('long_hunks')
+put(skill, 'a rule (rev 7)\nl2\nl3\nl4\nl5\n')
+commit('lines')
+put(skill, 'a rule (rev 7)\nl2\n' + 'c'.repeat(101) + '\nl4\nl5\n' + 'd'.repeat(102) + '\n')
+t.expect('the_line_number_in_each_hunk', '-', [
+	long_line('skills/a/SKILL.md:3', 101, 'c'.repeat(80)),
+	long_line('skills/a/SKILL.md:6', 102, 'd'.repeat(80)),
+])
+t.repo('long_on_base')
+put(skill, 'a rule (rev 7)\n' + 'w'.repeat(120) + '\n')
+commit('long')
+add(skill, 'short\n')
+t.expect('a_long_line_already_on_base_is_not_counted', '-', [])
+put(skill, 'a rule (rev 7)\n' + 'v'.repeat(120) + '\nshort\n')
+t.expect('a_long_line_that_is_edited_is_an_added_line', '-', [
+	long_line('skills/a/SKILL.md:2', 120, 'v'.repeat(80)),
+])
+t.repo('long_places')
+put('skills/b/SKILL.md', 'b\n')
+put('skills/a/deep/SKILL.md', 'deep\n')
+commit('more skills')
+add('skills/b/SKILL.md', 'q'.repeat(101) + '\n')
+add('skills/a/deep/SKILL.md', 'r'.repeat(101) + '\n')
+add(skill, 'p'.repeat(101) + '\n')
+t.expect('every_skill_file_and_only_skill_files', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'p'.repeat(80)),
+	long_line('skills/b/SKILL.md:2', 101, 'q'.repeat(80)),
+])
+t.repo('long_committed')
+add(skill, 'k'.repeat(101) + '\n')
+commit('c')
+t.expect('a_committed_line_with_no_upstream_is_not_seen', '-', [])
+g(['branch', '-q', '--set-upstream-to=main'])
+t.expect('a_committed_line_is_compared_with_the_upstream', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+])
+// An uncommitted edit to another file of the skills folder is no edit of a skill file.
+put('skills/a/notes.md', 'notes\n')
+commit('notes')
+put('skills/a/notes.md', 'an edit\n')
+t.expect('an_edit_to_another_file_under_skills_keeps_the_committed_lines', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'k'.repeat(80)),
+])
+t.repo('long_lookalikes')
+add(skill, '++ ' + 'h'.repeat(98) + '\n' + 'j'.repeat(101) + '\n' + 'w'.repeat(100) + '\r\n')
+t.expect('an_added_line_that_starts_like_a_header_and_a_line_ending_in_cr', '-', [
+	long_line('skills/a/SKILL.md:2', 101, '++ ' + 'h'.repeat(77)),
+	long_line('skills/a/SKILL.md:3', 101, 'j'.repeat(80)),
+])
+
 println('the corpus, uncommitted')
 t.repo('row_both')
 add(md, '| b | B | missed | check |\n')
@@ -465,12 +529,16 @@ if is_windows {
 	os.setenv('PATH', path, true)
 }
 
-// With no git to start, the check says that the corpus was not compared. (No node there either.)
+// With no git to start, the check says that the skill lines were not measured and the corpus
+// was not compared. (No node there either.)
 t.repo('no_git')
 os.mkdir_all(t.work + '/empty') or { panic(err) }
 all_path := os.getenv('PATH')
 os.setenv('PATH', t.work + '/empty', true)
-t.expect('no_git_on_path', '-', ['git is not on PATH, so the corpus rows were not compared'])
+t.expect('no_git_on_path', '-', [
+	'git is not on PATH, so the lines added to the skills were not measured',
+	'git is not on PATH, so the corpus rows were not compared',
+])
 os.setenv('PATH', all_path, true)
 if has_node && !is_windows && os.getuid() != 0 {
 	// What node writes on stderr is a problem too: here it cannot read the page.

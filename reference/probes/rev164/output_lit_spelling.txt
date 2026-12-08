@@ -1,0 +1,16 @@
+# lit_spelling.v (WSL Ubuntu, amd64)
+## base 704ce5b0, -b amd64
+lit_cast (u32(0) - one) >> 31 = 4294967295
+lit_cast_sizeof (u32(0) - sizeof(u8)) >> 31 = 4294967295
+param (x - one) >> 31, x u32 0 = 4294967295
+exit=0
+## reviewed 3490a2fa, -b amd64
+lit_cast (u32(0) - one) >> 31 = 4294967295
+lit_cast_sizeof (u32(0) - sizeof(u8)) >> 31 = 4294967295
+param (x - one) >> 31, x u32 0 = 4294967295
+exit=0
+## C backend of base
+lit_cast (u32(0) - one) >> 31 = 1
+lit_cast_sizeof (u32(0) - sizeof(u8)) >> 31 = 1
+param (x - one) >> 31, x u32 0 = 1
+exit=0

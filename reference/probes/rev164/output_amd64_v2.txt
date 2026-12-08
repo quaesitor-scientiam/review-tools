@@ -1,0 +1,123 @@
+== -native, vbase = base (704ce5b0)
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = -1
+int(c - 48), c 47 = -1
+int(h - 48), h u16 47 = -1
+h + 1 returned as i64, h u16 65535 = 65536
+i64(x + 1), x 255 = 256
+u16(x * 2), x 200 = 400
+x + 1 passed to i64, x 255 = 256
+x + 1 returned as i64, x 255 = 256
+1000 + (x + 1), x 255 = 1256
+arr[x + 1], x 255 = 256
+(u32(0) - one) >> 31 = 4294967295
+(u32(0) - sizeof(u8)) >> 31 = 4294967295
+== -native, voldhead = reviewed commit (3490a2fa)
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = 1
+int(c - 48), c 47 = 255
+int(h - 48), h u16 47 = 65535
+h + 1 returned as i64, h u16 65535 = 0
+i64(x + 1), x 255 = 0
+u16(x * 2), x 200 = 144
+x + 1 passed to i64, x 255 = 0
+x + 1 returned as i64, x 255 = 0
+1000 + (x + 1), x 255 = 1000
+arr[x + 1], x 255 = 0
+(u32(0) - one) >> 31 = 4294967295
+(u32(0) - sizeof(u8)) >> 31 = 4294967295
+== -native, vnative = PR 1 (3490a2fa + uncommitted builder.v 194197e59e37) (3490a2fa)
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = 1
+int(c - 48), c 47 = -1
+int(h - 48), h u16 47 = -1
+h + 1 returned as i64, h u16 65535 = 65536
+i64(x + 1), x 255 = 256
+u16(x * 2), x 200 = 400
+x + 1 passed to i64, x 255 = 256
+x + 1 returned as i64, x 255 = 256
+1000 + (x + 1), x 255 = 1256
+arr[x + 1], x 255 = 256
+(u32(0) - one) >> 31 = 4294967295
+(u32(0) - sizeof(u8)) >> 31 = 4294967295
+== C backend, ~/vrev/vbase
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = 1
+int(c - 48), c 47 = -1
+int(h - 48), h u16 47 = -1
+h + 1 returned as i64, h u16 65535 = 65536
+i64(x + 1), x 255 = 256
+u16(x * 2), x 200 = 400
+x + 1 passed to i64, x 255 = 256
+x + 1 returned as i64, x 255 = 256
+1000 + (x + 1), x 255 = 1256
+arr[x + 1], x 255 = 256
+(u32(0) - one) >> 31 = 1
+(u32(0) - sizeof(u8)) >> 31 = 1
+== checker types, ~/vrev/vbase
+x + 1: u8
+x + one: u8
+x + (1): u8
+u8(255) + -1: int
+u16(3) + -1: int
+u32(7) + -1: u32
+sizeof(u8): u32
+__offsetof(S, b): u32
+`a`: rune
+Color.red: Color
+u16(1): u16
+u8(255) + -1 (cast form): int
+x + 255: u8
+x + 256: int
+x * 300: int
+i8(3) + -1: i8
+i8(3) + 200: int
+i16(3) + 40000: int
+u16(3) + 65536: int
+u32(7) + 4294967296: u32
+== code at 3490a2fa (voldhead)
+1819:		.sizeof_expr {
+11585:		.sizeof_expr {
+15084:		if arg.kind == .sizeof_expr && arg.children_count > 0 {
+		.sizeof_expr {
+			if node.children_count > 0 {
+				operand := b.a.child(&node, 0)
+				return b.sizeof_type_name(b.checked_expr_type_name(operand))
+			}
+			return b.sizeof_type_name(node.source_value_id())
+		}
+		.selector {
+			if node.value == 'len' && node.children_count > 0 {
+				base := b.a.child_node(&node, 0)
+				if base.kind == .array_literal {
+					return base.children_count
+				}
+				if base.kind == .ident {
+					if expr_id := b.lookup_const_expr(base.value) {
+						expr := b.a.nodes[int(expr_id)]
+						if expr.kind == .array_literal || expr.kind == .array_init {
+-- 64-bit branch reads value_type:
+13622:				lhs_value_type := b.value_type(lhs)
+== the reviewed test gate
+19:	$if linux && amd64 {
+== build_expr .sizeof_expr at 3490a2fa, vlib/v/ssa/builder.v:11585
+		.sizeof_expr {
+			mut size := 0
+			operand_text := node.value_text()
+			if node.children_count > 0 {
+				operand := b.a.child(&node, 0)
+				// sizeof uses the operand's type without evaluating its value.
+				size = b.sizeof_type_name(b.checked_expr_type_name(operand))
+			} else if type_name_source_id := b.var_type_names.type_id(operand_text) {
+				type_name_source_id_2 := type_name_source_id
+
+				size = b.sizeof_type_name(type_name_source_id_2)
+			} else if addr := b.vars.get(operand_text) {
+				size = b.m.type_size(b.deref_type(addr))
+			} else {
+				size = b.sizeof_type_name(node.source_value_id())
+			}
+			return b.m.get_or_add_const(b.i64_type, '${size}')
+		}
+== Mac PR 1 builder.v blob
+Mac ~/vrev_scratch/v builder.v blob 194197e59e37

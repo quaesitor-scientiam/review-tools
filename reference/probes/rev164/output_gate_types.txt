@@ -1,0 +1,48 @@
+# checker types, base vlang 704ce5b0 (WSL Ubuntu, amd64), C backend
+$ v run gate4_types.v
+i8(3) + -1: i8
+u8(3) + -1: int
+i8(3) + -200: int
+i8(3) + -128: i8
+i8(3) + -129: int
+i16(3) + -40000: int
+i16(3) + -5: i16
+i32(3) + 3000000000: i32
+exit=0
+$ v run gate5_types.v
+/tmp/tmp.dw347EhADc/gate5_types.v:16:35: error: shift count for type `u8` too large (maximum: 7 bits)
+   14 |     println('x - 256: ${typeof(x - 256).name}')
+   15 |     println('x & 256: ${typeof(x & 256).name}')
+   16 |     println('x << 300: ${typeof(x << 300).name}')
+      |                                      ~~~
+   17 |     println('x >> 300: ${typeof(x >> 300).name}')
+   18 |     println('x % 256: ${typeof(x % 256).name}')
+/tmp/tmp.dw347EhADc/gate5_types.v:17:35: error: shift count for type `u8` too large (maximum: 7 bits)
+   15 |     println('x & 256: ${typeof(x & 256).name}')
+   16 |     println('x << 300: ${typeof(x << 300).name}')
+   17 |     println('x >> 300: ${typeof(x >> 300).name}')
+      |                                      ~~~
+   18 |     println('x % 256: ${typeof(x % 256).name}')
+   19 |     println('256 + x: ${typeof(256 + x).name}')
+exit=1
+$ v run gate5_types_b.v
+control x + 255: u8
+control x + 256: int
+x + -255: int
+x + -0: u8
+x + +1: u8
+x - 256: int
+x & 256: int
+x % 256: int
+256 + x: int
+h + 65535: u16
+h + 65536: int
+h + -65535: int
+s + 32767: i16
+s + 32768: int
+s + -32768: i16
+s + -32769: int
+x + 0x100: int
+x + (256): int
+x + one: u8
+exit=0

@@ -1,0 +1,41 @@
+Darwin arm64
+== -b arm64, ~/vrev_scratch/base (704ce5b037, ?? build.log )
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = -1
+int(c - 48), c 47 = -1
+i64(x + 1), x 255 = 256
+u16(x * 2), x 200 = 400
+x + 1 passed to i64, x 255 = 256
+x + 1 returned as i64, x 255 = 256
+1000 + (x + 1), x 255 = 1256
+arr[x + 1], x 255 = 256
+(u32(0) - one) >> 31 = 4294967295
+(u32(0) - sizeof(u8)) >> 31 = 4294967295
+== -b arm64, ~/vrev_scratch/v (8e9ebdc2e8,  M vlib/v/ssa/builder.v ?? build.log ?? vlib/v/gen/arm64/native_untyped_literal_width_test.v ?? vlib/v/ssa/native_literal_width_test.v )
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = 1
+int(c - 48), c 47 = -1
+i64(x + 1), x 255 = 256
+u16(x * 2), x 200 = 400
+x + 1 passed to i64, x 255 = 256
+x + 1 returned as i64, x 255 = 256
+1000 + (x + 1), x 255 = 1256
+arr[x + 1], x 255 = 256
+(u32(0) - one) >> 31 = 4294967295
+(u32(0) - sizeof(u8)) >> 31 = 4294967295
+== C backend, ~/vrev_scratch/base
+byte_eq(3, 4) = 0
+byte_eq(3, 3) = 1
+int(c - 48), c 47 = -1
+i64(x + 1), x 255 = 256
+u16(x * 2), x 200 = 400
+x + 1 passed to i64, x 255 = 256
+x + 1 returned as i64, x 255 = 256
+1000 + (x + 1), x 255 = 1256
+arr[x + 1], x 255 = 256
+(u32(0) - one) >> 31 = 1
+(u32(0) - sizeof(u8)) >> 31 = 1
+== amd64-gated test on arm64, ~/vrev_scratch/v
+     OK    [1/1]     0.001 ms     0 asserts | main.test_native_untyped_literal_does_not_widen_narrow_arithmetic()
+     Summary for running V tests in "native_untyped_literal_width_test.v": 1 passed, 1 total. Elapsed time: 0.013 ms.
+Summary for all V _test.v files: 1 passed, 1 total. Elapsed time: 1947 ms, on 1 job. Comptime: 0 ms. Runtime: 1946 ms.

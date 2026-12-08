@@ -36,6 +36,9 @@ fourth word of the skill's arguments when it loads, so `ret $4` reached the read
 (rev 105). Say it in words (`a ret with a byte count`). `$ARGUMENTS` is meant and is fine. The
 check script flags the pattern.
 
+A line you add to `skills/<name>/SKILL.md` has at most 100 characters; the check script flags a
+longer one among the lines git tracks. Lines already longer are left as they are (rev 164).
+
 ## 3. The page: `reference/code-review-reference.html`
 
 All four parts, every rev:

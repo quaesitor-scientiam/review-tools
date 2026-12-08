@@ -18,6 +18,9 @@
 // needs git, and says so when there is none; the JavaScript parse checks and the <div> count run
 // when node is on PATH.
 //
+// A line that the change adds to a skill may have at most 100 characters (rev 164); lines
+// already longer are left as they are.
+//
 // A rev is compared as a decimal number and looked up on the page as it is written. A rev of
 // more than nine digits, on the page or in a SKILL.md, is a problem, and so is a [rev] that is
 // not a number of at most nine digits.
@@ -29,6 +32,8 @@ const usage = 'usage: check_reference.vsh <checkout> [rev]'
 const html_rel = 'reference/code-review-reference.html'
 const md_rel = 'reference/code-review-misses.md'
 const js_rel = 'reference/code-review-misses-data.js'
+// An added line of a skill may have at most this many characters (rev 164).
+const line_limit = 100
 const changelog_open = '<div class="changelog-body"><strong>rev '
 const item_ends = ['</strong>', '</div>', '</li>', '.', "'"]
 const node_program = '
@@ -230,6 +235,55 @@ fn corpus_problems(root string) []string {
 	return out
 }
 
+// long_line_problems returns a problem for each line that this change adds to a skill file of
+// `root` (skill_files) and that has more than `line_limit` characters, counted as characters, not
+// bytes: its path and line number in the new file and its first 80 characters. A line that is
+// edited is an added line; a long line left as it was is not counted. Like corpus_problems it
+// reads the uncommitted change, or the unpushed commits when no skill file has one, and finds
+// nothing on a branch with no upstream or in a file git does not track.
+fn long_line_problems(root string) []string {
+	skills := skill_files(root)
+	if skills.len == 0 {
+		return []
+	}
+	mut status_args := ['status', '--porcelain', '--untracked-files=no', '--']
+	status_args << skills
+	code, dirty := git(root, status_args)
+	if code == -1 {
+		return ['git is not on PATH, so the lines added to the skills were not measured']
+	}
+	range := if dirty != '' { 'HEAD' } else { '@{upstream}...HEAD' }
+	mut diff_args := ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/',
+		range, '--']
+	diff_args << skills
+	_, diff := git(root, diff_args)
+	mut out := []string{}
+	mut file := ''
+	mut number := 0
+	// A file's header runs from `diff --git` to its first `@@`; only there is `+++ ` a header
+	// line, as an added line can start with `++ ` too.
+	mut in_header := false
+	for line in diff.split('\n') {
+		if line.starts_with('diff --git ') {
+			in_header = true
+			file = ''
+		} else if in_header && line.starts_with('+++ ') {
+			file = if line.starts_with('+++ b/') { line[6..] } else { '' }
+		} else if line.starts_with('@@ ') {
+			in_header = false
+			// `@@ -a,b +c,d @@`: the first added line is line c of the new file.
+			number = line.all_after(' +').all_before(' ').all_before(',').int()
+		} else if !in_header && line.starts_with('+') {
+			n := line[1..].trim_right('\r').runes().len
+			if file in skills && n > line_limit {
+				out << '${file}:${number} is ${n} characters, over the ${line_limit} an added line of a skill may have: ${first_runes(line[1..], 80)}'
+			}
+			number++
+		}
+	}
+	return out
+}
+
 // check returns the problem lines of the checkout at `root` for a change at rev `want_rev` ('' when
 // not known), each without the `- ` it is printed with; lines that node prints come as they are.
 fn check(root string, want_rev string) []string {
@@ -271,6 +325,7 @@ fn check(root string, want_rev string) []string {
 		}
 	}
 
+	out << long_line_problems(root)
 	out << corpus_problems(root)
 	return out
 }

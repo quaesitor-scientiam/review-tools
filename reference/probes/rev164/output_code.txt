@@ -1,0 +1,65 @@
+== vlib/v/ssa/builder.v:13780 at 3490a2fa
+fn (b &Builder) is_integer_literal_expr(id flat.NodeId) bool {
+	if !b.valid_node_id(id) {
+		return false
+	}
+	node := b.a.nodes[int(id)]
+	if node.kind == .int_literal {
+		return true
+	}
+	if node.children_count > 0 && (node.kind == .paren
+		|| (node.kind == .prefix && node.op in [.plus, .minus])) {
+		return b.is_integer_literal_expr(b.a.child(&node, 0))
+	}
+	return false
+}
+
+fn (b &Builder) is_float_literal_expr(id flat.NodeId) bool {
+	if !b.valid_node_id(id) {
+		return false
+	}
+	node := b.a.nodes[int(id)]
+	if node.kind == .float_literal {
+		return true
+	}
+	if node.children_count > 0 && (node.kind == .paren
+		|| (node.kind == .prefix && node.op in [.plus, .minus])) {
+		return b.is_float_literal_expr(b.a.child(&node, 0))
+== 32-bit sibling branch at 3490a2fa
+451:	if b.m.target.ptr_size == 4 { b.canonicalize_internal_function_refs() }
+913:		if b.m.target.ptr_size == 4 {
+1634:				if b.m.target.ptr_size == 4 {
+2426:	if b.m.target.ptr_size == 4 {
+2448:	if b.m.target.ptr_size == 4 { b.register_at_exit_stub() } else { b.register_at_exit_runtime() }
+3350:	if b.m.target.ptr_size == 4 {
+3413:	if b.m.target.ptr_size == 4 {
+4042:	names := if b.m.target.ptr_size == 4 {
+4685:	if b.m.target.ptr_size == 4 {
+4751:	if b.m.target.ptr_size == 4 {
+		} else if b.m.target.ptr_size == 4 {
+			// Untyped literals must keep their bits until the operation's type is known.
+			if !lhs_literal {
+				lhs = b.coerce_numeric_value(lhs, b.global_constant_type(lhs_id))
+			}
+			if !rhs_literal {
+				rhs = b.coerce_numeric_value(rhs, b.global_constant_type(rhs_id))
+			}
+			result := b.global_constant_type(id)
+			lhs = b.coerce_numeric_value(lhs, result)
+			if node.op !in [.left_shift, .right_shift, .right_shift_unsigned] {
+				rhs = b.coerce_numeric_value(rhs, result)
+			}
+		} else {
+
+== where the driver builds SSA, and with which checker, at 3490a2fa (grep -n, vlib/v/driver/driver.v and vlib/v/ssa/builder.v)
+15116:			mut m := ssa.build_with_options(a, config.used_fns, pre_tc, ssa.BuildOptions{
+15191:			mut m := ssa.build_with_options(a, used_fns, pre_tc, ssa.BuildOptions{
+15425:			mut m := ssa.build_with_options(a, used_fns, pre_tc, ssa.BuildOptions{
+13551:	mut pre_tc := types.TypeChecker.new(a)
+13552:	mut pre_tc_file_ownership := DiagnosticFileOwnership{}
+13579:			pre_tc = prepared_tc
+13583:	configure_type_checker(mut pre_tc, prefs, checker_config)
+13619:		set_diagnostic_files_judged(mut pre_tc, user_files, mut pre_tc_file_ownership)
+pub fn build(a_ &flat.FlatAst) &Module {
+	return build_with_used(a_, map[string]bool{}, unsafe { nil })
+}

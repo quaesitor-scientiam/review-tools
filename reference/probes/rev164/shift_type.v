@@ -1,0 +1,46 @@
+module main
+
+// trace: the checker's type of a shift of two literals alone, then beside a u8, u16, i8, u32 and
+//   u64 operand; then the bitwise and arithmetic expressions of literals beside the u8, and each
+//   bitwise operator beside a u16, an i8 and an i16.
+// controls: typeof(1 + 1) must print `int literal`; typeof(x + 1) with x u8 must print `u8`.
+fn main() {
+	x := u8(1)
+	h := u16(1)
+	s := i8(1)
+	t := i16(1)
+	w := u32(1)
+	d := u64(1)
+	println('control 1 + 1: ${typeof(1 + 1).name}')
+	println('control x + 1, x u8: ${typeof(x + 1).name}')
+	println('1 << 2: ${typeof(1 << 2).name}')
+	println('8 >> 1: ${typeof(8 >> 1).name}')
+	println('x + (1 << 2), x u8: ${typeof(x + (1 << 2)).name}')
+	println('x + (8 >> 1), x u8: ${typeof(x + (8 >> 1)).name}')
+	println('x + (2 * 3), x u8: ${typeof(x + (2 * 3)).name}')
+	println('x + (7 & 3), x u8: ${typeof(x + (7 & 3)).name}')
+	println('x + (7 | 1), x u8: ${typeof(x + (7 | 1)).name}')
+	println('x + (7 ^ 1), x u8: ${typeof(x + (7 ^ 1)).name}')
+	println('x + (~1), x u8: ${typeof(x + (~1)).name}')
+	println('x + (7 % 3), x u8: ${typeof(x + (7 % 3)).name}')
+	println('x + (3 - 1), x u8: ${typeof(x + (3 - 1)).name}')
+	println('w + (7 & 3), w u32: ${typeof(w + (7 & 3)).name}')
+	println('h + (1 << 2), h u16: ${typeof(h + (1 << 2)).name}')
+	println('s + (1 << 2), s i8: ${typeof(s + (1 << 2)).name}')
+	println('w + (1 << 2), w u32: ${typeof(w + (1 << 2)).name}')
+	println('d + (1 << 2), d u64: ${typeof(d + (1 << 2)).name}')
+	println('h + (7 & 3), h u16: ${typeof(h + (7 & 3)).name}')
+	println('h + (7 | 1), h u16: ${typeof(h + (7 | 1)).name}')
+	println('h + (7 ^ 1), h u16: ${typeof(h + (7 ^ 1)).name}')
+	println('h + (~1), h u16: ${typeof(h + (~1)).name}')
+	println('s + (7 & 3), s i8: ${typeof(s + (7 & 3)).name}')
+	println('s + (7 | 1), s i8: ${typeof(s + (7 | 1)).name}')
+	println('s + (7 ^ 1), s i8: ${typeof(s + (7 ^ 1)).name}')
+	println('s + (~1), s i8: ${typeof(s + (~1)).name}')
+	println('t + (1 << 2), t i16: ${typeof(t + (1 << 2)).name}')
+	println('t + (7 & 3), t i16: ${typeof(t + (7 & 3)).name}')
+	println('t + (7 | 1), t i16: ${typeof(t + (7 | 1)).name}')
+	println('t + (7 ^ 1), t i16: ${typeof(t + (7 ^ 1)).name}')
+	println('t + (~1), t i16: ${typeof(t + (~1)).name}')
+	println('t + (2 * 3), t i16: ${typeof(t + (2 * 3)).name}')
+}

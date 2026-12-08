@@ -1,0 +1,58 @@
+$ git show 3490a2fa:vlib/v/gen/amd64/native_untyped_literal_width_test.v | cat -n
+     1	module amd64
+     2	
+     3	import os
+     4	import v.util.vtest.native_fixture
+     5	
+     6	const native_test_compiler = os.join_path(os.vtmp_dir(), 'amd64_untyped_literal_width_compiler_${os.getpid()}')
+     7	
+     8	fn testsuite_end() {
+     9		os.rm(native_test_compiler) or {}
+    10	}
+    11	
+    12	fn exec_native(args []string) os.Result {
+    13		return native_fixture.run('amd64', @VEXE, native_test_compiler, args)
+    14	}
+    15	
+    16	// An untyped integer literal must take the other operand's type. Widening
+    17	// `u32(x) - 1` to i64 broke crypto.subtle's constant-time helpers on -native.
+    18	fn test_native_untyped_literal_does_not_widen_narrow_arithmetic() {
+    19		$if linux && amd64 {
+    20			path := os.join_path(os.vtmp_dir(), 'amd64_untyped_literal_width_${os.getpid()}.v')
+    21			output := path.all_before_last('.')
+    22			defer {
+    23				os.rm(path) or {}
+    24				os.rm(output) or {}
+    25			}
+    26			os.write_file(path, r'module main
+    27	fn C.exit(int)
+    28	fn byte_eq(x u8, y u8) int {
+    29	    return int((u32(x ^ y) - 1) >> 31)
+    30	}
+    31	fn sub_shift(x u32) u32 {
+    32	    return (x - 1) >> 31
+    33	}
+    34	fn literal_lhs(x u32) u32 {
+    35	    return (1 - x) >> 31
+    36	}
+    37	fn narrow_u8(x u8) u8 {
+    38	    return (x - 1) >> 7
+    39	}
+    40	fn main() {
+    41	    if byte_eq(3, 3) != 1 { C.exit(1) }
+    42	    if byte_eq(3, 4) != 0 { C.exit(2) }
+    43	    if sub_shift(0) != 1 { C.exit(3) }
+    44	    if sub_shift(5) != 0 { C.exit(4) }
+    45	    if literal_lhs(2) != 1 { C.exit(5) }
+    46	    if narrow_u8(0) != 1 { C.exit(6) }
+    47	    big := i64(1) << 40
+    48	    if (big - 1) >> 39 != 1 { C.exit(7) }
+    49	}
+    50	')!
+    51			compiled := exec_native([@VEXE, '-gc', 'none', '-nocache', '-b', 'amd64', '-o', output,
+    52				path])
+    53			assert compiled.exit_code == 0, compiled.output
+    54			result := os.exec([output])
+    55			assert result.exit_code == 0, 'exit ${result.exit_code}: ${result.output}'
+    56		}
+    57	}
