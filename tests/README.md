@@ -124,7 +124,7 @@ mode with `<account>` as its `user`, and checks what only root mode does:
 - every kind, the other account's and root's included, is placed and run.
 
 The other cases cannot run as root, since their specs have no `user`. The PR check runs the
-script without `--root`; root mode is run by hand.
+script both ways: without `--root`, and with it as root, with the account of its other steps.
 
 Every case states the line the probe must print and its exit code, so a probe that gives the wrong
 verdict, or ends "nothing flagged" for something it did not run, fails. Its first cases are

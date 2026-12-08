@@ -85,6 +85,10 @@ jobs:
       # run as root shows that it is left out. After the other steps, since root's files stay.
       - name: Runner smoke checks as root
         run: sudo env "PATH=$PATH" FIXTURE_SMOKE_ONLY=1 v tests/run_fixtures.vsh
+      # What only root mode of vprobe does. The account of the spec is the one the other steps
+      # run as; the shell reads `id -un` before sudo starts.
+      - name: Cases of the probes in root mode
+        run: sudo env "PATH=$PATH" v tests/vprobe/run.vsh --root "$(id -un)"
       # Every step above runs in the checkout, so a binary `v x.vsh` leaves with no line in
       # .gitignore, or a test that rewrites a tracked file, shows up here. Keep this step last.
       - name: Nothing left behind
