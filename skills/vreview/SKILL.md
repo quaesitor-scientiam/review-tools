@@ -1356,6 +1356,31 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   base-vs-head row. Missed on vlang/v#31848 (adversarial round 1, 2026-11-08, 4 findings):
   moved-aside folders were never removed again, a failing nested root stopped the rest of the
   folder from being cleared, and `--verbose` stopped listing what was cleared around a root.
+- **A call moved ahead of the check that chose base's error is crossed with each cause of its
+  failure (rev 165).** When the diff makes a call that can fail (an open, a lock, a read) run
+  before the check that decided the error base reported (not a directory, not found, not
+  empty), list the kinds of object that check refuses and the documented causes of the new
+  call's failure (sharing, an ACL, a lock, a missing right), and give each pair a base-vs-head
+  row. Base's code is the expected answer; a cause that reports first is a finding. Missed on
+  vlang branch `os-rmdir-readonly-windows` (adversarial round 1, 2026-12-08): the removal
+  opens for DELETE before it reads whether the object is a directory, so for a file held open
+  without share-delete, or whose ACL denies DELETE, `os.rmdir` gave 32 or 5 where base's
+  `RemoveDirectoryW` gave 267. The pass's matrix had a file row, with no cause of a refused
+  open crossed with it.
+- **An open that replaces a call by name opens only what that call would open (rev 165).**
+  When the diff replaces a call that takes a name (`RemoveDirectoryW`, `DeleteFileW`) with an
+  open of that name followed by calls on the handle, the open reaches every object the name
+  can denote, a named pipe or a device among them, and opening some has an effect of its own:
+  a waiting pipe server sees a client connect. A look by name first (`GetFileAttributesW`)
+  connects too. Find how the replaced call opens the name and open it the same way:
+  `RemoveDirectoryW` asks for a directory (`FILE_DIRECTORY_FILE`), so a pipe is refused before
+  it is opened. Do not assume the replaced call opens nothing: `DeleteFileW` on a served pipe
+  connects and returns 87. Give the matrix a row per such kind, with an observer that shows the
+  effect (a pipe server that reports whether a client came), on base and on head; head may
+  open only what base opened. Missed on vlang branch `os-rmdir-readonly-windows` (blind
+  `/vreview` pass, 2026-12-08): the removal opened `\\.\pipe\name` with `CreateFileW`, so a
+  waiting pipe server got a client and `os.rmdir` returned 267, where base returned 2 and
+  connected nothing; the rows had files, folders and links, and no pipe or device.
 - **A writer that replaces a file another run reads lists the process stopping (rev 146).** When a
   change rewrites how a file is written (one write becomes a stream, a builder becomes chunks), list
   the failures of the old and the new writer side by side, and put the process stopping at each step
@@ -4268,6 +4293,36 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the pass generated `u32(3)` (`MOVEFILE_COPY_ALLOWED` added, rev 128), saw it survive, and
   filed it as a limit, "every cell is on one volume ... the cross-volume case is shown by the
   probe xvol.v"; the round added a copy on `EXDEV` on Linux, which also passed every test.
+- **A mutation run over edited source is a forced state too (rev 165).** A second `mutate` run
+  whose source was changed to reach a branch (a class number or a constant swapped, a call made
+  to fail) shows which tests notice that branch while the state is forced. Its kills are not
+  kills of the suite as the tree runs it. Mark each such kill in the mutation log as "killed
+  only under the forced source", and give the branch what the rev 142 bullet asks: a test in
+  the tree that arranges the state (a build flag the test file runs itself under, a seam), or
+  the test plan's sentence. Read a test whose name says it checks that branch's work
+  ("restores", "clears") the same way: break the line that does the work in the normal run
+  and see that the test fails. Missed on vlang branch `os-rmdir-readonly-windows` (adversarial
+  round 1, 2026-12-08, 4 findings): the pass forced the fallback by setting class 21 to 9999
+  in a copy, counted that run's kills as coverage, and never asked how the shipped suite
+  reaches the fallback. On NTFS nothing does, and the two tests named "restores attributes
+  after a sharing failure" fail at the open, before any attribute is read.
+- **A fixture is removed by a route the change does not touch (rev 165).** A test that cleans
+  up with the function under test leaves its fixture behind when that function breaks, and
+  the next run starts from it. Remove fixtures another way: put back the attributes and the
+  ACL, then remove with a call the change did not rewrite. Clean the same names at the start
+  of the test, and give every fixture a `defer`. Run the file once under the main mutant and
+  list what is left behind. Missed on vlang branch `os-rmdir-readonly-windows` (adversarial
+  round 1, 2026-12-08): with the ignore-read-only flag dropped, read-only folders stayed in
+  the test session folder, and `test_rmdir_all_removes_a_tree_of_read_only_directories` had
+  no `defer` at all.
+- **Each case a comment or a doc names has a test (rev 165).** List the cases that the change's
+  comments, doc comments and docs name ("even dangling ones", a missing path, a trailing
+  separator, a link to a file) with the result each promises, and find the test of each. A
+  case on which base and head agree today still needs one: the next edit has nothing to
+  fail. Missed on vlang branch `os-rmdir-readonly-windows` (adversarial round 1, 2026-12-08):
+  the comment in `rm` says directory links are removed "even dangling ones", and no test made
+  a dangling link; a missing path, a folder that denies DELETE, a trailing separator and a
+  file symlink had no test either.
 - **The tests that guard one line must not all skip at once (rev 142).** For each line of new
   code, list the tests that fail when it is broken, and beside each test the conditions under
   which it returns early or gives up (the user is root, a limit is too high to reach, a
@@ -4292,6 +4347,11 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   fails, all 12 link cells of `replace_file_test.v`, the only test of the documented link
   behaviour, are skipped and the file still reports OK. Nothing skipped on the review machine,
   and the runtime skip was not treated as a gate.
+  A test that prints "skipping" and returns is such a gate. Where the same cell can be built
+  another way that needs no right (a junction for a directory link on Windows), build it that
+  way too, so the cell runs on every host (rev 165). Missed again on vlang branch
+  `os-rmdir-readonly-windows` (adversarial round 1, 2026-12-08): both `os.rm` link tests skip
+  where symbolic links need a right, and no junction cell went through `os.rm`.
 - **An expected value does not come from the function the code uses (rev 137).** For each new or
   changed test, list the calls in its expected values and the calls in the code under test. A call
   on both lists makes the test compare the code with itself. Give the test another source: the
