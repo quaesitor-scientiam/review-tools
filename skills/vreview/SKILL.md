@@ -4573,6 +4573,17 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   job's `-cc tcc -no-retry-compilation`. `exec_handles_windows_test.c.v` in the same folder
   says so in a comment and loads the function by name. Every local run passed through the
   fallback to gcc.
+  **A probe row stands for the compiler it names only when it says so (rev 166).** The same
+  holds for every row of a probe, crossing or matrix that builds with a named compiler, and for
+  every sentence such a row backs: record per row whether the build printed "falling back to"
+  (or build with the fallback switched off and take a failure as the row's result). A row that
+  fell back is a row of the fallback compiler. Before a row backs a claim about the compiler it
+  names, compare it with the fallback compiler's own row: equal outcomes are checked for this
+  first. Missed on vlang/v#33435 (maintainer review, 2026-12-08): the crossing probe read
+  `build=ok` from the exit code in its `tcc_*_userres` rows, a program linking its own resource
+  object. TinyCC had failed with `'__start_rsrc' defined twice` and V had built with GCC, so
+  every such row equalled `gcc_*_userres`, and the doc sentence "TinyCC drops V's [manifest]"
+  and a "measured" artifact cell rested on them.
 - **A test that starts the compiler again is run under each CI flag set, both controls
   included, and does not pass those flags on (rev 149).** A test that runs `@VEXE` (or a name
   bound to it) builds a second program, and that build reads the `VFLAGS` and `VOSARGS` of the
