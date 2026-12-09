@@ -1381,6 +1381,32 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   `/vreview` pass, 2026-12-08): the removal opened `\\.\pipe\name` with `CreateFileW`, so a
   waiting pipe server got a client and `os.rmdir` returned 267, where base returned 2 and
   connected nothing; the rows had files, folders and links, and no pipe or device.
+- **A call rebuilt from its steps gives base's result for every input a step refuses or
+  resolves (rev 167).** When the diff replaces a system call with the steps that call takes
+  inside (convert the name, resolve a relative path, open, query, act), each step is a place
+  where head can differ from base, also before any object is reached. List the steps from the
+  call's documentation or a reference implementation (ReactOS for Win32), and for each step:
+  the inputs it refuses (for a Windows name conversion: an empty or blank name, a device name
+  inside a path such as `dir\nul`, a path over `MAX_PATH` in a build with and without the
+  long-path manifest, a `\\?\` path over 32767 characters), each tried both as a full path and
+  as a relative one, since the conversion treats the two differently (`C:\x\dir\nul` gave 123
+  on head and 3 on base, while `dir\nul` from the current folder gave 5 on both), and the
+  inputs it resolves from
+  process state (a relative path is opened from the current folder's handle, not rebuilt from
+  its text; a drive-relative path from that drive's current folder; a current folder reached
+  through a junction that is retargeted after `chdir`). Give each a base-vs-head row with the
+  code and the object acted on; a test compares with the replaced call made directly in the
+  same process. Where such rows differ in a second round, ask whether handing every refusal that
+  comes before an effect to the replaced call removes the class; a mutant that the hand-off
+  then hides (head's step gives up, the replaced call acts on the right object) is recorded
+  with the run that shows both outcomes. Missed on vlang branch `os-rmdir-readonly-windows`
+  (adversarial round 2, 2026-12-09, 5 of 8 findings): the rework converted the name with
+  `RtlDosPathNameToNtPathName_U_WithStatus` and reported its status, so `''`, `' '` and
+  `dir\nul` gave 123 and a 40000-character path 206, where base's `RemoveDirectoryW` gave 3;
+  and it passed no relative-name argument, so with the current folder reached through a
+  retargeted junction, `os.rmdir('child')` removed `child` in the new target while base removed
+  the one in the folder the process is in. The pass's rows covered the kinds of object the
+  open reaches (rev 165), and no input the conversion refuses or resolves.
 - **A writer that replaces a file another run reads lists the process stopping (rev 146).** When a
   change rewrites how a file is written (one write becomes a stream, a builder becomes chunks), list
   the failures of the old and the new writer side by side, and put the process stopping at each step
@@ -4323,6 +4349,28 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the comment in `rm` says directory links are removed "even dangling ones", and no test made
   a dangling link; a missing path, a folder that denies DELETE, a trailing separator and a
   file symlink had no test either.
+- **Each bit of a mask argument is a mutant with its own killer (rev 167).** For a share mode,
+  an access mask or a flags word the change passes, make one mutant per set bit with that bit
+  cleared, and read which test kills each. A bit's test needs the party that bit lets in: for
+  `FILE_SHARE_READ`, a second handle that holds read access and shares all; a holder that asks
+  for DELETE only does not need the read share. Missed on vlang branch
+  `os-rmdir-readonly-windows` (adversarial round 2, 2026-12-09): dropping `FILE_SHARE_READ` from
+  the removal's open passed all 23 tests, since the held-folder test's holder had no read
+  right; with a `GENERIC_READ` holder, base removed the folder and the mutant gave 32.
+- **Each member of a trigger list, and a code outside it, has a test (rev 167).** When an
+  `in [...]` list or a code comparison decides whether a fallback runs, give each member a test
+  that enters the fallback, and at least one code outside the list a test that does not; the
+  mutants are each member removed, `if true` and `if false`. Where the codes cannot arise on the
+  test host, add a seam the test file runs itself under (a `-d` define that makes the call
+  report a given code, rev 142) rather than calling the branch a limit. A fallback that changes
+  something and puts it back (clears an attribute, restores it) is invisible to a test that
+  reads the state after the call: observe during the call (a change notification on the parent,
+  a second thread), and confirm the observer with the mutant; a timestamp the restore rewrites
+  too shows nothing. Missed on vlang branch `os-rmdir-readonly-windows` (adversarial round 2,
+  2026-12-09): only 87 of the triggers 87, 50 and 1 was tested, and sending every error to the
+  fallback passed, as a non-empty read-only folder had its flag cleared and put back. The first
+  test written for it compared the folder's change time and did not kill that mutant; a change
+  notification did.
 - **The tests that guard one line must not all skip at once (rev 142).** For each line of new
   code, list the tests that fail when it is broken, and beside each test the conditions under
   which it returns early or gives up (the user is root, a limit is too high to reach, a
@@ -4537,6 +4585,13 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the program does over time, and the probe refuses that kind for a dropped release. Missed on vlang branch `os-walk-windows-reuse-find-attrs`
   (adversarial round 1, 2026-11-20): the walk without its `C.FindClose` passed every test,
   and the generated list had no mutant for it because a release is not a condition.
+  Memory a system call allocated for the code (a converted name freed with
+  `RtlFreeUnicodeString`, a buffer from `LocalAlloc`) is such a resource (rev 167): measure the
+  process's private bytes before and after many calls, after a warmup, and check that the
+  measure moves with the mutant and not without it; skip only on a build where it moves without
+  one (no garbage collector), with the skip printed. Missed on vlang branch
+  `os-rmdir-readonly-windows` (adversarial round 2, 2026-12-09): dropping the free passed all 23
+  tests; after 300000 calls private memory was 17 MB with the mutant and 2 MB without it.
 - **A test undoes a change to the machine right after the step that needs it (rev 157).** In V
   a panic ends the program without running its defers, and an `or { panic(err) }` in a helper
   or a fault in the code under test is a panic. A test that changes something its folder's
