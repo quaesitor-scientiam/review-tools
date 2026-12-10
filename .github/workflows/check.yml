@@ -62,10 +62,11 @@ jobs:
         run: |
           rev="$(printf '%s' "$TITLE" | grep -oE '^vreview: rev [0-9]+' | awk '{print $NF}')" || true
           v hooks/check_reference.vsh . "$rev"
-      - name: Cases of the rev check and of the reference check
+      - name: Cases of the rev check, the reference check and the claims check
         run: |
           v tests/check_pr_rev/run.vsh
           v tests/check_reference/run.vsh
+          v tests/check_claims/run.vsh
       - name: Detector fixtures, and the cases of the fixture suite itself
         run: |
           v tests/run_fixtures.vsh

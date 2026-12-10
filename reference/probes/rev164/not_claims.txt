@@ -1,0 +1,2 @@
+sizeof(T)	the name of a builtin whose type the text states (u32), shown by sizeof(u8): u32 in output_amd64.txt
+typeof(...)	the name of the checker query to ask, not an expression with a value
