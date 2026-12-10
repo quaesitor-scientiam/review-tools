@@ -13,6 +13,11 @@ Run it as efficiently as possible, with subagents, and with graphify:
 
 - Keep the lenses and refuters to the fewest that cover the change, and give each agent only
   the files and diff hunks it needs.
+- Run every subagent on Sonnet: pass `model: 'sonnet'` in the options of each `agent()` call
+  of the Workflow script, finders and refuters alike, and `model: "sonnet"` on each Agent tool
+  call when the round runs without the Workflow tool. Only an explicit `--model <name>` in
+  `$ARGUMENTS` (`--model opus`) replaces Sonnet for that run; remove that flag from the
+  arguments before handing them on. A model name elsewhere in the target is part of the target.
 - Tell every subagent to use the graphify MCP tools (`get_node`, `get_body`, `get_neighbors`,
   `shortest_path`, `query_graph`) before Grep or reading whole files, passing the reviewed
   tree's full path as `folder` when it is not the session's tree.
