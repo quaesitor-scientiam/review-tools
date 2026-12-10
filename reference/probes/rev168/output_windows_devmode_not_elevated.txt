@@ -1,0 +1,7 @@
+CreateSymbolicLinkW flags=2 (unprivileged allowed): ok
+CreateSymbolicLinkW flags=0 (needs SeCreateSymbolicLinkPrivilege): ok
+
+V: V 0.5.3 c5c6672
+whoami /priv has SeCreateSymbolicLinkPrivilege: False
+AllowDevelopmentWithoutDevLicense: 1
+Microsoft Windows NT 10.0.26300.0

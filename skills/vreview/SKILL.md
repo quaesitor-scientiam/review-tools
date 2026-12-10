@@ -4400,6 +4400,20 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   way too, so the cell runs on every host (rev 165). Missed again on vlang branch
   `os-rmdir-readonly-windows` (adversarial round 1, 2026-12-08): both `os.rm` link tests skip
   where symbolic links need a right, and no junction cell went through `os.rm`.
+  The other way round is a defect too: a new test whose setup needs that capability and does
+  not skip fails on a host without it, for a reason that has nothing to do with what it checks,
+  and every assertion after that line never runs (rev 168). For each call in a new test's setup
+  or helpers that needs a right, a setting or a platform feature (`os.symlink`, a second volume,
+  root, a network, a tool), grep the sibling tests in the same folder for that call. Where they
+  catch its error and skip (`err.code() == 1314 || err.code() == 87`, then `return`), the new test
+  must do the same; `or { panic(err) }` or a `!` on that call is a finding. Put the call that
+  may skip first, in a cell of its own, so a skip leaves the cells that need no right running.
+  Missed on vlang branch `fix-os-to-wide-leaks-2` (adversarial round 1, 2026-12-10, 3 of 3):
+  `link_allocations_windows_test.c.v` called `os.symlink` through a helper with
+  `or { panic(err) }`; without Developer Mode or elevation CreateSymbolicLinkW fails with 1314
+  (87 for the unprivileged flag on older Windows), the test failed, and its hard-link half never
+  ran. `link_errors_windows_test.v` and `is_executable_windows_test.v` skip that case. The review
+  ran on a machine where symbolic links work, and read the setup as setup, not as a gate.
 - **An expected value does not come from the function the code uses (rev 137).** For each new or
   changed test, list the calls in its expected values and the calls in the code under test. A call
   on both lists makes the test compare the code with itself. Give the test another source: the

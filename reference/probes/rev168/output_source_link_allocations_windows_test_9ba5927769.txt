@@ -1,0 +1,74 @@
+// vtest vflags: -gc none -d track_heap -nocache
+// On Windows `os.symlink` and `os.link` convert both paths to UTF-16 buffers for
+// `CreateSymbolicLinkW` and `CreateHardLinkW`. Without a collector a buffer that is not freed
+// stays allocated, so the test counts the live blocks of the size each buffer has,
+// `(len + 1) * 2` bytes, around many calls.
+import os
+
+#include "@VEXEROOT/vlib/os/testdata/rename_heap_tracking.h"
+
+fn C.rename_heap_watch(size u64)
+fn C.rename_heap_live_count() int
+
+const calls = 100
+
+// wide_size is the size of the UTF-16 buffer that `to_wide` allocates for the ASCII path `p`.
+fn wide_size(p string) u64 {
+	return u64((p.len + 1) * 2)
+}
+
+type LinkFn = fn (string, string) !
+
+// live_after_links counts, for each size in `sizes`, the live blocks of that size after `calls`
+// links to `origin` named `<folder>\<prefix>NNN`, then after `calls` attempts on the same names,
+// which exist by then. It returns the counts and the error codes of the second round.
+fn live_after_links(link_fn LinkFn, origin string, folder string, prefix string, size u64) ([]int, []int) {
+	C.rename_heap_watch(size)
+	for index in 0 .. calls {
+		link_fn(origin, os.join_path(folder, '${prefix}${index:03}')) or { panic(err) }
+	}
+	created := C.rename_heap_live_count()
+	C.rename_heap_watch(size)
+	mut codes := []int{}
+	for index in 0 .. calls {
+		link_fn(origin, os.join_path(folder, '${prefix}${index:03}')) or {
+			codes << err.code()
+			continue
+		}
+		panic('a link over an existing path succeeded')
+	}
+	return [created, C.rename_heap_live_count()], codes
+}
+
+fn test_symlink_and_link_free_the_buffers_of_both_paths() ! {
+	folder := os.join_path(os.vtmp_dir(), 'link_allocations_${os.getpid()}')
+	os.mkdir_all(folder)!
+	defer { os.rmdir_all(folder) or {} }
+	origin := os.join_path(folder, 'an_origin_file_with_a_long_name')
+	os.write_file(origin, 'FILE CONTENT')!
+	first := os.join_path(folder, 'symlink_000')
+	assert wide_size(first) != wide_size(origin)
+	// The count sees a buffer: one `to_wide` of a path that long is one live block until freed.
+	C.rename_heap_watch(wide_size(first))
+	probe := first.to_wide()
+	assert C.rename_heap_live_count() == 1
+	unsafe { free(probe) }
+	assert C.rename_heap_live_count() == 0
+	// Each kind of link is made twice: once counting the buffer of the new path, once that of the
+	// origin. The second round of each fails, because the paths exist (ERROR_ALREADY_EXISTS).
+	already_exists := []int{len: calls, init: 183}
+	sym_target, sym_codes := live_after_links(os.symlink, origin, folder, 'symlink_', wide_size(first))
+	for index in 0 .. calls {
+		os.rm(os.join_path(folder, 'symlink_${index:03}'))!
+	}
+	sym_origin, _ := live_after_links(os.symlink, origin, folder, 'symlink_', wide_size(origin))
+	hard_target, hard_codes := live_after_links(os.link, origin, folder, 'hardlnk_', wide_size(first))
+	for index in 0 .. calls {
+		os.rm(os.join_path(folder, 'hardlnk_${index:03}'))!
+	}
+	hard_origin, _ := live_after_links(os.link, origin, folder, 'hardlnk_', wide_size(origin))
+	assert sym_codes == already_exists
+	assert hard_codes == already_exists
+	assert [sym_target, sym_origin] == [[0, 0], [0, 0]], 'live buffers after symlink: the new path, the origin'
+	assert [hard_target, hard_origin] == [[0, 0], [0, 0]], 'live buffers after link: the new path, the origin'
+}

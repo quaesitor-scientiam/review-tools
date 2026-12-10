@@ -1,0 +1,6 @@
+git -C <vlang worktree> rev-parse --abbrev-ref HEAD:
+fix-os-to-wide-leaks-2
+git -C <vlang worktree> cat-file -t 9ba5927769:
+commit
+git log --oneline -1 HEAD (the branch after the fix was folded in):
+728c2e08b8 os: free the remaining to_wide buffers on Windows
