@@ -21,7 +21,8 @@ array. Step 3 of `adversarial-review` is a Claude Code Workflow script
 (`export const meta`, `pipeline`, `parallel`), which OpenCode cannot run; the
 skill defines a subagent fallback for harnesses without a Workflow tool (one
 finder per lens, then refuters per candidate), and `advreview` falls back from
-graphify to the V MCP server when graphify is not installed.
+graphify to plain Grep and file reads when graphify is not installed (or to the
+V MCP server's AST tools when the session has them).
 
 `skills/code-review/` holds no `SKILL.md`, so it registers no skill — as in
 Claude Code, it is content the `vreview` skill reads (the matrices).

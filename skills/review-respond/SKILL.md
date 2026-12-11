@@ -171,7 +171,7 @@ by finding 4 you've mentally filed findings 1-3 as "already handled").
 - Run the tests nearest the change, timeout-wrapped so a hang ends
   (`timeout -k 10 600 v -silent test <suite>_test.v` on POSIX; on Windows
   PowerShell use the shell tool's timeout or `Start-Process -PassThru`,
-  `Wait-Process -Timeout 600` and `taskkill /T /F`) with a private `TMPDIR` and
+  `Wait-Process -Timeout 600` and `taskkill /T /F`) with a private `VTMP` and
   an explicit `VJOBS` — all green.
 - h2 server changes: rerun the h2spec gate if stream/frame semantics moved
   (`vlib/net/http/h2spec/run_h2spec.sh`, needs `H2SPEC_BIN`).

@@ -62,8 +62,9 @@ that passes proves nothing. The user has corrected this violation three times
    POSIX. Windows PowerShell has no `timeout` command (its `timeout.exe` only
    sleeps), so use the shell tool's timeout there, or `Start-Process -PassThru`,
    `Wait-Process -Timeout 600` and `taskkill /T /F` on expiry. Keep a private
-   `TMPDIR` (V's build dir is shared by default, so another session can corrupt
-   this run) and an explicit `VJOBS` (bounds parallel C compiles).
+   `VTMP` (V's build dir is shared by default, so another session can corrupt
+   this run; on macOS a private `TMPDIR` does not move it, as V builds under
+   `/tmp` there) and an explicit `VJOBS` (bounds parallel C compiles).
 
 4. **Isolate the buggy state** — keep the new test, revert only the
    implementation:
