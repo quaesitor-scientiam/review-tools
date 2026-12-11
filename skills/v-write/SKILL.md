@@ -11,7 +11,8 @@ description: >
 
 Read this before writing or editing a `.v` file. It is short on purpose: a line earns its place
 only if a logged miss or a correction traces back to it. Added 2026-11-22 and not yet tried on a
-real task. For a change that adds behaviour, write a `/review-tools:design-brief` first.
+real task. For a change that adds behaviour, write a `design-brief` first
+(`/review-tools:design-brief` in Claude Code).
 
 Every fact in part 1 was run on 2026-11-22 on Windows (`S:\repo\vlang\v.exe`, `V 0.5.2 9621aa0`,
 master of 2026-11-21) and in Ubuntu WSL (`V 0.5.2 0eab96b`). The two agree except where a row

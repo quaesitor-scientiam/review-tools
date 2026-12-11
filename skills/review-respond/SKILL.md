@@ -169,8 +169,10 @@ by finding 4 you've mentally filed findings 1-3 as "already handled").
   the general invariant it was supposed to establish.
 - `./v fmt -w` every touched `.v` file.
 - Run the tests nearest the change, timeout-wrapped so a hang ends
-  (`bash .claude/scripts/vtest-safe.sh <suite>_test.v` where the checkout has
-  it) — all green.
+  (`timeout -k 10 600 v -silent test <suite>_test.v` on POSIX; on Windows
+  PowerShell use the shell tool's timeout or `Start-Process -PassThru`,
+  `Wait-Process -Timeout 600` and `taskkill /T /F`) with a private `TMPDIR` and
+  an explicit `VJOBS` — all green.
 - h2 server changes: rerun the h2spec gate if stream/frame semantics moved
   (`vlib/net/http/h2spec/run_h2spec.sh`, needs `H2SPEC_BIN`).
 

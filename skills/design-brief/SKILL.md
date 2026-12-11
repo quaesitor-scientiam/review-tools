@@ -61,7 +61,8 @@ A list that is not from the system says where it came from; rule 7 says what hap
 
 ## Rules
 
-1. **Ask, then wait.** Put the decisions to the user with `AskUserQuestion`. Do not start on the
+1. **Ask, then wait.** Put the decisions to the user with `AskUserQuestion`
+   (`question` in OpenCode). Do not start on the
    parts that "do not depend on the answer"; in this kind of change they usually do.
 2. **Nothing beyond the request.** A capability the request did not name goes under "Out of
    scope", or under "Decisions" as a question. It is never built on my own judgement.
@@ -97,5 +98,6 @@ alone as a root, a position the list did not hold.
 
 ## After approval
 
-Follow the loop in `/review-tools:v-write` for each function: contract, failing test, code, break it on
-purpose and read which test fails, detectors, format. Then `/vreview` as before.
+Follow the loop in the `v-write` skill (`/review-tools:v-write` in Claude Code) for each function:
+contract, failing test, code, break it on purpose and read which test fails, detectors, format.
+Then `/vreview` as before.

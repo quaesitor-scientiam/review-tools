@@ -73,9 +73,10 @@ round measured base.
 **Name the graph's folder for V code (rev 136).** An agent's graphify call without a `folder` need
 not answer from the tree under review. In `CONTEXT`, give the full path of the tree under review
 and, where it is checked out, of the base, name the graphify server that covers them, and say:
-load its tools with ToolSearch, pass the tree's path as `folder` on every call, and check that the
-answer's first line names that tree. On "call again", call once more. If the server has no graph
-of that folder, try another graphify server. On any other `folder:` error use Grep and Read in
+load its tools with ToolSearch when the harness defers them, pass the tree's path as `folder`
+on every call, and check that the answer's first line names that tree. On "call again", call
+once more. If the server has no graph of that folder, try another graphify server. On any other
+`folder:` error use Grep and Read in
 that tree, never a call without `folder`. In the main checkout, read changed files that aren't
 committed yet: the graph may not have them. Before launching, make one such call yourself. Added
 with graphify#182 to graphify#184 (2026-11-24).
@@ -259,9 +260,28 @@ log(`${confirmed.length}/${candidates.length} survived; ${unverified.length} nev
 return { confirmed, unverified, setAside, totalCandidates: candidates.length }
 ```
 
-Launch it in the background (the default) unless the user is actively
+Launch the Workflow in the background (the default) unless the user is actively
 waiting on nothing else — this task's own result arrives as a notification;
 don't poll for it.
+
+**When there is no Workflow tool, run the same two phases with subagents.** OpenCode has no
+Workflow tool, so the script above cannot run there. Use the harness's subagent tool instead,
+with the same permission rule: a subagent round needs the user's explicit yes for that round,
+exactly as a Workflow round does. Keep the prompts identical to the script's: every finder and
+refuter gets the full `CONTEXT`.
+
+1. **Find** — launch one subagent per lens from Step 2, each with that lens's `CONTEXT`,
+   `SET_ASIDE` and instructions, and ask for the `FINDINGS_SCHEMA` fields as JSON
+   (`findings[]` with file, line, summary, failure_scenario, plus `set_aside[]`).
+2. **Verify** — for every candidate, launch `REFUTERS_PER_FINDING` subagents with the refuter
+   prompt from the script, asking for `{ refuted, reasoning }`. A finding survives when at most
+   half of the refuters **that returned a verdict** refuted it (`v.length > 0 &&
+   refuteCount <= floor(v.length / 2)`), not half of `REFUTERS_PER_FINDING`.
+
+A refuter that returns nothing casts no vote; if a candidate has no votes, start its refuters
+again. The Workflow-only parts of Step 4 do not apply (there is no `<failures>` block,
+`agents_error` or `resumeFromRunId`); the rest does: report only `confirmed` findings, and treat
+a candidate with no votes as unverified, not refuted.
 
 ## Step 4 — Report
 

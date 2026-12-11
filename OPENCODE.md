@@ -1,28 +1,27 @@
 # OpenCode support
 
 This repo is a Claude Code plugin, but the same skills and detectors run under
-OpenCode with two shims: a `skills` config entry and slash-command files. This
-is additive only on purpose: no `skills/*/SKILL.md` rule text is touched, so a
-change here never trips the `require_code_review.v` doc-sync gate (that gate
-watches `skills/` and `detectors/`, and a skill edit without a reference-page
-rev is blocked).
+OpenCode with two shims: a `skills` config entry and slash-command files. The
+OpenCode portability edits to `skills/*/SKILL.md` (runtime-neutral tool names,
+no Claude-only Workflow dependency) change no review rule and carry a
+`no rule change` changelog entry; a rule change still needs its rev, because
+the `require_code_review` gate watches `skills/` and `detectors/`.
 
 ## What you get
 
 | OpenCode | Claude Code equivalent |
 | --- | --- |
 | `@vreview`, `@phase-r`, `@review-respond` (skills) | `/review-tools:vreview`, `/review-tools:phase-r`, `/review-tools:review-respond` |
+| `@design-brief`, `@v-write`, `@adversarial-review`, `@advreview` (skills) | `/review-tools:<name>` via the plugin |
 | `/vreview`, `/phase-r`, `/review-respond` (commands in `.opencode/commands/`) | same, invoked as `/review-tools:<name>` via the plugin |
 | V runner `detectors/run_detectors.v` | same (the only runner in both runtimes; it needs no bash) |
 
-No shim is shipped for `adversarial-review`: Step 3 of
-`skills/adversarial-review/SKILL.md` (lines 37-38, 159-204) is a Claude Code
-Workflow script (`export const meta`, `pipeline`, `parallel`) with a standing
-pre-authorization for the Workflow tool. OpenCode has no Workflow tool and the
-skill defines no fallback, so a shim would fail or force the agent to improvise
-a different multi-agent run. The skill stays discoverable through the `skills`
-array, but under OpenCode only its Steps 1-2 (scope, lenses) are executable.
-No shim is shipped for `advreview` either: it only runs `adversarial-review`.
+`adversarial-review` and `advreview` stay discoverable through the `skills`
+array. Step 3 of `adversarial-review` is a Claude Code Workflow script
+(`export const meta`, `pipeline`, `parallel`), which OpenCode cannot run; the
+skill defines a subagent fallback for harnesses without a Workflow tool (one
+finder per lens, then refuters per candidate), and `advreview` falls back from
+graphify to the V MCP server when graphify is not installed.
 
 `skills/code-review/` holds no `SKILL.md`, so it registers no skill — as in
 Claude Code, it is content the `vreview` skill reads (the matrices).
@@ -95,9 +94,12 @@ Tested on OpenCode V2 (`opencode v2.0.21`; config uses V2 `permissions` with a
 `shell` action — V1's `permission`/`bash` names do not apply):
 
 - Skills: with `"skills": ["<clone>/skills"]` the server log shows
-  `skills rescanned` from the repo path, and all four skills advertise with
-  their full folded multi-line `description:` frontmatter. `vreview` and
-  `review-respond` were additionally loaded through the `skill` tool.
+  `skills rescanned` from the repo path. The original run on OpenCode V2
+  (`opencode v2.0.21`) loaded four skills; the list now has seven, and all
+  seven are exposed in a current OpenCode session (`vreview`, `phase-r`,
+  `review-respond`, `design-brief`, `v-write`, `adversarial-review`,
+  `advreview`), each with folded `description:` frontmatter. The seven-skill
+  list was not re-run against v2.0.21 specifically.
 - Commands: `opencode api get /api/command` on the live server lists
   `vreview`, `phase-r` and `review-respond` with their frontmatter
   descriptions. Each template names the skill to load and forwards

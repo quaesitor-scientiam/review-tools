@@ -57,8 +57,13 @@ that passes proves nothing. The user has corrected this violation three times
    never send. Pair the illegal input with a follow-up VALID request so the bug
    manifests as "server kept serving / wrong response" instead of a hang
    (learned 2026-07-02: an orphan-CONTINUATION repro hung 5+ min because the
-   buggy server silently accepted the frame and idled). Run every test through
-   `bash .claude/scripts/vtest-safe.sh <file>` (timeout-wrapped).
+   buggy server silently accepted the frame and idled). Run every test
+   timeout-wrapped so a hang ends: `timeout -k 10 600 v -silent test <file>` on
+   POSIX. Windows PowerShell has no `timeout` command (its `timeout.exe` only
+   sleeps), so use the shell tool's timeout there, or `Start-Process -PassThru`,
+   `Wait-Process -Timeout 600` and `taskkill /T /F` on expiry. Keep a private
+   `TMPDIR` (V's build dir is shared by default, so another session can corrupt
+   this run) and an explicit `VJOBS` (bounds parallel C compiles).
 
 4. **Isolate the buggy state** — keep the new test, revert only the
    implementation:
@@ -67,8 +72,8 @@ that passes proves nothing. The user has corrected this violation three times
    - fix committed: `git show <buggy-rev>:<impl-file> > /tmp/buggy.v` for
      detectors, or `git stash`/branch juggling for tests.
 
-5. **Run on buggy — MUST fail/flag.** `vtest-safe` exit non-zero with the
-   expected assertion, or detector exit 1. If it passes, the repro is
+5. **Run on buggy — MUST fail/flag.** The timeout-wrapped test exits non-zero
+   with the expected assertion, or detector exit 1. If it passes, the repro is
    insufficient — iterate on step 3. Quote the failing output in the response.
 
 6. **Restore/apply the fix** — `git stash pop`, or now write the fix.
