@@ -76,10 +76,9 @@ and, where it is checked out, of the base, name the graphify server that covers 
 load its tools with ToolSearch when the harness defers them, pass the tree's path as `folder`
 on every call, and check that the answer's first line names that tree. On "call again", call
 once more. If the server has no graph of that folder, try another graphify server. On any other
-`folder:` error use Grep and Read in
-that tree, never a call without `folder`. In the main checkout, read changed files that aren't
-committed yet: the graph may not have them. Before launching, make one such call yourself. Added
-with graphify#182 to graphify#184 (2026-11-24).
+`folder:` error use Grep and Read in that tree, never a call without `folder`. In the main
+checkout, read changed files that aren't committed yet: the graph may not have them. Before
+launching, make one such call yourself. Added with graphify#182 to graphify#184 (2026-11-24).
 
 While reading, collect what agents will need and can't efficiently discover
 themselves: absolute file paths, the specific functions/lines in scope, any
@@ -279,9 +278,9 @@ refuter gets the full `CONTEXT`.
    refuteCount <= floor(v.length / 2)`), not half of `REFUTERS_PER_FINDING`.
 
 A refuter that returns nothing casts no vote; if a candidate has no votes, start its refuters
-again. The Workflow-only parts of Step 4 do not apply (there is no `<failures>` block,
-`agents_error` or `resumeFromRunId`); the rest does: report only `confirmed` findings, and treat
-a candidate with no votes as unverified, not refuted.
+again once, and no more. The Workflow-only parts of Step 4 do not apply (there is no
+`<failures>` block, `agents_error` or `resumeFromRunId`); the rest does: report only
+`confirmed` findings, and treat a candidate with no votes as unverified, not refuted.
 
 ## Step 4 — Report
 
