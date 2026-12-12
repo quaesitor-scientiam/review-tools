@@ -1,0 +1,10 @@
+V 0.5.3 1e43564
+---- Testing... ----------------------------------------------------------------
+SKIP  [1/3] C: 0.001 ms, R:     0.000 ms /mnt/s/repo/review-tools/.claude/worktrees/vprobe-comptime-clause-drop-ea4049/probes/vprobe_windows_test.v
+OK    [2/3] C: 3445.696 ms, R:     7.246 ms /mnt/s/repo/review-tools/.claude/worktrees/vprobe-comptime-clause-drop-ea4049/probes/vprobe_work_test.v
+OK    [3/3] C: 4049.714 ms, R:  2898.626 ms /mnt/s/repo/review-tools/.claude/worktrees/vprobe-comptime-clause-drop-ea4049/probes/vprobe_mutants_test.v
+--------------------------------------------------------------------------------
+Summary for all V _test.v files: 2 passed, 1 skipped, 3 total. Elapsed time: 6974 ms, on 3 parallel jobs. Comptime: 7495 ms. Runtime: 2905 ms.
+exit=0
+vprobe self-test: 437/437 checks passed
+run_vsh=0

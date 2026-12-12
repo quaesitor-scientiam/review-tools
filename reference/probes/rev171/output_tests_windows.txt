@@ -1,0 +1,8 @@
+V 0.5.3 728c2e0
+---- Testing... ----------------------------------------------------------------
+OK    [1/3] C: 4997.948 ms, R:    62.684 ms S:/repo/review-tools/.claude/worktrees/vprobe-comptime-clause-drop-ea4049/probes/vprobe_work_test.v
+OK    [2/3] C: 5321.988 ms, R:  3402.990 ms S:/repo/review-tools/.claude/worktrees/vprobe-comptime-clause-drop-ea4049/probes/vprobe_mutants_test.v
+OK    [3/3] C: 4731.037 ms, R: 10713.147 ms S:/repo/review-tools/.claude/worktrees/vprobe-comptime-clause-drop-ea4049/probes/vprobe_windows_test.v
+--------------------------------------------------------------------------------
+Summary for all V _test.v files: 3 passed, 3 total. Elapsed time: 15529 ms, on 3 parallel jobs. Comptime: 15050 ms. Runtime: 14178 ms.
+exit=0

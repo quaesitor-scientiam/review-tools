@@ -3710,6 +3710,15 @@ adds or changes:
   needs a test that fails when that clause ALONE is dropped. graphify#149:
   `csite.no_main && csite.is_main && is_test_file(file)` had a positive test
   only, so dropping either of the last two clauses passed everything.
+  **A clause drop that does not compile is planted by hand (rev 171).** A mutation-log row
+  "INVALID: does not compile" is a planted bug that never ran: not a kill, not a skip. Read
+  its text. When the drop took a keyword or a branch with the clause, plant the same drop by
+  hand with the rest kept, and record that run. Since rev 171 `vprobe` keeps the keyword of a
+  condition after `$if`, `} $else $if`, `return if` and an assignment of `$if` itself. A loop
+  cut over a map shows as NOT APPLICABLE, not INVALID. Missed on vlang/v branch
+  `os-survivor-tests` (a `vprobe mutate` run, 2026-12-12): three rows on `vlib/os/file.c.v`
+  were INVALID because the drop of `$if freestanding || syscalls {` left `syscalls {`; kept as
+  `$if syscalls {` and `$if freestanding {`, they compiled and gave real results.
 - **Every member of an `in [...]` list is a clause (rev 101).** `tok in [.semicolon, .comma]`
   is `tok == .semicolon || tok == .comma`: drop each member alone and confirm a test fails.
   Missed on vlang/v PR 31981 (adversarial round 7, 2026-11-08): every fixture separated items
