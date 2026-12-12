@@ -31,9 +31,11 @@
 //   1. Only a command that runs `git commit` or `git push` is gated (`git`, any `-x [arg]`
 //      options, then the subcommand; `git --no-pager commit` is not matched, as before).
 //   2. The checkout is the last folder the command names with cd, chdir, pushd, sl, Set-Location,
-//      Push-Location or -C that lies in a git work tree; with none, the folder the hook runs in.
-//      Not seen: a path in a variable, a relative path after an earlier cd, a second checkout in
-//      one command.
+//      Push-Location or -C that lies in a git work tree; with none, the session's folder (the
+//      payload's `cwd`), and a relative name is read from there too. Only when the payload has no
+//      `cwd` that is a folder, the folder the hook runs in, which Claude Code makes the project's
+//      (in a worktree session another checkout). Not seen: a path in a variable, a
+//      relative path after an earlier cd, a second checkout in one command.
 //   3. In the review-tools repository itself: no closing keyword (close, fix, resolve and their
 //      -s, -d, -es, -ed forms) before an issue or PR reference, in the command and, for a push,
 //      in each unpushed commit message. GitHub would close that PR.
@@ -183,7 +185,7 @@ fn gate(payload string, plugin_root string) string {
 	if !runs_git(text, ['commit', 'push']) {
 		return ''
 	}
-	target := target_dir(text)
+	target := target_dir(text, session_dir(payload))
 	top := git(target, ['rev-parse', '--show-toplevel'])
 	if top.code != 0 || top.text == '' {
 		return ''
@@ -442,11 +444,22 @@ fn path_at(s string, j int) (string, int) {
 	return s[j..e], e
 }
 
+// session_dir returns the session's folder, the payload's `cwd`, when it names a folder that
+// exists, else ''. Claude Code starts the hook in the project's folder, which in a worktree
+// session is another checkout.
+fn session_dir(payload string) string {
+	decoded := json2.decode[json2.Any](payload) or { return '' }
+	cwd := (decoded.as_map()['cwd'] or { return '' }).str()
+	d := native_path(cwd)
+	return if d != '' && os.is_dir(d) { d } else { '' }
+}
+
 // target_dir returns the folder the command commits in: the last named folder that exists and
-// lies in a git work tree, or '.' when there is none.
-fn target_dir(text string) string {
+// lies in a git work tree, a relative name read from `cwd`; with none, `cwd`. When `cwd` is ''
+// both are read from the hook's own folder, '.'.
+fn target_dir(text string, cwd string) string {
 	home := os.getenv_opt('HOME') or { os.home_dir() }
-	mut target := '.'
+	mut target := if cwd != '' { cwd } else { '.' }
 	for named in named_dirs(text) {
 		mut d := named
 		for prefix in ['~', '\$HOME', '\$env:USERPROFILE', '\$env:HOME'] {
@@ -456,6 +469,9 @@ fn target_dir(text string) string {
 			}
 		}
 		d = native_path(d)
+		if d != '' && cwd != '' && !os.is_abs_path(d) {
+			d = os.join_path(cwd, d)
+		}
 		if d == '' || !os.is_dir(d) {
 			continue
 		}
