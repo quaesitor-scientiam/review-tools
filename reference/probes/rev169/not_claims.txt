@@ -1,0 +1,1 @@
+=C:=	the name shape of a hidden environment entry, not a figure

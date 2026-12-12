@@ -1,0 +1,3 @@
+fn wtf8_to_wide(value string) &u16 {
+	unsafe {
+		mut out := &u16(malloc_noscan((value.len + 1) * 2))

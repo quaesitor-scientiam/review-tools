@@ -3783,6 +3783,20 @@ adds or changes:
   (adversarial round 1, 2026-12-01): the C.DWORD conversion test asserted
   `starts_with('C.DWORD@')`, which base's first declaration passes as well as head's nearest
   one; of the round's seven C-step tests four passed on base, and that one claimed a change.
+- **A count by size counts every block of that size (rev 169).** A test that counts live blocks,
+  handles or files of one size, name or kind sees every one the run makes, not only the one under
+  test. List, from the code of every function the run reaches, each allocation and its size
+  formula (a UTF-8 copy of a wide string of `len` units is `3 * len + 1` bytes, and `to_wide` of
+  a string of `len` bytes is `(len + 1) * 2`),
+  with the inputs the test does not choose (environment entries, hidden ones too, the machine's
+  paths), and show that none can share the watched size: in the code, or by a guard the test
+  runs. Then run the test with an input of each colliding size: it fails only when the watched
+  object leaks. A comment that explains extra blocks by a number seen in one run is a doubt (hard
+  rule 5), not a cause. Missed on vlang branch `fix-vlib-to-wide-leaks` (adversarial round 2,
+  2026-12-11, 3 of 3 refuters): the watchdog test reserved the sizes of each environment string
+  and of its UTF-16 buffer, not the `3 * len + 1` copy `os.environ()` leaves of every raw entry;
+  an extra entry 75 characters long failed the test with the fix in place, and a comment had put
+  extra blocks of 106 bytes (`3 * 35 + 1`) down as blocks the run makes, without finding them.
 - **An expected value the code under test builds is no oracle (rev 145).** For each new test,
   read where its expected value comes from. When it is computed by a helper that calls the
   function under test (or a function the change also rewrote), the comparison checks the code

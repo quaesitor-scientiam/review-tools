@@ -1,0 +1,3 @@
+fn wtf8_from_wide(value &u16, len int) string {
+	mut out := &u8(malloc_noscan(len * 3 + 1))
+	mut src := 0
