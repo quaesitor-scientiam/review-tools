@@ -1,0 +1,13 @@
+v version: V 0.5.3 728c2e0
+Windows build: 10.0.26300.0
+v run equiv_probe.v:
+ls dir=C:\Windows first=`.` second=`..`
+ls dir=S:\tmp\v_0\equiv_probe_44244 first=`.` second=`..`
+ls dir=S:\tmp\v_0\equiv_probe_44244\sub first=`.` second=`..`
+ls dir=S:\repo first=`.` second=`..`
+ls dir=C:\ first=`$RECYCLE.BIN` second=`$SysReset`
+ls dir=S:\ first=`$RECYCLE.BIN` second=`.claude`
+pipe n_length=24 inherit=1 -> inherit=1
+pipe n_length=0  inherit=1 -> inherit=1
+pipe n_length=0  inherit=0 -> inherit=0
+freopen given=7ff85643da90 returned=7ff85643da90 same=true

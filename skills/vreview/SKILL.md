@@ -4553,6 +4553,15 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   a survivor with no row, and exits 1 until each is fixed. The blind rev 111 run generated the
   dropped `words.all(...)` mutant, saw it survive, and filed it in a bulk "equivalent by
   reading: #244, #245, #249" list; no code makes that clause redundant.
+  **An equivalent row may cite a probe instead (rev 170, verification).** When what makes the
+  mutant change nothing is a fact outside the file (a compiler flag that turns on another, what
+  an OS call returns), the reason holds `probe: <command> => "<text>"`. vprobe runs the command
+  in the spec's `tree` (else in its own current folder) and refuses the row unless it exits 0
+  and prints the text. The reason still says why that fact makes the mutant change nothing,
+  and a dropped release stays refused. Missed on vlang/v branch `os-survivor-tests`
+  (2026-12-11): rows such as a dropped `freestanding ||` (a `-d syscalls` build also sets
+  `freestanding`), Windows `ls` skipping `.` and `..`, and `CreatePipe` ignoring `nLength` had
+  no code in the file to quote.
   Give `vprobe mutate` `changed_from`, the file as the last mutation run saw it (the merge base
   the first time). Every function whose text differs is added to `functions`, predicate or
   not, so a function changed after its last run cannot be left out. For those functions the

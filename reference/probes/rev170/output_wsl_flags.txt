@@ -1,0 +1,6 @@
+v version: V 0.5.3 c5c6672
+uname: Linux x86_64
+v -d syscalls run flags_probe.v:
+syscalls=true freestanding=true
+v run flags_probe.v:
+syscalls=false freestanding=false
