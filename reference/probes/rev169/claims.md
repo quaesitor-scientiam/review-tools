@@ -12,9 +12,18 @@ Outputs in this folder:
 - `output_environ_from_wide_block.txt`: lines 152-175 of `vlib/os/environment.c.v` at the branch head.
 - `output_round2_confirmed_finding.txt`: the confirmed finding of adversarial round 2 (workflow
   wf_891ded9c-6f2) with its three refuter votes.
-- `output_sweep_windows.txt`: `sweep.ps1` run on the review machine (Windows build 26300): the test at
+- `output_sweep_windows.txt`: `sweep.vsh` run on the review machine (Windows build 26300): the test at
   ec5638f5c9 (old) and at the reworked state (new), with one extra environment entry of each length
-  from 60 to 140.
+  from 60 to 140. The script was PowerShell (`sweep.ps1`) when it made this output. It was
+  converted to a V script on 2026-12-12; of the two, only the control rows (no extra variable)
+  were then run side by side, at `80275ec0be`, and they printed the same lines. The 81 lengths
+  were not run again. Unlike the old script, `sweep.vsh` stops when `git show` fails, when a test
+  does not build, when a folder it is given is not there, and on an argument it does not know;
+  and a control run that ends with an error and without `Left value` shows as `no result`, not
+  as `pass`, and stops the script.
+  One limit: it reads what `git show` writes to stderr only after stdout has ended, so a `git`
+  that writes much to stderr would stop it for good. With a stand-in program, 60,000 characters
+  on stderr came back and 1,000,000 did not.
 
 | Claim | Where | Stands on |
 | --- | --- | --- |
