@@ -55,7 +55,7 @@ fn test_check_dispositions_reads_each_row_and_checks_what_its_kind_needs() {
 		defer {
 			os.rm(path) or {}
 		}
-		return check_dispositions(path, both)
+		return check_dispositions(path, both, '')
 	}
 	defer {
 		os.rm(source) or {}
@@ -75,6 +75,9 @@ fn test_check_dispositions_reads_each_row_and_checks_what_its_kind_needs() {
 	assert check('eq_same_line.tsv', '1\t${k1}\tequivalent\tsee `if a && b {`\n2\t${k2}\tlimit\tx\n') == 1
 	assert check('eq_not_in_file.tsv', '1\t${k1}\tequivalent\tsee `zzz_not_there`\n2\t${k2}\tlimit\tx\n') == 1
 	assert check('eq_empty_quote.tsv', '1\t${k1}\tequivalent\tsee `` nothing quoted\n2\t${k2}\tlimit\tx\n') == 1
+	// A stated row quotes the sentence that states it, in double quotes.
+	assert check('stated_ok.tsv', '1\t${k1}\tstated\tthe PR says "no test yet"\n2\t${k2}\tlimit\tx\n') == 0
+	assert check('stated_no_quote.tsv', '1\t${k1}\tstated\tthe PR says so\n2\t${k2}\tlimit\tx\n') == 1
 	// When a new mutant kind renumbers the mutants, a row keeps its key: written for mutant 1,
 	// it is refused once number 1 is another mutant, and each survivor is then left without one.
 	renumbered := {
@@ -85,7 +88,7 @@ fn test_check_dispositions_reads_each_row_and_checks_what_its_kind_needs() {
 	defer {
 		os.rm(swapped) or {}
 	}
-	assert check_dispositions(swapped, renumbered) == 4
+	assert check_dispositions(swapped, renumbered, '') == 4
 }
 
 fn test_mutant_keys_name_the_mutant_not_its_place_in_the_list() {
@@ -185,14 +188,77 @@ fn test_a_dropped_release_can_not_be_filed_as_equivalent() {
 	}
 	assert check_dispositions(as_equivalent, {
 		1: keyed[0]
-	}) == 1
+	}, '') == 1
 	assert check_dispositions(as_limit, {
 		1: keyed[0]
-	}) == 0
+	}, '') == 0
 	// Another kind of mutant may still be equivalent, when the reason quotes code of the file.
 	assert check_dispositions(clause_equivalent, {
 		1: keyed[1]
-	}) == 0
+	}, '') == 0
+}
+
+fn test_an_equivalent_row_may_cite_a_probe_that_must_print_its_text() {
+	source := tmp_file('probe_src.v', 'fn f(a bool) bool {\n\t\$if x64 || x32 {\n\t\treturn a\n\t}\n\treturn false\n}\n')
+	clause := Mutant{
+		file: source
+		line: 2
+		find: ' || x32'
+		note: 'f: clause dropped'
+	}
+	release := Mutant{
+		file: source
+		line: 3
+		find: 'free(a)'
+		note: 'f: the release is dropped'
+	}
+	mut keyed := [clause, release]
+	assign_mutant_keys(mut keyed)
+	k := keyed[0].key
+	// The probe runs in the folder it is given: only there is the marker file.
+	dir := os.join_path(os.vtmp_dir(), 'vprobe_test_${os.getpid()}_probe_dir')
+	os.mkdir_all(dir) or { panic(err) }
+	os.write_file(os.join_path(dir, 'probe_marker.txt'), 'marker-of-the-probe-dir\n') or {
+		panic(err)
+	}
+	show := $if windows { 'type probe_marker.txt' } $else { 'cat probe_marker.txt' }
+	check := fn [keyed] (name string, reason string, folder string) int {
+		path := tmp_file(name, '1\t${keyed[0].key}\tequivalent\t${reason}\n')
+		defer {
+			os.rm(path) or {}
+		}
+		return check_dispositions(path, {
+			1: keyed[0]
+		}, folder)
+	}
+	defer {
+		os.rm(source) or {}
+		os.rmdir_all(dir) or {}
+	}
+	assert k.len > 0
+	// The text is printed and the command exits 0: the row holds.
+	assert check('probe_ok.tsv', 'no build has x32 alone; probe: echo probe-printed-this => "probe-printed-this"',
+		'') == 0
+	// The command prints something else, or fails, or the row gives no text: refused.
+	assert check('probe_other.tsv', 'probe: echo something-else => "probe-printed-this"', '') == 1
+	assert check('probe_exit.tsv', 'probe: exit 3 => "anything"', '') == 1
+	assert check('probe_no_text.tsv', 'probe: echo x => ""', '') == 1
+	assert check('probe_no_cmd.tsv', 'probe:  => "x"', '') == 1
+	// A probe with no command or no text is no probe: the row is read for a quote of the file, as
+	// before rev 170, and the quote here holds it.
+	assert check('probe_no_cmd_quote.tsv', 'see `return false`; probe:  => "x"', '') == 0
+	assert check('probe_no_text_quote.tsv', 'see `return false`; probe: exit 3 => ""', '') == 0
+	// It runs in the folder given (the tree), not in the current one.
+	assert check('probe_dir.tsv', 'probe: ${show} => "marker-of-the-probe-dir"', dir) == 0
+	assert check('probe_wrong_dir.tsv', 'probe: ${show} => "marker-of-the-probe-dir"', '') == 1
+	// A dropped release stays refused, probe or not.
+	rel := tmp_file('probe_release.tsv', '1\t${keyed[1].key}\tequivalent\tprobe: echo fine => "fine"\n')
+	defer {
+		os.rm(rel) or {}
+	}
+	assert check_dispositions(rel, {
+		1: keyed[1]
+	}, '') == 1
 }
 
 fn test_siblings_takes_either_text_of_a_grouped_marker_as_a_site() {

@@ -1,0 +1,2 @@
+fix-os-to-wide-leaks-2	the vlang branch whose survivors these were, a name
+probe: <command> => "<text>"	the syntax of the new disposition reason, defined by this rev

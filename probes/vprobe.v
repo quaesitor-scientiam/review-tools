@@ -161,7 +161,9 @@
 //   source, changed_from, markers, functions, window   siblings
 //   dispositions mutate: a file of `id<TAB>key<TAB>kind<TAB>reason` rows, one per survivor (kind
 //                finding, stated, limit or equivalent; an equivalent row quotes in backticks the
-//                code that makes the mutant change nothing). The key, printed beside each
+//                code that makes the mutant change nothing, or holds `probe: <command> =>
+//                "<text>"`, a command that must exit 0 and print the text, run in `tree` (else
+//                vprobe's current folder), for a fact outside the file; rev 170). The key, printed beside each
 //                survivor, names the mutant; a row whose key is not its id's mutant is refused.
 //                Without the file, survivors print as a template and the run exits 1.
 //   assemblers [{name, cmd}], sequences, wrap, check, work   asm
@@ -3718,13 +3720,14 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	if survivors.len > 0 {
 		if spec.dispositions == '' {
 			println('')
-			println('Every survivor needs its own disposition. Write one `id<TAB>key<TAB>kind<TAB>reason` row per survivor to a file and name it in `dispositions`, then rerun (rev 111). The key is printed below; it ties the row to its mutant when the ids change (rev 125). kind is finding, stated (the reason quotes the docs sentence in double quotes), limit, or equivalent (the reason quotes, in backticks, the code elsewhere in the file that makes the mutant change nothing). One row per id: no ranges.')
+			println('Every survivor needs its own disposition. Write one `id<TAB>key<TAB>kind<TAB>reason` row per survivor to a file and name it in `dispositions`, then rerun (rev 111). The key is printed below; it ties the row to its mutant when the ids change (rev 125). kind is finding, stated (the reason quotes the docs sentence in double quotes), limit, or equivalent (the reason quotes, in backticks, the code elsewhere in the file that makes the mutant change nothing, or, for a fact outside the file, holds `probe: <command> => "<text>"`: the command runs in `tree` (else the current folder) and must exit 0 and print the text; rev 170). One row per id: no ranges.')
 			for id, m in survivors {
 				println('${id}\t${m.key}\t?\t${m.note}')
 			}
 			survived++
 		} else {
-			bad := check_dispositions(spec.dispositions, survivors)
+			// A probe runs where the tests do: in the tree, which no mutant changes.
+			bad := check_dispositions(spec.dispositions, survivors, tree)
 			if bad > 0 {
 				println('${bad} disposition problems: the run is not complete until each is fixed.')
 				survived++
@@ -4350,6 +4353,30 @@ fn cmd_siblings(spec Spec) int {
 	return if absent > 0 { 1 } else { 0 }
 }
 
+// EquivalentProbe is the `probe: <command> => "<text>"` part of an `equivalent` reason.
+struct EquivalentProbe {
+	cmd  string
+	text string
+}
+
+// equivalent_probe returns the probe a reason names, or none when it names none or leaves the
+// command or the text empty. The text ends at the next double quote, so it holds none.
+fn equivalent_probe(reason string) ?EquivalentProbe {
+	start := reason.index('probe: ') or { return none }
+	rest := reason[start + 'probe: '.len..]
+	arrow := rest.index(' => "') or { return none }
+	after := rest[arrow + ' => "'.len..]
+	end := after.index('"') or { return none }
+	probe := EquivalentProbe{
+		cmd:  rest[..arrow].trim_space()
+		text: after[..end]
+	}
+	if probe.cmd == '' || probe.text == '' {
+		return none
+	}
+	return probe
+}
+
 // check_dispositions reads `id<TAB>key<TAB>kind<TAB>reason` rows and prints every survivor
 // without one, every range or list in place of one id, every row whose key is not that id's
 // mutant, and every reason that does not hold what its kind needs. The key is checked because
@@ -4357,8 +4384,11 @@ fn cmd_siblings(spec Spec) int {
 // other mutants covered five survivors of a run on branch `claude/quic-anti-deadlock-pto`.
 // An `equivalent` row must quote, in backticks, code that is on another line of the
 // mutant's file: on vlang/v PR 31407 a reviewer filed a real gap (a dropped
-// `words.all(...)` clause) in a bulk "equivalent by reading" range. It returns the problem count.
-fn check_dispositions(path string, survivors map[int]Mutant) int {
+// `words.all(...)` clause) in a bulk "equivalent by reading" range. Since rev 170 the reason may
+// instead hold `probe: <command> => "<text>"`, for a fact outside the file (a compiler flag that
+// implies another, what an OS call returns): the command runs in `dir` under the time limit, and
+// the row holds only when it exits 0 and prints the text. It returns the problem count.
+fn check_dispositions(path string, survivors map[int]Mutant, dir string) int {
 	text := os.read_file(path) or {
 		println('cannot read dispositions ${path}: ${err}')
 		return 1
@@ -4421,6 +4451,17 @@ fn check_dispositions(path string, survivors map[int]Mutant) int {
 					// Nothing makes a release redundant: without it the program holds more over time.
 					println('${path}:${n + 1}: ${id} is `equivalent`, but a dropped release is never equivalent: file it as finding or limit')
 					bad++
+					continue
+				}
+				if probe := equivalent_probe(reason) {
+					res := run_in(dir, probe.cmd)
+					if res.exit_code != 0 {
+						println('${path}:${n + 1}: ${id} is `equivalent`, but its probe `${probe.cmd}` exited ${res.exit_code}: ${res.output.trim_space().limit(300)}')
+						bad++
+					} else if !res.output.contains(probe.text) {
+						println('${path}:${n + 1}: ${id} is `equivalent`, but its probe `${probe.cmd}` did not print "${probe.text}": ${res.output.trim_space().limit(300)}')
+						bad++
+					}
 					continue
 				}
 				source := os.read_lines(m.file) or { []string{} }
