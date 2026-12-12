@@ -25,3 +25,9 @@ Thumbs.db
 /tools/install_answer_rules
 /hooks/check_claims
 /tests/check_claims/run
+/reference/probes/rev169/sweep
+/reference/probes/rev171/breaks
+/reference/probes/rev171/compile_drops
+/reference/probes/rev171/maploop_probe
+/reference/probes/rev171/survivor_probe
+/reference/probes/rev172/mutants
