@@ -1,0 +1,4 @@
+# Select-String of the source lines the rev quotes (vlang/v branch os-survivor-tests, review-tools rev 171 branch)
+vlib/os/file.c.v:112:	$if freestanding || syscalls {
+vlib/os/file.c.v:127:	$if !freestanding && !syscalls {
+probes/vprobe.v:3740:	return if survived > 0 || untested > 0 || unstable_count > 0 { 1 } else { 0 }

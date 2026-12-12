@@ -1,0 +1,48 @@
+{
+  "test": "S:/repo/vlang-wt/os-survivor-tests/v.exe test probes/vprobe_mutants_test.v probes/vprobe_work_test.v",
+  "build": "S:/repo/vlang-wt/os-survivor-tests/v.exe -check probes/vprobe.v",
+  "tree": "S:/temp/claude/s/745065725837/scratchpad/mut_tree",
+  "work": "S:/temp/claude/s/745065725837/scratchpad/mut_work",
+  "jobs": 4,
+  "source": "S:/temp/claude/s/745065725837/scratchpad/mut_tree/probes/vprobe.v",
+  "changed_from": "S:/temp/claude/s/745065725837/scratchpad/base_vprobe.v",
+  "functions": [],
+  "mutants": [
+    {
+      "find": "'} \\$else \\$if ', ",
+      "file": "S:/temp/claude/s/745065725837/scratchpad/mut_tree/probes/vprobe.v",
+      "line": 1754,
+      "note": "hand: member } $else $if dropped",
+      "replace": ""
+    },
+    {
+      "find": "'\\$if ', 'for '",
+      "file": "S:/temp/claude/s/745065725837/scratchpad/mut_tree/probes/vprobe.v",
+      "line": 1754,
+      "note": "hand: member $if dropped from the leading words",
+      "replace": "'for '"
+    },
+    {
+      "find": "['if ', '\\$if ']",
+      "file": "S:/temp/claude/s/745065725837/scratchpad/mut_tree/probes/vprobe.v",
+      "line": 1769,
+      "note": "hand: inline skip without if",
+      "replace": "['\\$if ']"
+    },
+    {
+      "find": "['if ', '\\$if ']",
+      "file": "S:/temp/claude/s/745065725837/scratchpad/mut_tree/probes/vprobe.v",
+      "line": 1769,
+      "note": "hand: inline skip without $if",
+      "replace": "['if ']"
+    },
+    {
+      "find": "s += word.len",
+      "file": "S:/temp/claude/s/745065725837/scratchpad/mut_tree/probes/vprobe.v",
+      "line": 1771,
+      "note": "hand: skip length fixed at 3",
+      "replace": "s += 3"
+    }
+  ],
+  "dispositions": "S:/temp/claude/s/745065725837/scratchpad/dispositions.tsv"
+}

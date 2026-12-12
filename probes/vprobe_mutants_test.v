@@ -409,10 +409,32 @@ fn test_clause_drops_of_an_inline_if_stays_in_its_condition() {
 	assert clause_drops('	x := if a[f(1 {)] && b { c }') == ['a[f(1 {)] && ', ' && b']
 }
 
+// A drop of a compile-time condition keeps its `$if`, and one of `return if` keeps the `if` and
+// both branches (vlang/v `vlib/os/file.c.v` and vprobe.v's own exit code, 2026-12-12: the drops
+// took the keyword and did not compile).
+fn test_clause_drops_keep_the_if_of_a_comptime_or_returned_condition() {
+	line := '	\$if a || b {'
+	assert clause_drops(line) == ['a || ', ' || b']
+	assert clause_drops(line).map(line.replace_once(it, '')) == ['	\$if b {', '	\$if a {']
+	assert clause_drops('	\$if !freestanding && !syscalls {') == [
+		'!freestanding && ',
+		' && !syscalls',
+	]
+	assert clause_drops('	\$if a && b && c {') == ['a && ', ' && b', ' && c']
+	assert clause_drops('	\$if a || b { x = 1 }') == ['a || ', ' || b']
+	assert clause_drops('	} \$else \$if a || b {') == ['a || ', ' || b']
+	assert clause_drops('	x := \$if a && b { 1 } \$else { 2 }') == ['a && ', ' && b']
+	assert clause_drops('	return \$if a || b { 1 } \$else { 2 }') == ['a || ', ' || b']
+	assert clause_drops('	return if a || b || c { 1 } else { 0 }') == ['a || ', ' || b', ' || c']
+	assert clause_drops('	return if a && b { 1 } else { 0 }') == ['a && ', ' && b']
+}
+
 fn test_clause_drops_lines_quotes_and_more_than_two_clauses() {
 	assert clause_drops('') == []
 	assert clause_drops('	// if a && b {') == []
 	assert clause_drops('	|| a || b {') == ['|| a ', ' || b']
+	// A continuation line is not searched for an assignment: its ` = ` is in a string.
+	assert clause_drops("	|| s == 'a = b' && t") == ["|| s == 'a = b' ", ' && t']
 	assert clause_drops('	if a && b && c {') == ['a && ', ' && b', ' && c']
 	assert clause_drops('	return (a && b && c)') == ['a && ', ' && b', ' && c']
 	// An escaped quote does not end a string, at the top, in a group and before a block.

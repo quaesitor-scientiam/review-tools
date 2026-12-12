@@ -1,0 +1,5 @@
+none: PASS
+no-dollar-if: FAIL > assert clause_drops('	\$if a || b { x = 1 }') == ['a || ', ' || b']
+no-else-dollar-if: FAIL > assert clause_drops('	} \$else \$if a || b {') == ['a || ', ' || b']
+no-skip-after-return: FAIL > assert clause_drops('	return \$if a || b { 1 } \$else { 2 }') == ['a || ', ' || b']
+inline-skip-plain-if-only: FAIL > assert clause_drops('	x := \$if a && b { 1 } \$else { 2 }') == ['a && ', ' && b']

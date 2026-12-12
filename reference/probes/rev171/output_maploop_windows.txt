@@ -1,0 +1,12 @@
+
+# mutants: 6; the unmutated tests ran 6 times, exits [0, 0, 0, 0, 0, 0]
+| 1 | S:/temp/claude/s/745065725837/scratchpad/maploop_tree/maploop.v:5 | ` in m {` -> ` in m#[..1] {` (total: the loop sees the first item only) | NOT APPLICABLE (the iterable cannot be sliced: a map or an iterator) |
+| 2 | S:/temp/claude/s/745065725837/scratchpad/maploop_tree/maploop.v:5 | ` in m {` -> ` in m#[-1..] {` (total: the loop sees the last item only) | NOT APPLICABLE (the iterable cannot be sliced: a map or an iterator) |
+| 3 | S:/temp/claude/s/745065725837/scratchpad/maploop_tree/maploop.v:5 | ` in m {` -> ` in m.reverse() {` (total: the loop sees the items in reverse order) | NOT APPLICABLE (the iterable cannot be sliced: a map or an iterator) |
+| 4 | S:/temp/claude/s/745065725837/scratchpad/maploop_tree/maploop.v:13 | ` in a {` -> ` in a#[..1] {` (total_arr: the loop sees the first item only) | KILLED by test_total_arr |
+| 5 | S:/temp/claude/s/745065725837/scratchpad/maploop_tree/maploop.v:13 | ` in a {` -> ` in a#[-1..] {` (total_arr: the loop sees the last item only) | KILLED by test_total_arr |
+| 6 | S:/temp/claude/s/745065725837/scratchpad/maploop_tree/maploop.v:13 | ` in a {` -> ` in a.reverse() {` (total_arr: the loop sees the items in reverse order) | **SURVIVED** |
+1 survived. A survivor is a line no test checks; a mutant killed only by a test of something else is a gap too.
+6	k49d1decb	?	total_arr: the loop sees the items in reverse order
+vprobe exit=1
+

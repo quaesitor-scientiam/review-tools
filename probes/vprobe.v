@@ -1751,7 +1751,7 @@ fn top_clause_drops(line string) ([]string, int, int) {
 	lead := code.starts_with('&& ') || code.starts_with('|| ')
 	mut s := start
 	if !lead {
-		for word in ['} else if ', 'return ', 'if ', 'for ', 'assert '] {
+		for word in ['} else if ', '} \$else \$if ', 'return ', 'if ', '\$if ', 'for ', 'assert '] {
 			if code.starts_with(word) {
 				s = start + word.len
 				break
@@ -1763,8 +1763,13 @@ fn top_clause_drops(line string) ([]string, int, int) {
 			} else if at := line.index(' = ') {
 				s = at + 3
 			}
-			if line[s..].starts_with('if ') {
-				s += 3
+		}
+		// `x := if a { b } else { c }`, `return $if a { b } $else { c }`: the condition is the
+		// inline if's, and a drop keeps its keyword and its branches.
+		for word in ['if ', '\$if '] {
+			if line[s..].starts_with(word) {
+				s += word.len
+				break
 			}
 		}
 	}

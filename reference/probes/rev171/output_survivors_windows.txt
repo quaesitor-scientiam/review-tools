@@ -1,0 +1,39 @@
+m11 line 1751: [	if !lead {] -> [	if true {]
+m6 line 1745: [	if code == '' || code.starts_with('//') {] -> [	if code.starts_with('//') {]
+m14 line 1752: [		for word in ['} else if ', '} \$else \$if ', 'return ', 'if ', '\$if ', 'for ', 'assert '] {] -> [		for word in ['} else if ', '} \$else \$if ', 'return ', 'if ', '\$if ', 'for ', 'assert '].reverse() {]
+m19 line 1767: [		for word in ['if ', '\$if '] {] -> [		for word in ['if ', '\$if '].reverse() {]
+m30 line 1798: [		} else if depth == 0 && i + 4 <= e && line[i..i + 4] in [' && ', ' || '] && i > s {] -> [		} else if depth == 0 && i + 4 <= e && line[i..i + 4] in [' && ', ' || '] {]
+--- base output
+[] =>[] | top [] 0 0
+[   ] =>[] | top [] 0 0
+[	// c] =>[] | top [] 0 0
+[	|| a] =>['|| a'] | top ['|| a'] 1 5
+[	|| s == 'a = b' && t] =>['|| s == 'a = b' ', ' && t'] | top ['|| s == 'a = b' ', ' && t'] 1 21
+[	&& c || d] =>['&& c ', ' || d'] | top ['&& c ', ' || d'] 1 10
+[	if  && b {] =>[] | top [] 4 9
+[	if a ||  b {] =>['a || ', ' ||  b'] | top ['a || ', ' ||  b'] 4 11
+[	x := if a || b { 1 } else { 2 }] =>['a || ', ' || b'] | top ['a || ', ' || b'] 9 15
+[	} else if a && b {] =>['a && ', ' && b'] | top ['a && ', ' && b'] 11 17
+[	$if a || b {] =>['a || ', ' || b'] | top ['a || ', ' || b'] 5 11
+[	} $else $if a && b {] =>['a && ', ' && b'] | top ['a && ', ' && b'] 13 19
+[	return a || b] =>['a || ', ' || b'] | top ['a || ', ' || b'] 8 14
+[	return $if a || b { 1 } $else { 2 }] =>['a || ', ' || b'] | top ['a || ', ' || b'] 12 18
+[	assert a && b, "m"] =>['a && ', ' && b, "m"'] | top ['a && ', ' && b, "m"'] 8 19
+[	for a && b {] =>['a && ', ' && b'] | top ['a && ', ' && b'] 5 11
+[	x = a || b] =>['a || ', ' || b'] | top ['a || ', ' || b'] 5 11
+[	if s == ' = ' || t {] =>['s == ' = ' || ', ' || t'] | top ['s == ' = ' || ', ' || t'] 4 19
+[	x := f(a || b) && c] =>['f(a || b) && ', ' && c', 'a || ', ' || b'] | top ['f(a || b) && ', ' && c'] 6 20
+[	if a && (b || c) {] =>['a && ', ' && (b || c)', 'b || ', ' || c'] | top ['a && ', ' && (b || c)'] 4 17
+
+--- base2: identical
+--- m11: DIFFERS
+  base: [	|| s == 'a = b' && t] =>['|| s == 'a = b' ', ' && t'] | top ['|| s == 'a = b' ', ' && t'] 1 21
+  m11: [	|| s == 'a = b' && t] =>['b' && t'] | top ['b' && t'] 14 21
+--- m6: DIFFERS
+  base: [   ] =>[] | top [] 0 0
+  m6: [   ] =>[] | top [] 3 3
+--- m14: identical
+--- m19: identical
+--- m30: DIFFERS
+  base: [	if  && b {] =>[] | top [] 4 9
+  m30: [	if  && b {] =>[' && ', ' && b'] | top [' && ', ' && b'] 4 9

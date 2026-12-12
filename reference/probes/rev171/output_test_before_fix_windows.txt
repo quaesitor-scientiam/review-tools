@@ -1,0 +1,5 @@
+S:\temp\rev171_prefix\vprobe_mutants_test.v:351: fn test_clause_drops_keep_the_if_of_a_comptime_or_returned_condition
+   > assert clause_drops(line) == ['a || ', ' || b']
+     Left value (len: 22): `['$if a || ', ' || b']`
+    Right value (len: 18): `['a || ', ' || b']`
+Summary for all V _test.v files: 1 failed, 1 total. Elapsed time: 11404 ms, on 1 job. Comptime: 4659 ms. Runtime: 6655 ms.
