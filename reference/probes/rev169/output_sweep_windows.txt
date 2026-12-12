@@ -1,0 +1,16 @@
+old build 0
+vlib\gg\multiwindow_probe_watchdog_allocations_windows_test.c.v:53:11: notice: `block` is immutable, cannot have a mutable reference to an immutable object
+   51 |     assert block != unsafe { nil }
+   52 |     mut lengths := []int{}
+   53 |     mut p := block
+      |              ~~~~~
+   54 |     for unsafe { *p } != 0 {
+   55 |         mut len := 0
+new build 0
+control old no extra variable: pass
+control new no extra variable: pass
+old failures: 1
+75 [5, 0, 0, 0, 5]
+new failures: 0
+
+[exited with code 0]
