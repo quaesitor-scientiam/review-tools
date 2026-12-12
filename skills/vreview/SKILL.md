@@ -775,6 +775,10 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Sibling parity table (new path / sibling / sibling caller guards / matched behavior / intentional divergence / unresolved divergence): <n rows> (or "no new code requiring a sibling check")
 - [ ] Class ledger (hard rule 3, rev 107): <one row per round and defect class with its confirmed count; a class in two consecutive rounds means ask the design question before fixing> (or "first round, no confirmed findings yet")
 - [ ] Shared-place table (Angle G12, rev 107): <place kind x object kind cells, head vs base> (or "the diff acts on no folder other accounts may write")
+- [ ] Ways out / Kinds / Panics (Angle J, rev 172): <per scope end the change acts on, a row per
+  way out; per new typed temporary, a row per kind and per context-typed value; per panic branch,
+  a row; each names its test, or GAP (a probe that works is GAP, and GAP is a missing-test
+  finding)> (or "no scope end acted on, no typed temporary and no panic added")
 - [ ] Probe runs (hard rule 4, rev 107): <`vprobe` matrix / race / mutate: command, exit code, flagged rows, each row's disposition> (or "N/A — the diff has nothing a command can run", or "not run — reason, and the user's answer")
 - [ ] Probe inputs added this round (hard rule 4, rev 110): <per spec: the rows added for this round's new sentences, decisions and pairs of them; every setting's own path as a `named` row; the setting relations and process states run> (or "none — reason")
 - [ ] Sibling sites (Phase 0 step 7, rev 110): <`vprobe siblings` command, markers, each "NOT in" row with its answer; per function that takes a flag, each exit path and where the flag is honoured> (or "N/A — the diff adds no check at a site of a shared situation")
@@ -3783,6 +3787,41 @@ adds or changes:
   data" and a check on "did the item start" part. Missed on vlang/v PR 28164's h3 client fixes
   (adversarial round of 2026-12-06, confirmed 3 of 3): an empty DATA frame before HEADERS is
   refused by base and head, and `if decoded.data_start && decoded.data.len > 0` passed every test.
+- **Every way out of a scope whose end the change acts on (rev 172).** When the change runs,
+  moves or trims work at the end of a scope (defers, a cleanup, an unlock, a drop), the tests
+  leave that scope by each way out the language has, listed from the parser's jump statements,
+  not from memory (in V's v3 the jump kinds of `flat.v`): the normal end, `return`, `break`,
+  `continue`, a labelled jump, `goto`, and a propagation (`?`, `or { return }`). Each test counts
+  the runs: once per entry into the scope.
+  Then break the existing code that runs the scope's work on a jump (in V's C backend
+  `gen_loop_control_defers`) and read which test fails. Missed on vlang branch
+  `fix-comptime-if-expr-defer` (adversarial round 1, 2026-12-11, 3 of 3 refuters): the new
+  tests left a defer-carrying expression block only by `return`. With the loop-control defers
+  disabled, the tests of the round passed; the table test added after the round fails.
+- **Each kind of type through a new typed temporary (rev 172).** When generated code the change
+  adds declares, copies or holds a value of an input's own type (a temporary, a holder, a
+  cast), the tests send a value of each kind the type system declares, listed from its type
+  declarations (in V's v3, the variants of `types.Type` other than `Unknown`), not from the
+  kinds in mind: each primitive, `char`, `rune`, `isize` and `usize`, string, `nil`, `none`,
+  array, fixed array, channel, map, pointer, function, Option, Result, struct, interface, enum,
+  sum type, alias, multi-return, and void. A kind with no test is a row of the test
+  discrimination table even when a probe shows it works today. Missed on the same round:
+  the tests held int, string, struct, fixed array and Option values, while multi-return,
+  array, map, function, interface and reference values went through the same temporary with
+  no test.
+  A value whose own type is not the one its context writes it as gets rows of its own: one with
+  no type of its own (`none`, `nil`, an untyped literal, an empty literal) in each context that
+  gives it one (assignment, argument, field, each element of a multi-value return). A temporary
+  typed from the value is wrong there. Missed by every pass of the same change, found by a blind
+  pass: `return $if { defer ...; none }, 2` in a `(?int, int)` function declared the temporary as
+  the generic Option and initialised it with `__v_option_i64`; base compiled it.
+- **A panic branch in new code is a branch with a row (rev 172).** A test binary stops at a
+  panic, so an internal-error branch tends to stay out of the test discrimination table. List
+  it there. Reach it from a unit test by making the function return an error that its caller
+  turns into the panic, or put the gap to the user; "no input reaches it" names the input
+  kinds tried. Missed on the same round: the "no C type" panic of
+  `gen_block_expr_value_then_defers` had no test and no row, and its void branch was reached
+  only by a hand-built node. The user chose to return an error, which a unit test now pins.
 - **A new test is run on base (rev 154).** Run each test the change adds on the base revision
   (copy the test and the helpers it needs into a base tree). A test of behaviour the change
   claims to alter that passes on base cannot tell head from base: it names the planted bug it
@@ -4906,6 +4945,19 @@ or choice: `condition — mode/configuration reaching it — passing-side test �
 rejecting-side test (or GAP, with the observables considered) — plausible-wrong
 mutation tried — result — fixture lines that failed — passes on base? (rev 154)`. State "no new conditions"
 explicitly when the diff adds none.
+Three more groups of rows (rev 172), each with the test that covers it or GAP:
+- **Ways out:** for each scope whose end the change acts on, one row per way out the parser's
+  jump statements list (normal end, `return`, `break`, `continue`, labelled jump, `goto`,
+  propagation).
+- **Kinds:** for each new typed temporary, holder or copy, one row per kind the type
+  declarations list (in V's v3 the variants of `types.Type`: each primitive, char, rune, string,
+  nil, none, array, fixed array, channel, map, pointer, function, Option, Result, struct,
+  interface, enum, sum type, alias, multi-return, void).
+- **Panics:** one row per panic or internal-error branch in new code.
+A cell filled by a probe run is GAP, not coverage: a probe that works today pins nothing. Each
+GAP row is a finding (a missing test) unless the user accepted it. Missed by a blind pass of
+2026-12-11: it ran break, continue and eleven value kinds as probes, saw them work, and reported
+no missing test, because the table had rows for conditions only.
 
 ### Angle K — Acceptance regression (what the old build accepted that this diff now rejects)
 
@@ -5401,6 +5453,9 @@ Absence-search checklist:
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
+Ways out / Kinds / Panics (rev 172):
+<scope, temporary or branch — way out or kind — test, or GAP (a probe is GAP) — finding?>
+(or "no scope end acted on, no typed temporary and no panic added")
 
 Class ledger (hard rule 3, rev 107):
 <round — class — confirmed count — design question asked?> (or "first round")

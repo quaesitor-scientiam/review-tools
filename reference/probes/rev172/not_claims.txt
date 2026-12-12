@@ -1,0 +1,1 @@
+return $if { defer ...; none }, 2	the shape of multi_return_none.v, abbreviated; it states no value
