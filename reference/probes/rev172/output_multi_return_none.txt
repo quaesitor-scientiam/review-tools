@@ -1,0 +1,10 @@
+p07_multi_return_none.v, generated C from the change before the fix (v_final.exe -o p07_head.c):
+	return (multi_return___v_option_i64_i64){({string __arr_val_1 = _str_237;
+	array_push(v_log, &__arr_val_1);
+	__v_option _t1 = (__v_option_i64){.ok = false};
+
+base v_old.exe run:
+p07 a=none b=2 log=['stmt']
+
+after the fix (v_adv.exe), tcc and gcc:
+p07 a=none b=2 log=['stmt', 'd']

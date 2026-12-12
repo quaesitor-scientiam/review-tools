@@ -1,0 +1,66 @@
+---- Testing... ----------------------------------------------------------------
+OK    [1/2] C: 12220.947 ms, R:  1537.390 ms vlib/v/tests/defer/defer_in_comptime_if_expr_test.v
+vlib\v\gen\c\cleanc.v:16512:30: notice: reference field `c.FixedStorageCandidateNameCacheEntry.data` must be initialized (part of struct `c.FixedStorageCandidateNameCacheEntry`)
+16510 | 
+16511 | fn (g &FlatGen) scan_fixed_storage_node_range(mut scan FixedStorageNodeScanArgs) {
+16512 |     mut candidate_name_cache := []FixedStorageCandidateNameCacheEntry{len: 4096}
+      |                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+16513 |     for idx := scan.start; idx < scan.end; idx++ {
+16514 |         node := unsafe { &g.a.nodes[idx] }
+vlib\v\gen\c\fn.v:7516:5: notice: condition is always false
+ 7514 |         return ''
+ 7515 |     }
+ 7516 |     if false {
+      |        ~~~~~
+ 7517 |         return error('no C type for the value of a block expression with a defer in ${g.cur_fn_name}')
+ 7518 |     }
+vlib\v\gen\c\fn.v:18067:3: notice: variable `c_name` shadows a function declaration
+18065 |             continue
+18066 |         }
+18067 |         c_name := g.fn_c_name_in_module(cur_module, node.value)
+      |         ~~~~~~
+18068 |         if g.cache_decl_demand && !g.cache_decl_refs[c_name] {
+18069 |             continue
+vlib\v\gen\c\fn_parallel_notd_v3_no_parallel.v:192:3: notice: variable `c_name` shadows a function declaration
+  190 |         candidate := unsafe { &candidates[i] }
+  191 |         preferred_name := own_cgen_string(scratch, candidate.preferred_name)
+  192 |         c_name := if candidate.item.c_name.str == candidate.preferred_name.str
+      |         ~~~~~~
+  193 |             && candidate.item.c_name.len == candidate.preferred_name.len {
+  194 |             preferred_name
+vlib\v\gen\c\stmt.v:3172:31: notice: `expr_type` is immutable, cannot have a mutable reference to an immutable object
+ 3170 |                             g.writeln(';')
+ 3171 |                         } else {
+ 3172 |                             mut expr_value_type := expr_type
+      |                                                    ~~~~~~~~~
+ 3173 |                             if expr_type is types.OptionType {
+ 3174 |                                 expr_value_type = expr_type.base_type
+vlib\v\gen\c\stmt.v:6260:26: notice: `expr_type` is immutable, cannot have a mutable reference to an immutable object
+ 6258 |             return g.expr_to_string(ret_id)
+ 6259 |         }
+ 6260 |         mut expr_value_type := expr_type
+      |                                ~~~~~~~~~
+ 6261 |         if expr_type is types.OptionType {
+ 6262 |             expr_value_type = expr_type.base_type
+vlib\v\gen\c\stmt.v:6418:25: notice: `expr_type` is immutable, cannot have a mutable reference to an immutable object
+ 6416 |     }
+ 6417 |     expr_type := g.usable_expr_type(id)
+ 6418 |     mut expr_value_type := expr_type
+      |                            ~~~~~~~~~
+ 6419 |     if expr_type is types.OptionType {
+ 6420 |         expr_value_type = expr_type.base_type
+vlib\v\gen\c\types.v:1065:15: notice: `t` is immutable, cannot have a mutable reference to an immutable object
+ 1063 | 
+ 1064 | fn optional_payload_is_bare_struct(t &types.Type) bool {
+ 1065 |     mut clean := t
+      |                  ^
+ 1066 |     for clean is types.Pointer {
+ 1067 |         clean = clean.base_type
+FAIL  [2/2] C: 55993.537 ms, R:  2067.350 ms vlib/v/gen/c/block_expr_defer_test.v
+S:\repo\vlang-wt\comptime-if-defer\vlib\v\gen\c\block_expr_defer_test.v:78: fn test_block_expression_value_with_no_c_type_is_an_error
+    assert false, 'expected an error, got suffix `${suffix}` and `${g.sb.str()}`'
+        Message: expected an error, got suffix `` and ` _t1 = untyped_value;
+_t1`
+--------------------------------------------------------------------------------
+To reproduce just failure 1 run:    S:\repo\vlang-wt\comptime-if-defer\vmut.exe S:\repo\vlang-wt\comptime-if-defer\vlib\v\gen\c\block_expr_defer_test.v
+Summary for all V _test.v files: 1 failed, 1 passed, 2 total. Elapsed time: 58091 ms, on 2 parallel jobs. Comptime: 68214 ms. Runtime: 3604 ms.

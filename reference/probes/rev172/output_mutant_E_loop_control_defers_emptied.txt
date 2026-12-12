@@ -1,0 +1,247 @@
+---- Testing... ----------------------------------------------------------------
+FAIL  [1/3] C: 10333.872 ms, R:  6857.608 ms vlib/v/tests/defer/defer_in_comptime_if_expr_test.v
+S:\repo\vlang-wt\comptime-if-defer\vlib\v\tests\defer\defer_in_comptime_if_expr_test.v:771: fn test_every_value_kind_through_every_way_out_of_a_block
+   > assert got == want, '${kind} through ${exit}: ${got}'
+     Left value (len: 2): `[]`
+    Right value (len: 9): `['defer']`
+        Message: int through break_: []
+vlib\v\gen\c\cleanc.v:16512:30: notice: reference field `c.FixedStorageCandidateNameCacheEntry.data` must be initialized (part of struct `c.FixedStorageCandidateNameCacheEntry`)
+16510 | 
+16511 | fn (g &FlatGen) scan_fixed_storage_node_range(mut scan FixedStorageNodeScanArgs) {
+16512 |     mut candidate_name_cache := []FixedStorageCandidateNameCacheEntry{len: 4096}
+      |                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+16513 |     for idx := scan.start; idx < scan.end; idx++ {
+16514 |         node := unsafe { &g.a.nodes[idx] }
+vlib\v\gen\c\fn.v:18067:3: notice: variable `c_name` shadows a function declaration
+18065 |             continue
+18066 |         }
+18067 |         c_name := g.fn_c_name_in_module(cur_module, node.value)
+      |         ~~~~~~
+18068 |         if g.cache_decl_demand && !g.cache_decl_refs[c_name] {
+18069 |             continue
+vlib\v\gen\c\fn_parallel_notd_v3_no_parallel.v:192:3: notice: variable `c_name` shadows a function declaration
+  190 |         candidate := unsafe { &candidates[i] }
+  191 |         preferred_name := own_cgen_string(scratch, candidate.preferred_name)
+  192 |         c_name := if candidate.item.c_name.str == candidate.preferred_name.str
+      |         ~~~~~~
+  193 |             && candidate.item.c_name.len == candidate.preferred_name.len {
+  194 |             preferred_name
+vlib\v\gen\c\stmt.v:3173:31: notice: `expr_type` is immutable, cannot have a mutable reference to an immutable object
+ 3171 |                             g.writeln(';')
+ 3172 |                         } else {
+ 3173 |                             mut expr_value_type := expr_type
+      |                                                    ~~~~~~~~~
+ 3174 |                             if expr_type is types.OptionType {
+ 3175 |                                 expr_value_type = expr_type.base_type
+vlib\v\gen\c\stmt.v:6261:26: notice: `expr_type` is immutable, cannot have a mutable reference to an immutable object
+ 6259 |             return g.expr_to_string(ret_id)
+ 6260 |         }
+ 6261 |         mut expr_value_type := expr_type
+      |                                ~~~~~~~~~
+ 6262 |         if expr_type is types.OptionType {
+ 6263 |             expr_value_type = expr_type.base_type
+vlib\v\gen\c\stmt.v:6419:25: notice: `expr_type` is immutable, cannot have a mutable reference to an immutable object
+ 6417 |     }
+ 6418 |     expr_type := g.usable_expr_type(id)
+ 6419 |     mut expr_value_type := expr_type
+      |                            ~~~~~~~~~
+ 6420 |     if expr_type is types.OptionType {
+ 6421 |         expr_value_type = expr_type.base_type
+vlib\v\gen\c\types.v:1065:15: notice: `t` is immutable, cannot have a mutable reference to an immutable object
+ 1063 | 
+ 1064 | fn optional_payload_is_bare_struct(t &types.Type) bool {
+ 1065 |     mut clean := t
+      |                  ^
+ 1066 |     for clean is types.Pointer {
+ 1067 |         clean = clean.base_type
+OK    [2/3] C: 43687.419 ms, R:  2331.785 ms vlib/v/gen/c/block_expr_defer_test.v
+vlib\v\transform\array.v:64:22: notice: left-side of assignment expects a mutable reference, but variable `args` is immutable, declare it with `mut` to make it mutable or clone it
+   62 |         return t.make_call_typed(name, args, array_type)
+   63 |     }
+   64 |     mut aligned_args := args
+      |                         ~~~~
+   65 |     aligned_args << t.make_type_alignment(elem_type)
+   66 |     aligned_name := '${name}_aligned'
+vlib\v\transform\comptime.v:4614:27: notice: left-side of assignment expects a mutable reference, but variable `smartcast_names` is immutable, declare it with `mut` to make it mutable or clone it
+ 4612 |     mut children := []flat.NodeId{cap: int(node.children_count)}
+ 4613 |     for i in 0 .. node.children_count {
+ 4614 |         mut child_smartcasts := smartcast_names
+      |                                 ~~~~~~~~~~~~~~~
+ 4615 |         if i == 1 && branch_smartcasts.len > 0 {
+ 4616 |             child_smartcasts = smartcast_names.clone()
+vlib\v\transform\fn.v:20867:73: notice: shifting a value from a signed type `int` can change the sign
+20865 |         cache.ret_generation++
+20866 |     }
+20867 |     return ((resolved_name_cache_slot(name, 1023) + form * 341) & 1023) | (form << 16)
+      |                                                                            ~~~~
+20868 | }
+20869 |
+vlib\v\transform\monomorphize.v:12440:42: notice: an implicit clone of the slice was done here
+12438 |         }
+12439 |     }
+12440 |     mut children := t.generic_clone_children[scratch_start..scratch_start + int(node.children_count)]
+      |                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+12441 |     if is_comptime_for {
+12442 |         t.cloning_comptime_for_vars = t.cloning_comptime_for_vars[..t.cloning_comptime_for_vars.len - 1]
+Details: vlib\v\transform\monomorphize.v:12440:42: details: To silence this notice, use either an explicit `a[..].clone()`,
+or use an explicit `unsafe{ a[..] }`, if you do not want a copy of the slice.
+12438 |         }
+12439 |     }
+12440 |     mut children := t.generic_clone_children[scratch_start..scratch_start + int(node.children_count)]
+      |                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+12441 |     if is_comptime_for {
+12442 |         t.cloning_comptime_for_vars = t.cloning_comptime_for_vars[..t.cloning_comptime_for_vars.len - 1]
+vlib\v\transform\orm.v:1729:23: notice: an implicit clone of the slice was done here
+ 1727 |     }
+ 1728 |     // In `a + f().b` the member binds to `f()`; the caller splits the operator first.
+ 1729 |     mut receiver := clean[..member_idx]
+      |                          ~~~~~~~~~~~~~~
+ 1730 |     if sql_tokens_have_top_level_infix(receiver) {
+ 1731 |         return none
+Details: vlib\v\transform\orm.v:1729:23: details: To silence this notice, use either an explicit `a[..].clone()`,
+or use an explicit `unsafe{ a[..] }`, if you do not want a copy of the slice.
+ 1727 |     }
+ 1728 |     // In `a + f().b` the member binds to `f()`; the caller splits the operator first.
+ 1729 |     mut receiver := clean[..member_idx]
+      |                          ~~~~~~~~~~~~~~
+ 1730 |     if sql_tokens_have_top_level_infix(receiver) {
+ 1731 |         return none
+vlib\v\transform\transform.v:4950:6: notice: variable `c_name` shadows a function declaration
+ 4948 |                     name := node.value_text()
+ 4949 |                     bare_name := if name.starts_with('C.') { name[2..] } else { name }
+ 4950 |                     c_name := if name.starts_with('C.') { name } else { 'C.${name}' }
+      |                     ~~~~~~
+ 4951 |                     t.fn_ret_types.set_id(c_name, ret_typ_source_id_2)
+ 4952 |                     // A C alias must not replace a V function's return type, such as malloc's &u8.
+vlib\v\transform\transform.v:9499:2: notice: variable `copy` shadows a function declaration
+ 9497 |     t.pending_stmts << t.make_stack_value_decl_assign_typed(name, value, typ_id)
+ 9498 |     addr := t.make_prefix(.amp, t.make_ident(name))
+ 9499 |     copy := t.make_memdup_call_for_type(addr, typ_id)
+      |     ~~~~
+ 9500 |     ptr_typ := flat.source_type_composition_one(.pointer, typ_id)
+ 9501 |     return t.make_cast(ptr_typ, copy, ptr_typ)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:1981:14: notice: reference field `transform.MonomorphChunkArgs.scope` must be initialized (part of struct `transform.MonomorphChunkArgs`)
+ 1979 |         claims.queue_costs[target] += i64(t.generic_decl_source_cost(spec.decl))
+ 1980 |     }
+ 1981 |     mut args := []MonomorphChunkArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~~
+ 1982 |     args[0] = MonomorphChunkArgs{
+ 1983 |         worker:        voidptr(t)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:1981:14: notice: reference field `transform.MonomorphChunkArgs.worker` must be initialized (part of struct `transform.MonomorphChunkArgs`)
+ 1979 |         claims.queue_costs[target] += i64(t.generic_decl_source_cost(spec.decl))
+ 1980 |     }
+ 1981 |     mut args := []MonomorphChunkArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~~
+ 1982 |     args[0] = MonomorphChunkArgs{
+ 1983 |         worker:        voidptr(t)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:2760:14: notice: reference field `transform.InterfaceBoxScanArgs.scope` must be initialized (part of struct `transform.InterfaceBoxScanArgs`)
+ 2758 |         }
+ 2759 |     }
+ 2760 |     mut args := []InterfaceBoxScanArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~
+ 2761 |     mut tasks := []workers.Task{cap: n_jobs}
+ 2762 |     fail := os.getenv('V3_TEST_PTHREAD_CREATE_FAIL')
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:2760:14: notice: reference field `transform.InterfaceBoxScanArgs.source` must be initialized (part of struct `transform.InterfaceBoxScanArgs`)
+ 2758 |         }
+ 2759 |     }
+ 2760 |     mut args := []InterfaceBoxScanArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~
+ 2761 |     mut tasks := []workers.Task{cap: n_jobs}
+ 2762 |     fail := os.getenv('V3_TEST_PTHREAD_CREATE_FAIL')
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:2760:14: notice: reference field `transform.InterfaceBoxScanArgs.worker` must be initialized (part of struct `transform.InterfaceBoxScanArgs`)
+ 2758 |         }
+ 2759 |     }
+ 2760 |     mut args := []InterfaceBoxScanArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~~~~
+ 2761 |     mut tasks := []workers.Task{cap: n_jobs}
+ 2762 |     fail := os.getenv('V3_TEST_PTHREAD_CREATE_FAIL')
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3650:17: notice: `a` is immutable, cannot have a mutable reference to an immutable object
+ 3648 |     mut view := shared_region_view_without_parents(a, nstart, nend, cstart, cend)
+ 3649 |     unsafe {
+ 3650 |         mut master := a
+      |                       ^
+ 3651 |         master.fork_parents_to(mut view, nstart)
+ 3652 |     }
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3661:17: notice: `a` is immutable, cannot have a mutable reference to an immutable object
+ 3659 |     mut view := shared_region_view_without_parents(a, nstart, nend, cstart, cend)
+ 3660 |     unsafe {
+ 3661 |         mut master := a
+      |                       ^
+ 3662 |         master.fork_parents_lazily_to(mut view, nstart)
+ 3663 |     }
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3788:3: notice: left-side of assignment expects a mutable reference, but variable `job_chunks` is immutable, declare it with `mut` to make it mutable or clone it
+ 3786 |         split_chunks_into_pieces(job_chunks, n_jobs)
+ 3787 |     } else {
+ 3788 |         job_chunks
+      |         ~~~~~~~~~~
+ 3789 |     }
+ 3790 |     chunk_count := chunks.len
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3836:14: notice: reference field `transform.SharedChunkArgs.items_ptr` must be initialized (part of struct `transform.SharedChunkArgs`)
+ 3834 |     t.used_fns_helper_snapshot = unsafe { &shared_used_fns }
+ 3835 |     t.timing_profile('  [ttime]     ss split+part  ${f64(ttsw.elapsed().microseconds()) / 1000.0:7.2f} ms')
+ 3836 |     mut args := []SharedChunkArgs{len: chunk_count}
+      |                 ~~~~~~~~~~~~~~~~~~
+ 3837 |     args[0] = SharedChunkArgs{
+ 3838 |         worker:    voidptr(t)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3836:14: notice: reference field `transform.SharedChunkArgs.worker` must be initialized (part of struct `transform.SharedChunkArgs`)
+ 3834 |     t.used_fns_helper_snapshot = unsafe { &shared_used_fns }
+ 3835 |     t.timing_profile('  [ttime]     ss split+part  ${f64(ttsw.elapsed().microseconds()) / 1000.0:7.2f} ms')
+ 3836 |     mut args := []SharedChunkArgs{len: chunk_count}
+      |                 ~~~~~~~~~~~~~~~~~~
+ 3837 |     args[0] = SharedChunkArgs{
+ 3838 |         worker:    voidptr(t)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3993:37: notice: an implicit clone of the slice was done here
+ 3991 |     }
+ 3992 |     unmerged_workers := args[1 + merged_count..].map(it.worker)
+ 3993 |     unmerged_node_starts := node_starts[1 + merged_count..chunk_count]
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 3994 |     unmerged_child_starts := child_starts[1 + merged_count..chunk_count]
+ 3995 |     if unmerged_workers.len > 0 && (t.retain_worker_results || t.stage_scope != unsafe { nil })
+Details: vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3993:37: details: To silence this notice, use either an explicit `a[..].clone()`,
+or use an explicit `unsafe{ a[..] }`, if you do not want a copy of the slice.
+ 3991 |     }
+ 3992 |     unmerged_workers := args[1 + merged_count..].map(it.worker)
+ 3993 |     unmerged_node_starts := node_starts[1 + merged_count..chunk_count]
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 3994 |     unmerged_child_starts := child_starts[1 + merged_count..chunk_count]
+ 3995 |     if unmerged_workers.len > 0 && (t.retain_worker_results || t.stage_scope != unsafe { nil })
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3994:39: notice: an implicit clone of the slice was done here
+ 3992 |     unmerged_workers := args[1 + merged_count..].map(it.worker)
+ 3993 |     unmerged_node_starts := node_starts[1 + merged_count..chunk_count]
+ 3994 |     unmerged_child_starts := child_starts[1 + merged_count..chunk_count]
+      |                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 3995 |     if unmerged_workers.len > 0 && (t.retain_worker_results || t.stage_scope != unsafe { nil })
+ 3996 |         && os.getenv('V3_NO_MERGE_RELOC').len == 0 {
+Details: vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:3994:39: details: To silence this notice, use either an explicit `a[..].clone()`,
+or use an explicit `unsafe{ a[..] }`, if you do not want a copy of the slice.
+ 3992 |     unmerged_workers := args[1 + merged_count..].map(it.worker)
+ 3993 |     unmerged_node_starts := node_starts[1 + merged_count..chunk_count]
+ 3994 |     unmerged_child_starts := child_starts[1 + merged_count..chunk_count]
+      |                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 3995 |     if unmerged_workers.len > 0 && (t.retain_worker_results || t.stage_scope != unsafe { nil })
+ 3996 |         && os.getenv('V3_NO_MERGE_RELOC').len == 0 {
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:4379:14: notice: reference field `transform.LateScanChunkArgs.cands_ptr` must be initialized (part of struct `transform.LateScanChunkArgs`)
+ 4377 |     mut results := [][]string{len: n_jobs, init: []string{}}
+ 4378 |     mut scan_workers := []voidptr{len: thread_count, init: unsafe { nil }}
+ 4379 |     mut args := []LateScanChunkArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~
+ 4380 |     args[0] = LateScanChunkArgs{
+ 4381 |         worker:          voidptr(t)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:4379:14: notice: reference field `transform.LateScanChunkArgs.results_ptr` must be initialized (part of struct `transform.LateScanChunkArgs`)
+ 4377 |     mut results := [][]string{len: n_jobs, init: []string{}}
+ 4378 |     mut scan_workers := []voidptr{len: thread_count, init: unsafe { nil }}
+ 4379 |     mut args := []LateScanChunkArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~
+ 4380 |     args[0] = LateScanChunkArgs{
+ 4381 |         worker:          voidptr(t)
+vlib\v\transform\transform_parallel_notd_v3_no_parallel.v:4379:14: notice: reference field `transform.LateScanChunkArgs.worker` must be initialized (part of struct `transform.LateScanChunkArgs`)
+ 4377 |     mut results := [][]string{len: n_jobs, init: []string{}}
+ 4378 |     mut scan_workers := []voidptr{len: thread_count, init: unsafe { nil }}
+ 4379 |     mut args := []LateScanChunkArgs{len: n_jobs}
+      |                 ~~~~~~~~~~~~~~~~~~~~
+ 4380 |     args[0] = LateScanChunkArgs{
+ 4381 |         worker:          voidptr(t)
+OK    [3/3] C: 57718.73 ms, R:  2189.898 ms vlib/v/transform/return_block_ending_in_none_test.v
+--------------------------------------------------------------------------------
+To reproduce just failure 1 run:    S:\repo\vlang-wt\comptime-if-defer\vmut.exe S:\repo\vlang-wt\comptime-if-defer\vlib\v\tests\defer\defer_in_comptime_if_expr_test.v
+Summary for all V _test.v files: 1 failed, 2 passed, 3 total. Elapsed time: 59930 ms, on 3 parallel jobs. Comptime: 111740 ms. Runtime: 11379 ms.
