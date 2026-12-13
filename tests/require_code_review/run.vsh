@@ -433,6 +433,9 @@ if os.user_os() == 'windows' {
 	// Claude Code on Windows sends `cwd` with backslashes.
 	t.expect_from('s_session_backslash_cwd', 'deny', a, b.replace('/', '\\'), 'git commit -m x',
 		'has not passed')
+	// A `cwd` spelled as Git Bash writes it, /s/... for S:/...
+	t.expect_from('s_session_msys_cwd', 'deny', a, '/' + b[0..1].to_lower() + b[2..],
+		'git commit -m x', 'has not passed')
 }
 t.expect_from('s_session_clean', 'allow', b, a, 'git commit -m x')
 t.expect_from('s_session_push', 'deny', a, b, 'git push', 'has not passed', b)
