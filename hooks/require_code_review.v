@@ -31,11 +31,14 @@
 //   1. Only a command that runs `git commit` or `git push` is gated (`git`, any `-x [arg]`
 //      options, then the subcommand; `git --no-pager commit` is not matched, as before).
 //   2. The checkout is the last folder the command names with cd, chdir, pushd, sl, Set-Location,
-//      Push-Location or -C that lies in a git work tree; with none, the session's folder (the
+//      Push-Location or -C that lies in a git repository; with none, the session's folder (the
 //      payload's `cwd`), and a relative name is read from there too. Only when the payload has no
 //      `cwd` that is a folder, the folder the hook runs in, which Claude Code makes the project's
 //      (in a worktree session another checkout). Not seen: a path in a variable, a
 //      relative path after an earlier cd, a second checkout in one command.
+//      A checkout in a repository with no work tree (a .git folder, a folder below one, a bare
+//      repository) is denied: git push works there and there is no diff to check. One that is
+//      in no repository is let through, since git fails there.
 //   3. In the review-tools repository itself: no closing keyword (close, fix, resolve and their
 //      -s, -d, -es, -ed forms) before an issue or PR reference, in the command and, for a push,
 //      in each unpushed commit message. GitHub would close that PR.
@@ -186,6 +189,10 @@ fn gate(payload string, plugin_root string) string {
 		return ''
 	}
 	target := target_dir(text, session_dir(payload))
+	inside := git(target, ['rev-parse', '--is-inside-work-tree'])
+	if inside.code == 0 && inside.text != 'true' {
+		return 'Blocked by require_code_review: ${target} is in a git repository but has no work tree (a .git folder, a folder below one, or a bare repository). git push works from there, but there is no diff to check, so the gate cannot pass it. Run the commit or push from the work tree.'
+	}
 	top := git(target, ['rev-parse', '--show-toplevel'])
 	if top.code != 0 || top.text == '' {
 		return ''
