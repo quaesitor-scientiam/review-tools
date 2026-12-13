@@ -1,8 +1,19 @@
 # rev 172 claims
 
 Runs on Windows (tcc, gcc fallback) on 2026-12-11, in the worktree of vlang branch
-`fix-comptime-if-expr-defer` over `5ea103dc9a`. `mutants.ps1` applies one hand mutant, builds a
+`fix-comptime-if-expr-defer` over `5ea103dc9a`. `mutants.vsh` applies one hand mutant, builds a
 compiler from the mutated tree, runs the tests with it, and puts the file back.
+
+The script was PowerShell (`mutants.ps1`) when it made these outputs. It was converted to a V
+script on 2026-12-12; of the two, only the control rows (`NONE` and `D`) were then run side by
+side, at `ca7ff5d76e`. Both printed `NONE: test exit 0` and `D: test exit 1` with the same three
+lines but for the timings, and both left the tree unchanged. Mutants A, B, C and E were not run
+again. Three things differ from the old script, each seen with a stand-in for `v_final.exe`: when
+the compiler or the test program cannot be started, or a mutant's file cannot be read,
+`mutants.vsh` prints that as the mutant's result and goes on, where the old script stopped with an
+error (both put the file back); after `FAIL` it takes `test_` followed by an ASCII letter, where
+the old one took any letter; and an argument it does not know, or an option name that is
+shortened (`-Onl`), ends it with exit 2, where the old script took the shortened name.
 
 | Claim | Where it stands | Output line behind it |
 |---|---|---|
