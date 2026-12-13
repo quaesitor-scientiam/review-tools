@@ -7,6 +7,7 @@ Thumbs.db
 # The same binaries on Linux and macOS, which have no extension.
 /probes/vprobe
 /tools/review_cost
+/detectors/run_detectors
 /detectors/.*.v3cc.*/
 /detectors/*.def
 # The trace hook's build (hooks/build_trace.vsh), and the binaries `v x.vsh` leaves beside a script.
