@@ -462,6 +462,27 @@ t.expect_from('s_missing_cwd_falls_back', 'deny', b, t.work + '/nowhere', 'git c
 	'has not passed', b)
 t.expect_from('s_relative_without_cwd_from_hook', 'allow', hook_inner, t.work + '/nowhere',
 	'cd b; git commit')
+
+println('a folder with no work tree (git push works there, so it is denied, not let through)')
+// A bare repository and a linked worktree of `b`, whose git folder is b/.git/worktrees/w_linked.
+bare := t.work + '/w_bare.git'
+t.must(t.work, 'git init -q --bare w_bare.git')
+t.must(b, 'git worktree add -q ../w_linked -b w_linked HEAD')
+t.expect_from('w_session_git_folder_commit', 'deny', a, b + '/.git', 'git commit -m x',
+	'no work tree', b + '/.git')
+t.expect_from('w_session_git_folder_push', 'deny', a, b + '/.git', 'git push', 'no work tree')
+t.expect_from('w_session_below_git_folder', 'deny', a, b + '/.git/refs', 'git push',
+	'no work tree')
+t.expect_from('w_session_linked_git_folder', 'deny', a, b + '/.git/worktrees/w_linked',
+	'git push', 'no work tree')
+t.expect_from('w_session_bare', 'deny', a, bare, 'git push', 'no work tree', bare)
+t.expect_from('w_clean_git_folder', 'deny', b, a + '/.git', 'git push', 'no work tree')
+t.expect_from('w_named_cd_git_folder', 'deny', a, a, 'cd ${b}/.git; git push', 'no work tree')
+t.expect_from('w_named_C_bare', 'deny', a, a, 'git -C ${bare} push', 'no work tree')
+t.expect_from('w_named_relative_git_folder', 'deny', a, b, 'cd .git && git push', 'no work tree')
+// Leaving the git folder again: the last folder named is a work tree, which is checked as usual.
+t.expect_from('w_git_folder_then_work_tree', 'allow', b, b, 'cd .git; cd ${a}; git push')
+t.expect_from('w_linked_work_tree', 'allow', a, t.work + '/w_linked', 'git commit -m x')
 $if windows {
 	// Paths as Git Bash writes them, and near misses of that shape.
 	temp := os.temp_dir().replace('\\', '/').trim_right('/')
