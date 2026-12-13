@@ -437,6 +437,15 @@ if os.user_os() == 'windows' {
 	t.expect_from('s_session_msys_cwd', 'deny', a, '/' + b[0..1].to_lower() + b[2..],
 		'git commit -m x', 'has not passed')
 }
+if os.user_os() != 'windows' {
+	// HOME set but empty (Windows holds no empty variable): bash reads `cd ~` as `cd ''`, which
+	// stays where it is, so the earlier `cd` still names the folder.
+	saved_home := t.home
+	t.home = ''
+	t.expect_from('s_empty_home_tilde_stays', 'deny', a, a, 'cd ${b}; cd ~; git commit -m x',
+		'has not passed', b)
+	t.home = saved_home
+}
 t.expect_from('s_session_clean', 'allow', b, a, 'git commit -m x')
 t.expect_from('s_session_push', 'deny', a, b, 'git push', 'has not passed', b)
 t.expect_from('s_named_absolute_wins', 'deny', a, a, 'git -C ${b} commit -m x', 'has not passed',
