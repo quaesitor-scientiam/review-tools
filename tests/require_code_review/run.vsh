@@ -164,6 +164,19 @@ fn (mut t T) expect_payload(plugin string, name string, want string, cwd string,
 	}
 }
 
+// expect_from checks that the plugin clone's gate, started in `hook_dir`, gives `want` for
+// `command` run in session folder `cwd` (the payload's cwd). Claude Code starts the hook in the
+// project's folder, which in a worktree session is not the session's.
+fn (mut t T) expect_from(name string, want string, hook_dir string, cwd string, command string, has ...string) {
+	tool := if t.n % 2 == 0 { 'Bash' } else { 'PowerShell' }
+	t.expect_payload_from(name, want, hook_dir, payload(tool, command, 'd', cwd), ...has)
+}
+
+// expect_payload_from is expect_payload for the plugin clone with the gate started in `hook_dir`.
+fn (mut t T) expect_payload_from(name string, want string, hook_dir string, p string, has ...string) {
+	t.expect_payload(t.plugin, name, want, hook_dir, p, ...has)
+}
+
 // expect is expect_in for the plugin clone.
 fn (mut t T) expect(name string, want string, cwd string, command string, has ...string) {
 	t.expect_in(t.plugin, name, want, cwd, command, ...has)
@@ -409,6 +422,46 @@ for name, text in {
 }
 t.expect_payload(t.plugin, 'd_first_word_of_the_text', 'allow', b, 'cd ${a}; git commit')
 t.expect('d_word_right_after_a_quote', 'allow', b, 'cd "${a}"cd ${b}; git commit')
+
+println("the session's folder, not the hook's (the hook starts in the project, the session works elsewhere)")
+// Found 2026-12-12: a session in a worktree of review-tools had its commits checked against the main
+// checkout, where the hook runs: its diff was never looked at, and its page was read from main.
+hook_inner := t.work + '/hookdir/inner'
+os.mkdir_all(hook_inner) or { panic(err) }
+t.expect_from('s_session_unreviewed', 'deny', a, b, 'git commit -m x', 'has not passed', b)
+if os.user_os() == 'windows' {
+	// Claude Code on Windows sends `cwd` with backslashes.
+	t.expect_from('s_session_backslash_cwd', 'deny', a, b.replace('/', '\\'), 'git commit -m x',
+		'has not passed')
+	// A `cwd` spelled as Git Bash writes it, /s/... for S:/...
+	t.expect_from('s_session_msys_cwd', 'deny', a, '/' + b[0..1].to_lower() + b[2..],
+		'git commit -m x', 'has not passed')
+}
+if os.user_os() != 'windows' {
+	// HOME set but empty (Windows holds no empty variable): bash reads `cd ~` as `cd ''`, which
+	// stays where it is, so the earlier `cd` still names the folder.
+	saved_home := t.home
+	t.home = ''
+	t.expect_from('s_empty_home_tilde_stays', 'deny', a, a, 'cd ${b}; cd ~; git commit -m x',
+		'has not passed', b)
+	t.home = saved_home
+}
+t.expect_from('s_session_clean', 'allow', b, a, 'git commit -m x')
+t.expect_from('s_session_push', 'deny', a, b, 'git push', 'has not passed', b)
+t.expect_from('s_named_absolute_wins', 'deny', a, a, 'git -C ${b} commit -m x', 'has not passed',
+	b)
+t.expect_from('s_relative_cd_from_session', 'deny', hook_inner, t.work, 'cd b; git commit',
+	'has not passed', b)
+t.expect_from('s_relative_C_from_session', 'deny', hook_inner, a, 'git -C ../b commit -m x',
+	'has not passed', b)
+t.expect_from('s_session_not_a_repo', 'allow', b, t.work + '/not a repo', 'git commit -m x')
+// No session folder, or one that is gone: the hook's own folder, as before.
+t.expect_payload_from('s_no_cwd_falls_back', 'deny', b, '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}',
+	'has not passed', b)
+t.expect_from('s_missing_cwd_falls_back', 'deny', b, t.work + '/nowhere', 'git commit -m x',
+	'has not passed', b)
+t.expect_from('s_relative_without_cwd_from_hook', 'allow', hook_inner, t.work + '/nowhere',
+	'cd b; git commit')
 $if windows {
 	// Paths as Git Bash writes them, and near misses of that shape.
 	temp := os.temp_dir().replace('\\', '/').trim_right('/')
