@@ -123,8 +123,8 @@
 //                came), three per `for x in items {` loop (it sees only the first item, only the
 //                last, the items in reverse order), one more for a loop with a `continue` of its
 //                own (it stops after the first item that gets past the skips), and one per
-//                statement that only releases a
-//                resource (a close, a free, an unlock), with that statement dropped, and one per
+//                statement that only releases a resource (a close, a free, an unlock; alone or
+//                in a one-line `defer { ... }`), with that statement dropped, and one per
 //                statement that only stores a value in a field (`a.b = x`), with that statement
 //                dropped.
 //                `--list` prints them unrun.
@@ -2392,7 +2392,8 @@ fn literal_field(line string) ?string {
 }
 
 // release_statement returns the statement on `line` when all it does is give a resource back: close
-// a handle, free memory, release a lock. Dropping it is a mutant no condition-based kind lists, and
+// a handle, free memory, release a lock, at once or in a `defer` written on that line (then the
+// whole `defer` is returned). Dropping it is a mutant no condition-based kind lists, and
 // a test that only compares results passes without it (vlang branch
 // os-walk-windows-reuse-find-attrs, adversarial round 1, 2026-11-20: a walk without its
 // `C.FindClose` passed every test).
@@ -2401,8 +2402,14 @@ fn release_statement(line string) ?string {
 	if code.starts_with('//') {
 		return none
 	}
-	// The same statement inside a one-line `unsafe { ... }`.
-	inner := code.trim_string_left('unsafe { ').trim_string_right(' }')
+	// The same statement inside a one-line `defer { ... }`, `unsafe { ... }`, or the second in the
+	// first (issue 95). A block that opens or closes on another line is not unwrapped.
+	mut inner := code
+	for open in ['defer { ', 'unsafe { '] {
+		if inner.starts_with(open) && inner[open.len..].ends_with(' }') {
+			inner = inner[open.len..inner.len - 2]
+		}
+	}
 	// A call that is the whole statement: its opening parenthesis closes at the end of the line.
 	for start in ['C.FindClose(', 'C.CloseHandle(', 'C.fclose(', 'C.close(', 'C.closedir(', 'C.free(',
 		'C.LocalFree(', 'free('] {

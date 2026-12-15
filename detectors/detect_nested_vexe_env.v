@@ -15,9 +15,9 @@
 // VFLAGS (`os.unsetenv('VFLAGS')`, or `'VFLAGS': ''` in the environment map they
 // pass), and say why.
 //
-// Starting the compiler, as spelled in vlang's tests (git grep, 2026-11-28):
+// Starting the compiler, as spelled in vlang's tests (git grep, 2026-11-28; `os.exec`, 2026-12-15):
 // `cmdexec.run`, `cmdexec.run_in`, `cmdexec.run_in_merged_with_env`,
-// `cmdexec.run_with_timeout`, `cmdexec.display`, `os.new_process`, `os.execute`
+// `cmdexec.run_with_timeout`, `cmdexec.display`, `os.new_process`, `os.exec`, `os.execute`
 // (and its `_opt`, `_or_exit`, `_or_panic` forms), `os.system` and `os.system_args`,
 // with `@VEXE` or a bound name on the same line. Clearing: `os.unsetenv('VFLAGS')`,
 // `os.setenv('VFLAGS', ...)`, or a `'VFLAGS': ...` entry, in either quote style. A
@@ -38,8 +38,8 @@ module main
 import os
 
 const start_calls = ['cmdexec.run(', 'cmdexec.run_in(', 'cmdexec.run_in_merged_with_env(',
-	'cmdexec.run_with_timeout(', 'cmdexec.display(', 'os.new_process(', 'os.execute(', 'os.execute_opt(',
-	'os.execute_or_exit(', 'os.execute_or_panic(', 'os.system(', 'os.system_args(']
+	'cmdexec.run_with_timeout(', 'cmdexec.display(', 'os.new_process(', 'os.exec(', 'os.execute(',
+	'os.execute_opt(', 'os.execute_or_exit(', 'os.execute_or_panic(', 'os.system(', 'os.system_args(']
 
 const vexe_sources = ['@VEXE', "os.getenv('VEXE')", 'os.getenv("VEXE")']
 
