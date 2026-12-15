@@ -1,0 +1,25 @@
+ok.v
+  C backend: 5 
+  base: 5 
+  head: 5 
+  head, pending struct local cleared at a generic call: 5 
+bad.v
+  C backend: FAIL undefined ident: `nope`
+  base: FAIL 'nope' undeclared
+  head: FAIL 'nope' undeclared
+  head, pending struct local cleared at a generic call: FAIL 'nope' undeclared
+header_one_line.v
+  C backend: 0 1 w 
+  base: FAIL cannot convert 'struct string' to 'long long'
+  head: 0 1 w 
+  head, pending struct local cleared at a generic call: 0 1 w 
+header_wrapped.v
+  C backend: 0 1 w 
+  base: FAIL cannot convert 'struct string' to 'long long'
+  head: FAIL cannot convert 'struct string' to 'long long'
+  head, pending struct local cleared at a generic call: FAIL cannot convert 'struct string' to 'long long'
+struct_argument.v
+  C backend: 2 
+  base: FAIL undeclared type `ident` before `)` at byte 265 in /private/v
+  head: FAIL undeclared type `ident` before `)` at byte 265 in /private/v
+  head, pending struct local cleared at a generic call: 2 
