@@ -1,0 +1,18 @@
+control, written `;`: name ; name +
+control, `+` before a line break: name + name +
+`;` inserted at a line break after: a 1 1.5 "s" `c` ) ] } ! ? @FN # break continue return true false none nil
+none after: ( [ { , . + - * / % & | ^ ~ = := += == < > && || << >> ++ -- : .. ... <- $ if else for in is as or fn mut struct unsafe match goto typeof sizeof shared lock defer go spawn import const type pub
+header on one line: 2 `;` before the body
+line break after an argument: 3 `;` before the body
+line break after a comma only: 2 `;` before the body
+line break after an operator: 2 `;` before the body
+line break in the first clause: 3 `;` before the body
+comment after an argument: 3 `;` before the body
+token after the brace in `}\n*p = 1`: ;(inserted)
+token after the brace in `}\n(word()).len`: ;(inserted)
+token after the brace in `}\n.foo`: ;(inserted)
+token after the brace in `}\n[1, 2].len`: ;(inserted)
+token after the brace in `} *p = 1`: *
+token after the brace in `} (word()).len`: (
+token after the brace in `} .num`: .
+token after the brace in `} + 1`: +
