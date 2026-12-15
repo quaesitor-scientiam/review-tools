@@ -28,6 +28,34 @@ fn test_release_statement_takes_only_a_statement_that_gives_a_resource_back() {
 	assert release_statement('\tf.close() or { panic(err) }') == none
 }
 
+fn test_release_statement_takes_a_one_line_defer_whole() {
+	assert release_statement('\tdefer { f.close() }') or { '' } == 'defer { f.close() }'
+	assert release_statement('\tdefer { C.CloseHandle(h) }') or { '' } == 'defer { C.CloseHandle(h) }'
+	assert release_statement('\tdefer { unsafe { free(wide) } }') or { '' } == 'defer { unsafe { free(wide) } }'
+	assert release_statement('\tdefer { unsafe { out.free() } }') or { '' } == 'defer { unsafe { out.free() } }'
+	// Not a release, or more than one: the same answers as outside a defer.
+	assert release_statement('\tdefer { println(f) }') == none
+	assert release_statement('\tdefer { if done { f.close() } }') == none
+	assert release_statement('\tdefer { free(a); free(b) }') == none
+	assert release_statement('\tdefer { f.close() or {} }') == none
+	assert release_statement('\t// defer { f.close() }') == none
+	// The line that opens a longer block, a line that closes one, and a block with nothing in it.
+	assert release_statement('\tdefer { unsafe {') == none
+	assert release_statement('\tdefer { unsafe { free(p)') == none
+	assert release_statement('\tfree(p) }') == none
+	assert release_statement('\tdefer { }') == none
+	assert release_statement('\tunsafe { }') == none
+}
+
+fn test_generate_mutants_drops_a_release_in_a_defer_of_one_line_or_three() {
+	releases := gen_from('defer_release', 'fn one() {\n\tdefer { unsafe { free(one_line) } }\n}\n\nfn three() {\n\tdefer {\n\t\tunsafe { free(three_lines) }\n\t}\n}\n',
+		['one', 'three']).filter(it.note.contains('the release is dropped'))
+	assert releases.map('${it.line} ${it.find} -> ${it.replace}') == [
+		'2 defer { unsafe { free(one_line) } } -> ',
+		'7 unsafe { free(three_lines) } -> ',
+	]
+}
+
 fn test_check_dispositions_reads_each_row_and_checks_what_its_kind_needs() {
 	source := tmp_file('disp.v', 'fn f(a bool, b bool) bool {\n\tif a && b {\n\t\treturn true\n\t}\n\treturn a\n}\n')
 	first := Mutant{
