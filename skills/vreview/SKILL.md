@@ -228,7 +228,10 @@ memory, because memory does not sync.
    - **A kill belongs to the test written for that line.** For each test added for a case,
      find the mutant of that case's branch in the mutation log and read the name of the test
      that killed it. A new test that is the killer of no mutant tests nothing; a branch whose
-     mutants are all killed by a test of another case is a GAP, not coverage.
+     mutants are all killed by a test of another case is a GAP, not coverage. A new rejection
+     row counts only when the fix removed or one of its partial forms makes it fail, and the
+     mutants of a fix include those partial forms (Angle J, "a fix's tests are run against its
+     near misses", rev 173).
    - **Behaviour added during the loop restarts Phase 0 for it.** A fallback, retry or mode
      added in answer to a finding or to a question from the user is new code: it gets its own
      contract, its sibling rows, and the enumeration of Angle A's "one spelling" bullet or
@@ -3937,6 +3940,20 @@ adds or changes:
   graphify `resolve-regular-sites`: a test that a branch of values narrows nothing
   read a field of another variable than the match subject, so it could not fail.
   Mutate every `or { return }` of the new code, since each is a branch with a row.
+- **A fix's tests are run against its near misses (rev 173).** Beside the generated mutants,
+  plant each partial form of the fix by hand: only the spelling that was reported handled (CR LF
+  but not a lone CR), the bytes deleted where the fix turns them into a separator, the first
+  occurrence only. When the tests pass the fix and one of these, that is a GAP: add the input
+  only the full rule handles. And run each new rejection row alone against the fix removed and
+  against each partial form: a row that every one of them still rejects, for another reason,
+  tests an older check and kills nothing. Give it an input some form accepts, or drop it. A
+  row the removed fix rejects can still count: a CR inside a value is rejected by the old code
+  and by the fix, and kills only the form that deletes the CR. Hard rule 5's "a kill belongs to
+  the test written for that line" then names, for each new row, the form it kills. Missed on
+  vlang branch `verify-solver-crlf` (adversarial round 1, 2026-12-13, 3 of 3 confirmed): the
+  fix turned every CR in solver output into a space before splitting; the CR LF only form
+  passed all new tests, and a new rejection row with a Boolean value for an integer input was
+  rejected by every form, the fix removed included.
 - **No row counts without a targeted test and a tried mutation.** "No mutation
   tried", or an untargeted suite ("all 223 existing tests") as the
   rejecting-side test, is a GAP row, not evidence. vlang/v#31799 pass 1 counted

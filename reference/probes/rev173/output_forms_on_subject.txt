@@ -1,0 +1,15 @@
+subject: vlang worktree commit 47bfe2568d v verify: read CRLF solver output in counterexamples (parent f0f729dfa8)
+compiler: V 0.5.3 f0f729d
+test file: vlib/v/verify/solver_test.v
+
+form: fix as committed (control: must pass) -> exit=0 failing tests=[]
+form: no CR handling (control: must fail) -> exit=1 failing tests=[test_counterexample_reads_crlf_solver_output]
+form: CR deleted -> exit=1 failing tests=[test_counterexample_rejects_wrong_or_extra_values]
+form: CR LF only turned into a space -> exit=0 failing tests=[]
+
+form: no CR handling (control: must fail), only the new row 'Boolean value after CR LF' kept: rejection test fails=False
+form: no CR handling (control: must fail), only the new row 'CR inside a value' kept: rejection test fails=False
+form: CR deleted, only the new row 'Boolean value after CR LF' kept: rejection test fails=False
+form: CR deleted, only the new row 'CR inside a value' kept: rejection test fails=True
+form: CR LF only turned into a space, only the new row 'Boolean value after CR LF' kept: rejection test fails=False
+form: CR LF only turned into a space, only the new row 'CR inside a value' kept: rejection test fails=False
