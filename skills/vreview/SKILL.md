@@ -77,6 +77,12 @@ memory, because memory does not sync.
    count. When one class has findings in two consecutive rounds, the next step is not a
    fix: ask the user whether a design change removes the class (a lock that covers the
    state, an allow-list of owners or shapes, a generated list), and name what it would cost.
+   **Telling the user that a class came back is not that question (rev 174).** A sentence in a
+   report ("this kind of defect came up twice") leaves the next patch to go ahead. The question
+   names the design that removes the class, what it costs and what it replaces, and the fix waits
+   for the answer. Missed on vlang branch `claude/fastc-block-locals` (2026-12-15): the end of a
+   loop header was misjudged in two passes in a row, the report said so, and the fix added a
+   clause; adversarial round 1 confirmed the class three times more.
    **The ledger is an artifact (rev 144):** every pass writes it in its Artifacts block, one row
    per round of the change so far, and a class in this row and the last is the question above,
    asked before the fix. Missed on vlang/v#31848 (adversarial round 13, 2026-11-26): false
@@ -789,6 +795,11 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Model ledger (Angle K): <one row per function that models another tool: rounds with confirmed findings, added/removed clauses; two in a row means ask the allow-list question before fixing> (or "no model of another tool in this diff")
 - [ ] Accepted-vocabulary inventory (Angle K): <n entries, from which old-code lists; since rev 152 also every kind of input that writes a line the diff moves, reorders, rewrites or drops, with its base and head build> (or "no new or widened rejection, and no generated output moved, in this diff")
 - [ ] Reference-grammar trace (Angle K, rev 101): <reference function and its full line range, one row per consuming branch with adjacency and nesting probe results, plus the caller's line range and a leftover row per token class (rev 104)> (or "no model of another tool's grammar in this diff")
+- [ ] Token readers (Angle A, rev 174): <the lexer's added tokens with the file:line of each place
+  that makes one; per changed line that counts, compares or looks ahead over tokens, or carries a
+  pending value past a branch that reads tokens itself: the programs run, with base, head and
+  reference results; per test row written for one token or list member, what the code met there>
+  (or "no changed line reads tokens")
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists, and per comment line a rerun's fix adds> (or "no new comment states what another tool does")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
@@ -1285,6 +1296,35 @@ platform makes this wrong?
   2026-11-07): the pending `skip` flag survived `mut:` and was never tested there.
   Accumulation is also a boundary: `x = x || y` and `x = y` differ exactly when two sources
   feed one slot. Test both, with two sources on the same slot.
+  **A branch that reads tokens itself is a boundary too (rev 174).** A pending value that is set
+  at one token and tested at the top of the loop is not tested on the tokens that a branch further
+  down reads with its own `scan()` before it jumps back: it comes out still pending and meets a
+  token that belongs to something else. For every pending value whose setting, test or use stands
+  in a hunk of the diff, or beside a line the diff adds (a second table filled at the same spot),
+  list the branches that read ahead and jump back, and run one program per branch that enters it
+  with the value pending. A wrong result is reported whether or not base has it too.
+- **Code that counts, compares or looks ahead over tokens meets the ones the lexer adds (rev
+  174).** A lexer returns tokens that no byte of the source spells (a `;` at a line end, an
+  indent, an end marker, the parts of an interpolation). Open the lexer, list every place that
+  returns or arms such a token, and write down after which tokens it does so; that list comes from
+  its source and a run that prints tokens, never from memory. Then, for each line of the diff that
+  counts a token, tests a count for an exact value, or decides by the token before or after this
+  one:
+  - write one ordinary program per place inside the construct where the lexer can add a token
+    (a line break after each argument, operand and closing bracket, in every clause), and run it
+    on base, head and the reference build, beside the same program on one line;
+  - for a count tested with `==`, name the input that gives one more and one fewer, and what the
+    code does for the rest of the file when the test never holds;
+  - for a decision by the next token, print what the code really sees when the construct ends its
+    line, and when something follows on the same line.
+
+  "The formatter writes it on one line" is no answer: the compiler takes both. The artifact is the
+  token readers table, one row per such line; a wrong row is a finding, regression or not.
+  Missed on vlang branch `claude/fastc-block-locals` (adversarial round 1, 2026-12-15): a scan
+  found a `for` loop's body by counting two `;`, and a header with a line break after a call's
+  argument has three, so the loop variable kept its type after the loop. In the same round,
+  `z := ident(Foo{num: 2})` took the type `ident`: a pending name met a `{` that stands after
+  a branch that had read the call's `(` itself.
 - **A predicate matched by token text must check the token's position, not only its
   spelling.** A flag set when a bare word such as `skip` appears anywhere inside an
   attribute misfires on `@[foo: skip]`, where `skip` is an argument. Before accepting a
@@ -3954,6 +3994,16 @@ adds or changes:
   fix turned every CR in solver output into a space before splitting; the CR LF only form
   passed all new tests, and a new rejection row with a Boolean value for an integer input was
   rejected by every form, the fix removed included.
+- **A test row reaches the thing it is written for (rev 174).** A row that stands for one token,
+  branch or member of a list ("a name that holds a quote") counts only when a run shows
+  the code meeting it there: print the value at the decision, or plant the wrong answer for that
+  member alone (the member added to an allow-list, or taken out of it) and see this row fail. A
+  row that passes with its member planted both ways tests something in front of it, such as a
+  token the lexer adds (Angle A, rev 174). Such a row is a finding, and so is a comment beside the
+  code that names what comes next in the input and is wrong about it: print that too. Missed on
+  vlang branch `claude/fastc-block-locals` (adversarial round 1, 2026-12-15): rows for a
+  statement starting with `*` or `(` after a loop's body put it on the next line, where the code
+  met the scanner's `;`.
 - **No row counts without a targeted test and a tried mutation.** "No mutation
   tried", or an untargeted suite ("all 223 existing tests") as the
   rejecting-side test, is a GAP row, not evidence. vlang/v#31799 pass 1 counted
@@ -5497,6 +5547,12 @@ Model ledger (Angle K):
 
 Reference-grammar trace (Angle K, rev 101):
 <reference function and full line range; branch — reference file:line — what ends the item — model file:line — adjacency probe result — nesting probe result; then the caller's line range and one leftover row per token class, rev 104> (or "no model of another tool's grammar in this diff")
+
+Token readers (Angle A, rev 174):
+<tokens the lexer adds — file:line in the lexer — after which tokens; then per changed line that
+counts, compares, looks ahead or carries a pending value: program — base — head — reference build
+— finding?; then per test row written for one token or member: what the code met there> (or "no
+changed line reads tokens")
 
 Comment ledger (Angle I, rev 101):
 <file:line — claim — program and consumers run — result> (or "no new comment states what another tool does")
