@@ -729,7 +729,9 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
      deliberate and justified; state the reason inline (e.g. "sibling
      pools the connection, this path is one-shot by design"). **The reason is a
      claim (rev 137):** name the run that shows it, and show "that cannot be
-     done here" by trying it. Missed on vlang/v#31848 (maintainer review,
+     done here" by trying it. A caller left on the old function is such a row,
+     and its reason is run for every input that reaches it (Angle C, rev 175).
+     Missed on vlang/v#31848 (maintainer review,
      2026-11-25): the row for `caller_path` said "both take Windows' reading"
      and gave `os.real_path` as a divergence because there is "no C helper in a
      tool". From a junction, `S:..\cache` is `project\cache` for Windows and the
@@ -1508,6 +1510,23 @@ and `dir.names() or { [''] }`, just before the removal of a moved-aside folder, 
 empty, so it stays": exit 0, "was wiped", the folder is left, and base removes it. The inline pass
 had made each of the first eight `readdir` calls fail, in the configured tool cache folder only,
 which stays after a wipe and is not listed a second time.
+
+**A caller left on the old function has its reason run for everything that reaches it (rev 175).**
+When a change gives some callers of a function a stricter or corrected version and leaves others
+on the old one, each caller left is a row: the caller, the reason it stays, and the runs that show
+the reason. Take the inputs from that caller's own code and its callers: each name in the lists it
+tests, the names a condition only sets apart (`!is_one_of(name, [...])`) included, and each branch
+above the call. Give each of them the input the change is about, through that caller, on base, on
+the change and in the tool the reason cites. A reason shown for one name is not shown for the
+others, and a caller with one name untried is a candidate, not a divergence. "Base does the same"
+does not settle it either: the change's own sentence about what it fixes then has to name the
+caller as left out. Missed on vlang/v PR 34363 (adversarial round 1, 2026-12-15, reported by two
+lenses, each 3 of 3 refuters): symbols named like registers (`rsym`) were to lose the width their
+prefix gave them in Intel asm blocks. Two of three callers got the corrected lookup; the shift
+count kept the old one because "the assembler refuses a shift of a symbol with no size". That had
+been run for `shl` only. The first line of the caller names `shld` and `shrd`, whose register
+operand gives the size: clang assembles `shld rsymb, rax, 32`, which the checker refused on amd64,
+and `shld rsym, eax, 32`, whose count it misread on i386.
 
 **A renamed EMITTED symbol has "callers" too: every place the generator
 spells that name, not only the V callers of the function you changed.** When
