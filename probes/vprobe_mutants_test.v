@@ -63,12 +63,25 @@ fn test_release_statement_takes_a_release_whose_error_is_ignored() {
 	assert release_statement('\t// f.close() or {}') == none
 }
 
-fn test_generate_mutants_drops_a_release_whose_error_is_ignored_with_its_or_block() {
-	releases := gen_from('or_release', 'fn one() {\n\tplain.close() or {}\n\tdefer { deferred.close() or {} }\n\tkept.close() or { panic(err) }\n}\n',
+fn test_release_statement_takes_a_release_that_passes_its_error_on() {
+	assert release_statement('\tf.close()!') or { '' } == 'f.close()!'
+	assert release_statement('\tunsafe { f.close()! }') or { '' } == 'unsafe { f.close()! }'
+	// Not a release, or a release whose result is used.
+	assert release_statement('\tos.rm(path)!') == none
+	assert release_statement('\tn := f.close()!') == none
+	assert release_statement('\treturn f.close()!') == none
+	assert release_statement('\tf.close()!.done()') == none
+	assert release_statement('\tassert !f.close()') == none
+	assert release_statement('\t// f.close()!') == none
+}
+
+fn test_generate_mutants_drops_a_release_whose_error_is_ignored_or_passed_on() {
+	releases := gen_from('or_release', 'fn one() {\n\tplain.close() or {}\n\tdefer { deferred.close() or {} }\n\tpassed_on.close()!\n\tkept.close() or { panic(err) }\n}\n',
 		['one']).filter(it.note.contains('the release is dropped'))
 	assert releases.map('${it.line} ${it.find} -> ${it.replace}') == [
 		'2 plain.close() or {} -> ',
 		'3 defer { deferred.close() or {} } -> ',
+		'4 passed_on.close()! -> ',
 	]
 }
 
