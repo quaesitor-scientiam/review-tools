@@ -127,7 +127,8 @@
 //                in a one-line `defer { ... }`; a method call may end in `or {}` or `!`),
 //                with that statement dropped, and one per
 //                statement that only stores a value in a field (`a.b = x`), with that statement
-//                dropped.
+//                dropped, and one per call that only respells a string (`.to_lower()`,
+//                `.trim_space()`, `.trim_left(cut)`), with that call left out.
 //                `--list` prints them unrun.
 //   changed_from mutate: the same file at the revision the last mutation run covered (the merge
 //                base for the first run). Every function whose text differs is added to
@@ -1787,7 +1788,9 @@ fn top_clause_drops(line string) ([]string, int, int) {
 	for i := s; i < e; i++ {
 		ch := line[i]
 		if quote != 0 {
-			if ch == quote && line[i - 1] != `\\` {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
 				quote = 0
 			}
 			continue
@@ -1826,7 +1829,9 @@ fn block_start(line string, from int) int {
 	for i := from; i < line.len; i++ {
 		ch := line[i]
 		if quote != 0 {
-			if ch == quote && line[i - 1] != `\\` {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
 				quote = 0
 			}
 			continue
@@ -1874,7 +1879,9 @@ fn group_drops(line string, from int, to int) []string {
 	for i := from; i < to; i++ {
 		ch := line[i]
 		if quote != 0 {
-			if ch == quote && line[i - 1] != `\\` {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
 				quote = 0
 			}
 			continue
@@ -1957,7 +1964,9 @@ fn top_level_comparison(expr string) bool {
 	for i := 0; i < expr.len; i++ {
 		ch := expr[i]
 		if quote != 0 {
-			if ch == quote && expr[i - 1] != `\\` {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
 				quote = 0
 			}
 			continue
@@ -2372,9 +2381,12 @@ fn literal_field(line string) ?string {
 	// The brackets of the value close on this line; text in quotes does not count.
 	mut depth := 0
 	mut quote := u8(0)
-	for ch in value {
+	for i := 0; i < value.len; i++ {
+		ch := value[i]
 		if quote != 0 {
-			if ch == quote {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
 				quote = 0
 			}
 			continue
@@ -2428,6 +2440,87 @@ fn release_statement(line string) ?string {
 		}
 	}
 	return none
+}
+
+// respelling_methods are the methods of `string` (vlib/builtin/string.v) that give the same text in
+// another spelling: another case, or without characters at its ends. A method that cuts or
+// rewrites the text (`all_before`, `replace`) is not one.
+const respelling_methods = ['to_lower', 'to_lower_ascii', 'to_upper', 'to_upper_ascii', 'trim_space',
+	'trim_space_left', 'trim_space_right', 'trim', 'trim_left', 'trim_right', 'trim_string_left',
+	'trim_string_right']
+
+// RespellingDrop is one call that respells a string, and the edit that leaves it out of its line.
+struct RespellingDrop {
+	find    string // occurs once on the line
+	replace string
+	call    string
+}
+
+// respelling_drops lists the calls on `line` that only respell a string (`s.to_lower()`), each with
+// the edit that leaves the value as it came. No condition-based kind lists them: a test whose one
+// unusual spelling gives the same answer with and without the call passes either way (vlang/v
+// branch asm-intel-ptr-shift-width, adversarial round 1, 2026-12-15: `DWORD` read as no 64-bit
+// size, which is also the answer for `dword`). Text in quotes is left alone, so a call inside an
+// interpolation is not listed, and neither is a call that closes on another line, or one after a
+// raw string that ends in a backslash (`r'\'`), which is read as if it went on.
+fn respelling_drops(line string) []RespellingDrop {
+	mut out := []RespellingDrop{}
+	mut quote := u8(0)
+	for i := 0; i < line.len; i++ {
+		ch := line[i]
+		if quote != 0 {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch in [`'`, `"`, `\``] {
+			quote = ch
+			continue
+		}
+		if line[i..].starts_with('//') {
+			break
+		}
+		if ch != `.` {
+			continue
+		}
+		mut open := i + 1
+		for open < line.len && is_ident_char(line[open]) {
+			open++
+		}
+		if open == line.len || line[open] != `(` || line[i + 1..open] !in respelling_methods {
+			continue
+		}
+		close := matching_paren(line, open)
+		if close < 0 {
+			continue
+		}
+		call := line[i..close + 1]
+		if is_array_trim(line, i, call) {
+			continue
+		}
+		if line.count(call) == 1 {
+			out << RespellingDrop{call, '', call}
+		} else {
+			// The line up to the end of the call occurs once.
+			out << RespellingDrop{line[..close + 1], line[..i], call}
+		}
+	}
+	return out
+}
+
+// is_array_trim tells whether the `call` at `at` is `items.trim(n)` as a whole statement, which
+// shortens an array in place: what is left without it does nothing. A string's `trim` is a whole
+// statement only as the value of a block; it is told apart by a quoted argument, so `s.trim(cut)`
+// there is taken for the array's.
+fn is_array_trim(line string, at int, call string) bool {
+	if !call.starts_with('.trim(') || call[6] in [`'`, `"`, `\``] {
+		return false
+	}
+	return at + call.len == line.len
+		&& line[..at].trim_space().bytes().all(is_ident_char(it) || it == `.`)
 }
 
 // file_enum_members maps each member of an enum declared in the file (`enum E {` or
@@ -2546,7 +2639,8 @@ fn state_check_mutants(path string, line_no int, line string, current string, st
 // a value in a field, with that statement dropped; and one per field line of a literal written one
 // field per line, dropped so the field takes its default (rev 154); and for a comparison with a
 // member of an enum of the file that has three or more members, one per other member, so the
-// check is tried in each state (rev 163).
+// check is tried in each state (rev 163); and one per call that only respells a string
+// (`s.to_lower()`), with the string left as it came (rev 177).
 fn generate_mutants(path string, names []string) []Mutant {
 	text := os.read_file(path) or {
 		fail('cannot read ${path}: ${err}')
@@ -2648,6 +2742,15 @@ fn generate_mutants(path string, names []string) []Mutant {
 				find:    field
 				replace: ''
 				note:    '${current}: the field is left out of the literal'
+			}
+		}
+		for drop in respelling_drops(line) {
+			out << Mutant{
+				file:    path
+				line:    i + 1
+				find:    drop.find
+				replace: drop.replace
+				note:    '${current}: ${drop.call} is left out'
 			}
 		}
 		if drops.len == 0 {
@@ -3815,7 +3918,9 @@ fn matching_paren(line string, open int) int {
 	for i := open; i < line.len; i++ {
 		ch := line[i]
 		if quote != 0 {
-			if ch == quote && line[i - 1] != `\\` {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
 				quote = 0
 			}
 			continue

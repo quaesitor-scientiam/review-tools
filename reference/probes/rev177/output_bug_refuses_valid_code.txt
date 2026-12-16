@@ -1,0 +1,14 @@
+# checker_asm_intel_test.v of the reviewed diff plus the row 'shl QWORD PTR [rdi], 32': false
+-- with the fold
+rc=0
+692c692
+< 			return operand.words[index - 1].text.to_lower_ascii() in ['qword', 'mmword', 'double']
+---
+> 			return operand.words[index - 1].text in ['qword', 'mmword', 'double']
+-- without it
+rc=1
+vlib/v/types/checker_asm_intel_test.v:265: fn test_intel_single_shift_counts_use_the_width_of_the_destination
+   > assert errors.len == int(is_observed), '`${shift}`: ${errors}'
+     Left value (len: 1): `1`
+    Right value (len: 1): `0`
+        Message: `shl QWORD PTR [rdi], 32`: ['named operand `narrow` has 16-bit type `u16`, but instruction `add` sets 64-bit flags that are observed later in this structured `intel` block; use native-width operands, or a `raw intel` block with explicit operand modifiers']
