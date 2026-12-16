@@ -37,7 +37,7 @@ fn test_release_statement_takes_a_one_line_defer_whole() {
 	assert release_statement('\tdefer { println(f) }') == none
 	assert release_statement('\tdefer { if done { f.close() } }') == none
 	assert release_statement('\tdefer { free(a); free(b) }') == none
-	assert release_statement('\tdefer { f.close() or {} }') == none
+	assert release_statement('\tdefer { f.close() or { panic(err) } }') == none
 	assert release_statement('\t// defer { f.close() }') == none
 	// The line that opens a longer block, a line that closes one, and a block with nothing in it.
 	assert release_statement('\tdefer { unsafe {') == none
@@ -45,6 +45,31 @@ fn test_release_statement_takes_a_one_line_defer_whole() {
 	assert release_statement('\tfree(p) }') == none
 	assert release_statement('\tdefer { }') == none
 	assert release_statement('\tunsafe { }') == none
+}
+
+fn test_release_statement_takes_a_release_whose_error_is_ignored() {
+	assert release_statement('\tf.close() or {}') or { '' } == 'f.close() or {}'
+	assert release_statement('\tdefer { f.close() or {} }') or { '' } == 'defer { f.close() or {} }'
+	assert release_statement('\tunsafe { f.close() or {} }') or { '' } == 'unsafe { f.close() or {} }'
+	// An `or` block that does something, or that opens here and goes on: dropping the line would
+	// drop the error handling too, or leave its closing brace.
+	assert release_statement('\tf.close() or { panic(err) }') == none
+	assert release_statement('\tf.close() or { 0 }') == none
+	assert release_statement('\tf.close() or {') == none
+	// Not a release, or a release with something around it.
+	assert release_statement('\tos.rm(path) or {}') == none
+	assert release_statement('\tn := f.close() or {}') == none
+	assert release_statement('\tif done { f.close() or {} }') == none
+	assert release_statement('\t// f.close() or {}') == none
+}
+
+fn test_generate_mutants_drops_a_release_whose_error_is_ignored_with_its_or_block() {
+	releases := gen_from('or_release', 'fn one() {\n\tplain.close() or {}\n\tdefer { deferred.close() or {} }\n\tkept.close() or { panic(err) }\n}\n',
+		['one']).filter(it.note.contains('the release is dropped'))
+	assert releases.map('${it.line} ${it.find} -> ${it.replace}') == [
+		'2 plain.close() or {} -> ',
+		'3 defer { deferred.close() or {} } -> ',
+	]
 }
 
 fn test_generate_mutants_drops_a_release_in_a_defer_of_one_line_or_three() {

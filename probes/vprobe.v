@@ -124,7 +124,8 @@
 //                last, the items in reverse order), one more for a loop with a `continue` of its
 //                own (it stops after the first item that gets past the skips), and one per
 //                statement that only releases a resource (a close, a free, an unlock; alone or
-//                in a one-line `defer { ... }`), with that statement dropped, and one per
+//                in a one-line `defer { ... }`; a method's error may be ignored with `or {}`),
+//                with that statement dropped, and one per
 //                statement that only stores a value in a field (`a.b = x`), with that statement
 //                dropped.
 //                `--list` prints them unrun.
@@ -2393,8 +2394,8 @@ fn literal_field(line string) ?string {
 
 // release_statement returns the statement on `line` when all it does is give a resource back: close
 // a handle, free memory, release a lock, at once or in a `defer` written on that line (then the
-// whole `defer` is returned). Dropping it is a mutant no condition-based kind lists, and
-// a test that only compares results passes without it (vlang branch
+// whole `defer` is returned), its error ignored with `or {}` or not. Dropping it is a mutant no
+// condition-based kind lists, and a test that only compares results passes without it (vlang branch
 // os-walk-windows-reuse-find-attrs, adversarial round 1, 2026-11-20: a walk without its
 // `C.FindClose` passed every test).
 fn release_statement(line string) ?string {
@@ -2417,9 +2418,11 @@ fn release_statement(line string) ?string {
 			return code
 		}
 	}
-	// A method call on one name or field, with nothing before or after it.
+	// A method call on one name or field, with nothing before it and at most an empty `or {}` after
+	// it (issue 99). An `or` block that does something is not taken: its code would go too.
+	call := inner.trim_string_right(' or {}')
 	for end in ['.close()', '.free()', '.unlock()', '.runlock()'] {
-		if inner.ends_with(end) && !inner.contains(' ') {
+		if call.ends_with(end) && !call.contains(' ') {
 			return code
 		}
 	}
