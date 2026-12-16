@@ -1,0 +1,13 @@
+amd64: shld rbx, rax, 32 | base: accepted | reviewed change: accepted | clang: assembles
+amd64: shld rbx, rax, 64 | base: rejected (sets 64-bit flags) | reviewed change: rejected (sets 64-bit flags) | clang: assembles
+amd64: shl rsym, 32 | base: accepted | reviewed change: accepted | clang: error: ambiguous operand size for instruction 'shl'
+amd64: shr rsym, 32 | base: accepted | reviewed change: accepted | clang: error: ambiguous operand size for instruction 'shr'
+amd64: rol rsym, 32 | base: accepted | reviewed change: accepted | clang: error: ambiguous operand size for instruction 'rol'
+i386: shl rsym, 32 | base: accepted | reviewed change: accepted | clang: error: ambiguous operand size for instruction 'shl'
+amd64: shld xsym, rax, 32 | base: accepted | reviewed change: accepted | clang: assembles
+amd64: shld rsymb, rax, 32 | base: rejected (sets 64-bit flags) | reviewed change: rejected (sets 64-bit flags) | clang: assembles
+amd64: shrd rsymb, rax, 32 | base: rejected (sets 64-bit flags) | reviewed change: rejected (sets 64-bit flags) | clang: assembles
+i386: shld ebx, eax, 32 | base: rejected (sets 32-bit flags) | reviewed change: rejected (sets 32-bit flags) | clang: assembles
+i386: shld xsym, eax, 32 | base: rejected (sets 32-bit flags) | reviewed change: rejected (sets 32-bit flags) | clang: assembles
+i386: shld rsym, eax, 32 | base: accepted | reviewed change: accepted | clang: assembles
+i386: shrd rsym, eax, 32 | base: accepted | reviewed change: accepted | clang: assembles
