@@ -3947,6 +3947,18 @@ adds or changes:
   branches, results or targets, the fixture must make the wrong choice give a
   DIFFERENT observable result. graphify#149: the `$if` fallback test's two
   branches both returned `int`, so taking the wrong branch gave the same edge.
+  **An unusual spelling is tested where the clean-up changes the answer (rev 177).** When the
+  code folds case or trims a text before it compares it or looks it up, write one row per such
+  call: the text it cleans, the answer with the call, and the answer without it. A test row
+  counts for that call only when the two answers differ. An unusual spelling of a word that is
+  NOT in the list gives "no match" either way and tests nothing; take a word that is in it. Two
+  calls on one line are two rows: one uppercase input can kill the first and say nothing about
+  the second. `vprobe mutate` drops each such call of a changed function (`.to_lower()`,
+  `.trim_space()` and the like, outside quotes) as a mutant of its own. Missed on vlang/v branch
+  `asm-intel-ptr-shift-width` (adversarial round 1, 2026-12-15): the checker folds the word
+  `ptr` and the size keyword before it. The one uppercase row was `DWORD PTR`, and "not a
+  64-bit size" is the answer for it folded or not. Without the fold on the keyword every test
+  passed, and a valid shift of a `QWORD PTR` operand by 32 was refused.
 - **Each branch of each changed lookup.** A function with an unqualified and a
   qualified path, an exact and a fuzzy match, or a per-file and a per-id key
   needs a case down each. graphify#149: `zero()` on a qualified flag enum, the
@@ -4720,7 +4732,8 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   not, so a function changed after its last run cannot be left out. For those functions the
   probe also generates: both constant answers for a lone comparison that is stored or returned
   (`stays := x != .gone`, `return a !in b`); the argument as it came for every call of a local
-  function that respells a string (`tool_cache_location(candidate)` becomes `candidate`); and
+  function that respells a string (`tool_cache_location(candidate)` becomes `candidate`); the
+  same for a string method that only respells (`word.to_lower()` becomes `word`, rev 177); and
   the guard mutant when a comment stands between the `if` and its `return`. Run the whole
   generated list, not a selection from it. Missed on vlang/v#31848 (adversarial round 7,
   2026-11-14, 3 findings): the last runs named three functions by hand; `wipe_item` and

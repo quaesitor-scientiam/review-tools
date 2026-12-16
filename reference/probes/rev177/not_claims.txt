@@ -1,0 +1,3 @@
+.to_lower()	a method name, the general form of the calls in the outputs
+.trim_space()	a method name, the general form
+word.to_lower()	the general form of a call and what it becomes

@@ -541,6 +541,30 @@ fn test_clause_drops_lines_quotes_and_more_than_two_clauses() {
 	assert clause_drops('	a) && b {') == []
 }
 
+fn test_scanners_read_on_after_a_string_that_ends_in_a_backslash() {
+	// The same condition with an ordinary string: its clauses are found in each place.
+	for lit in ["'x'", "'\\\\'"] {
+		assert clause_drops('\treturn s == ${lit} && b') == ['s == ${lit} && ', ' && b'], lit
+		assert clause_drops('\tx := if s == ${lit} && b { 1 } else { 2 }') == [
+			's == ${lit} && ',
+			' && b',
+		], lit
+		assert clause_drops('\treturn (s == ${lit} && b)') == ['s == ${lit} && ', ' && b'], lit
+		assert matching_paren('f(${lit}, b) + c', 1) == 'f(${lit}, b)'.len - 1, lit
+		assert top_level_comparison('f(${lit}) == b'), lit
+	}
+	assert top_level_comparison("f('\\'') == b")
+}
+
+fn test_literal_field_takes_a_value_that_holds_an_escaped_quote() {
+	for value in ["'x'", "'\\''", "'\\\\'", '`\\``', "f('\\'', b)"] {
+		assert literal_field('\tsep: ${value}') or { 'none' } == 'sep: ${value}', value
+	}
+	// A bracket in the text is no bracket, and a value that goes on is still left alone.
+	assert literal_field("\tsep: '\\'('")? == "sep: '\\'('"
+	assert literal_field("\tsep: f('\\'',") == none
+}
+
 fn test_guard_with_clauses_in_a_group_only_keeps_its_never_fires_mutant() {
 	path := os.join_path(os.temp_dir(), 'vprobe_guard_${os.getpid()}.v')
 	os.write_file(path, 'fn f(x []Foo) bool {\n\tif x.any(it.a && it.b) {\n\t\treturn true\n\t}\n\tif g || h {\n\t\treturn true\n\t}\n\treturn false\n}\n')!
@@ -811,6 +835,85 @@ fn test_generate_mutants_drops_each_wrapper_call_in_order_and_none_in_a_comment(
 	assert in_norm.map(it.note.all_after(': ')) == ['trim2() dropped', 'other() dropped']
 }
 
+fn test_respelling_drops_takes_the_calls_that_only_clean_up_a_string() {
+	// Every method of the list, once on a line.
+	for call in ['.to_lower()', '.to_lower_ascii()', '.to_upper()', '.to_upper_ascii()', '.trim_space()',
+		'.trim_space_left()', '.trim_space_right()', ".trim('x')", ".trim_left('x')", ".trim_right('x')",
+		".trim_string_left('x')", ".trim_string_right('x')"] {
+		line := '\tif s${call} == w {'
+		assert respelling_drops(line) == [RespellingDrop{call, '', call}], line
+	}
+	// The line of the miss: the call stands behind an index and before a list.
+	assert respelling_drops("\treturn words[i - 1].text.to_lower_ascii() in ['qword', 'double']").map(it.call) == [
+		'.to_lower_ascii()',
+	]
+	// A chain loses one call at a time, and an argument may hold a bracket, a quote or a call.
+	assert respelling_drops('\tx := s.trim_space().to_lower()').map(it.call) == [
+		'.trim_space()',
+		'.to_lower()',
+	]
+	assert respelling_drops("\tx := s.trim(')').trim_left('\\'(').trim_right(cut.to_lower())").map(it.call) == [
+		".trim(')')",
+		".trim_left('\\'(')",
+		'.trim_right(cut.to_lower())',
+		'.to_lower()',
+	]
+	// After a string that ends in a backslash, the line goes on as code.
+	assert respelling_drops("\tx := s.trim_right('\\\\').to_lower()").map(it.call) == [
+		".trim_right('\\\\')",
+		'.to_lower()',
+	]
+}
+
+fn test_respelling_drops_takes_each_of_two_equal_calls() {
+	line := '\treturn a.to_lower() == b.to_lower()'
+	drops := respelling_drops(line)
+	assert drops.map(line.count(it.find)) == [1, 1]
+	assert drops.map(line.replace_once(it.find, it.replace)) == [
+		'\treturn a == b.to_lower()',
+		'\treturn a.to_lower() == b',
+	]
+}
+
+fn test_respelling_drops_leaves_everything_else_alone() {
+	for line in [
+		// Text in quotes and in comments.
+		"\tx := 's.to_lower()'",
+		'\tx := "it\'s s.trim_space()"',
+		"\tx := 'a\\\\' // s.to_lower()",
+		'\t// x := s.to_lower()',
+		'\tx := y // s.to_lower()',
+		// Calls that cut or rewrite, longer names, plain functions.
+		"\tx := s.all_before('a').replace('b', 'c')",
+		'\tx := s.to_lower_case()',
+		'\tx := to_lower(s)',
+		'\tx := s.to_lower',
+		'\tx := s.to_lower == (y)',
+		// The call closes on another line.
+		'\tx := s.trim(',
+		// `array.trim` shortens an array in place, and nothing is left when it is dropped.
+		'\ta.items.trim(n)',
+	] {
+		assert respelling_drops(line) == []RespellingDrop{}, line
+	}
+	// A string's `trim` that is the value of a block, or that takes a name, is still one.
+	assert respelling_drops("\ts.trim('x')").map(it.call) == [".trim('x')"]
+	assert respelling_drops('\treturn s.trim(cut)').map(it.call) == ['.trim(cut)']
+	assert respelling_drops('\ts.trim(cut).to_lower()').map(it.call) == ['.trim(cut)', '.to_lower()']
+	assert respelling_drops('\tname.to_upper()').map(it.call) == ['.to_upper()']
+}
+
+fn test_generate_mutants_drops_each_respelling_call_of_a_named_function() {
+	text := 'fn f(a string) bool {\n\tk := a.trim_space()\n\treturn k.to_lower() == a.to_lower()\n}\n\nfn g(a string) string {\n\treturn a.to_lower()\n}\n'
+	ms := gen_from('respell', text, ['f']).filter(it.note.ends_with(' is left out'))
+	assert ms.map(it.line) == [2, 3, 3]
+	assert ms.map(it.note) == ['f: .trim_space() is left out', 'f: .to_lower() is left out',
+		'f: .to_lower() is left out']
+	lines := text.split('\n')
+	assert ms.map(lines[it.line - 1].replace_once(it.find, it.replace)) == ['\tk := a',
+		'\treturn k == a.to_lower()', '\treturn k.to_lower() == a']
+}
+
 fn test_generate_mutants_answers_a_lone_comparison_both_ways_and_leaves_a_compound_one() {
 	ms := gen_from('lone', 'fn f(a int, b int, c bool) {\n\tok := a == b\n\tboth := a == b && c\n}\n',
 		['f'])
@@ -822,8 +925,8 @@ fn test_generate_mutants_answers_a_lone_comparison_both_ways_and_leaves_a_compou
 
 fn test_generate_mutants_names_the_file_of_each_mutant_and_finds_it_on_its_line() {
 	// One line of each kind: clause, guard (both ways), release, field write, literal field, lone
-	// comparison, loop with a skip, wrapper call.
-	text := "fn norm(s string) string {\n\treturn s\n}\n\nfn f(mut c Conn, a bool, b bool, xs []string) bool {\n\tif a && b {\n\t\treturn false\n\t}\n\tC.free(c.p)\n\tc.at = 1\n\tc.st = St{\n\t\tid: 1\n\t}\n\tok := c.n == 2\n\tfor x in xs {\n\t\tif x == '' {\n\t\t\tcontinue\n\t\t}\n\t\tc.add(norm(x))\n\t}\n\treturn ok\n}\n"
+	// comparison, loop with a skip, wrapper call, respelling call.
+	text := "fn norm(s string) string {\n\treturn s\n}\n\nfn f(mut c Conn, a bool, b bool, xs []string) bool {\n\tif a && b {\n\t\treturn false\n\t}\n\tC.free(c.p)\n\tc.at = 1\n\tc.st = St{\n\t\tid: 1\n\t}\n\tok := c.n == 2\n\tfor x in xs {\n\t\tif x == '' {\n\t\t\tcontinue\n\t\t}\n\t\tc.add(norm(x.trim_space()))\n\t}\n\treturn ok\n}\n"
 	path := os.join_path(os.vtmp_dir(), 'vprobe_files_${os.getpid()}.v')
 	os.write_file(path, text)!
 	defer {
@@ -833,7 +936,7 @@ fn test_generate_mutants_names_the_file_of_each_mutant_and_finds_it_on_its_line(
 	ms := generate_mutants(path, ['f'])
 	kinds := ['clause dropped', 'guard always fires', 'guard never fires', 'the release is dropped',
 		'the field write is dropped', 'the field is left out of the literal', 'the answer is always',
-		'the loop sees', 'the loop stops', 'norm() dropped']
+		'the loop sees', 'the loop stops', 'norm() dropped', '.trim_space() is left out']
 	for kind in kinds {
 		assert ms.any(it.note.contains(kind)), kind
 	}

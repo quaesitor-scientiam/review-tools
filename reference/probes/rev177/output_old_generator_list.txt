@@ -1,0 +1,27 @@
+Functions changed since `changed_from`, added to `functions`: inline_asm_intel_shift_is_64_bit, inline_asm_intel_static_shift_count, inline_asm_intel_instruction_overwritten_flags
+Integer constants changed since `changed_from`, each halved and doubled: none
+Constants changed since `changed_from` with no planted bug (fill their rows by hand): inline_asm_intel_rotates, inline_asm_intel_shifts
+
+changed_lines_only: 14 generated mutants on unchanged lines left out, 19 kept
+
+| # | key | file:line | mutant |
+|---|---|---|---|
+| 1 | kcf471c80 | vlib/v/types/checker_asm.v:682 | `if register_width > 0 {` -> `if true {` (inline_asm_intel_shift_is_64_bit: guard always fires) |
+| 2 | kd7699788 | vlib/v/types/checker_asm.v:682 | `if register_width > 0 {` -> `if false {` (inline_asm_intel_shift_is_64_bit: guard never fires) |
+| 3 | k6b214451 | vlib/v/types/checker_asm.v:683 | `register_width == 64` -> `true` (inline_asm_intel_shift_is_64_bit: the answer is always true) |
+| 4 | kca8a5c73 | vlib/v/types/checker_asm.v:683 | `register_width == 64` -> `false` (inline_asm_intel_shift_is_64_bit: the answer is always false) |
+| 5 | kc500b1f3 | vlib/v/types/checker_asm.v:686 | `name !in inline_asm_intel_shifts && ` -> `` (inline_asm_intel_shift_is_64_bit: clause dropped) |
+| 6 | k00430ec4 | vlib/v/types/checker_asm.v:686 | ` && name !in inline_asm_intel_rotates` -> `` (inline_asm_intel_shift_is_64_bit: clause dropped) |
+| 7 | kca1f18a9 | vlib/v/types/checker_asm.v:686 | `if name !in inline_asm_intel_shifts && name !in inline_asm_intel_rotates {` -> `if true {` (inline_asm_intel_shift_is_64_bit: guard always fires) |
+| 8 | kd78d07e5 | vlib/v/types/checker_asm.v:687 | `name[name.len - 1] == `q`` -> `true` (inline_asm_intel_shift_is_64_bit: the answer is always true) |
+| 9 | kd16e7695 | vlib/v/types/checker_asm.v:687 | `name[name.len - 1] == `q`` -> `false` (inline_asm_intel_shift_is_64_bit: the answer is always false) |
+| 10 | k6c44c12d | vlib/v/types/checker_asm.v:691 | `if operand.words[index].text.to_lower_ascii() == 'ptr' {` -> `if true {` (inline_asm_intel_shift_is_64_bit: guard always fires) |
+| 11 | k8f4ef495 | vlib/v/types/checker_asm.v:691 | `if operand.words[index].text.to_lower_ascii() == 'ptr' {` -> `if false {` (inline_asm_intel_shift_is_64_bit: guard never fires) |
+| 12 | k2bc68597 | vlib/v/types/checker_asm.v:692 | `operand.words[index - 1].text.to_lower_ascii() in ['qword', 'mmword', 'double']` -> `true` (inline_asm_intel_shift_is_64_bit: the answer is always true) |
+| 13 | k01b1202f | vlib/v/types/checker_asm.v:692 | `operand.words[index - 1].text.to_lower_ascii() in ['qword', 'mmword', 'double']` -> `false` (inline_asm_intel_shift_is_64_bit: the answer is always false) |
+| 14 | k19b8c5ff | vlib/v/types/checker_asm.v:695 | `native_width == 64` -> `true` (inline_asm_intel_shift_is_64_bit: the answer is always true) |
+| 15 | k231f8429 | vlib/v/types/checker_asm.v:695 | `native_width == 64` -> `false` (inline_asm_intel_shift_is_64_bit: the answer is always false) |
+| 16 | k32e20494 | vlib/v/types/checker_asm.v:731 | `if inline_asm_intel_mnemonic_is_one_of(name, inline_asm_intel_rotates) {` -> `if true {` (inline_asm_intel_instruction_overwritten_flags: guard always fires) |
+| 17 | k564e8c5e | vlib/v/types/checker_asm.v:731 | `if inline_asm_intel_mnemonic_is_one_of(name, inline_asm_intel_rotates) {` -> `if false {` (inline_asm_intel_instruction_overwritten_flags: guard never fires) |
+| 18 | k116c08eb | vlib/v/types/checker_asm.v:734 | `if inline_asm_intel_mnemonic_is_one_of(name, inline_asm_intel_shifts) {` -> `if true {` (inline_asm_intel_instruction_overwritten_flags: guard always fires) |
+| 19 | k33a2f12d | vlib/v/types/checker_asm.v:734 | `if inline_asm_intel_mnemonic_is_one_of(name, inline_asm_intel_shifts) {` -> `if false {` (inline_asm_intel_instruction_overwritten_flags: guard never fires) |
