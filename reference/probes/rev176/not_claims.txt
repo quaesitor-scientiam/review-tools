@@ -1,0 +1,6 @@
+seed.clone()	the call in the reviewed commit, a name
+bytes.clone()	the call in the reviewed commit, a name
+claude/project-thread-cb3ouy	a branch name
+reference/probes/rev176	a path
+a.clone()	the general form; the output has it as trimmed.clone()
+a[..n].clone()	the general form; the output has it as trimmed[..32].clone()
