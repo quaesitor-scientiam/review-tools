@@ -3241,6 +3241,25 @@ wire-parsing code.
   V's own `<seconds>-<pid>` shape, so round 10 found `vtools.untrusted-x` still failing every
   wipe (3 findings), and the superuser removing such objects with no sentence saying so.
 
+- **G13 A wipe covers every byte the object was allocated, not its length (rev 176).** When the
+  diff adds or changes code that clears a secret (a `free`, `zeroize`, `reset`, a call of
+  `secure_zero`, `memset_s`, `OPENSSL_cleanse`), write one row per function that fills the
+  buffer it clears, the functions the diff does not touch included: the expression that
+  allocates it, its length and capacity for a caller's array that is longer than it looks, and
+  which bytes the wipe leaves. In V `a.clone()` copies the whole capacity, so a 64 byte secret
+  cut with `trim(32)` and cloned gives a key with `len=32 cap=64`, and `secure_zero`, which stops
+  at the length, leaves the last 32 bytes in memory. `a[..n].clone()` copies only `n` bytes. Run
+  the row: fill an array past its final length with a marker, shorten it, pass it to each
+  constructor, and read `cap` and the bytes past the length. The fix is in the constructor (copy
+  only the bytes of the key); a wipe up to `cap` would write into a caller's array when the
+  buffer is shared. A copy the diff adds is a row too, for a public value as well: it may carry the
+  rest of the caller's buffer along. "Every constructor makes a buffer of the right size" is a
+  claim to run, not a reason to drop the row. Missed on vlang/v branch
+  `claude/project-thread-cb3ouy` (commit `0a3123af0b`, adversarial round 1, 2026-12-15): the
+  diff made `PrivateKey.free` wipe the key, and a clean pass had called `new_from_seed`
+  correct because it clones. One finder wrote "Every constructor makes len == cap == 32 ... By
+  reading" and set it aside; running that row showed the 32 bytes.
+
 ### Angle H — Absence search (what MUST exist but doesn't)
 
 **A diff only shows what changed — it cannot show what should have changed

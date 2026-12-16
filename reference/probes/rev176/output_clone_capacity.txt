@@ -1,0 +1,31 @@
+Windows, V 0.5.3 built from vlang/v master 0d360bf618 with the commit merged in.
+--- v -cc gcc run clone_capacity.v
+control, []u8{len: 32}.clone(): len=32 cap=32 secret bytes past len=0
+trimmed.trim(32): len=32 cap=64 secret bytes past len=32
+trimmed.clone(): len=32 cap=64 secret bytes past len=32
+trimmed[..32].clone(): len=32 cap=32 secret bytes past len=0
+after secure_zero(mut wiped): wiped[0]=0
+after secure_zero(mut wiped): len=32 cap=64 secret bytes past len=32
+delete_last().clone(): len=32 cap=33 secret bytes past len=0
+32 pushes, clone(): len=32 cap=32 secret bytes past len=0
+exit 0
+--- v -cc gcc -gc none run clone_capacity.v
+control, []u8{len: 32}.clone(): len=32 cap=32 secret bytes past len=0
+trimmed.trim(32): len=32 cap=64 secret bytes past len=32
+trimmed.clone(): len=32 cap=64 secret bytes past len=32
+trimmed[..32].clone(): len=32 cap=32 secret bytes past len=0
+after secure_zero(mut wiped): wiped[0]=0
+after secure_zero(mut wiped): len=32 cap=64 secret bytes past len=32
+delete_last().clone(): len=32 cap=33 secret bytes past len=0
+32 pushes, clone(): len=32 cap=32 secret bytes past len=0
+exit 0
+--- v -cc msvc run clone_capacity.v
+control, []u8{len: 32}.clone(): len=32 cap=32 secret bytes past len=0
+trimmed.trim(32): len=32 cap=64 secret bytes past len=32
+trimmed.clone(): len=32 cap=64 secret bytes past len=32
+trimmed[..32].clone(): len=32 cap=32 secret bytes past len=0
+after secure_zero(mut wiped): wiped[0]=0
+after secure_zero(mut wiped): len=32 cap=64 secret bytes past len=32
+delete_last().clone(): len=32 cap=33 secret bytes past len=0
+32 pushes, clone(): len=32 cap=32 secret bytes past len=0
+exit 0
