@@ -3991,6 +3991,21 @@ adds or changes:
   `ptr` and the size keyword before it. The one uppercase row was `DWORD PTR`, and "not a
   64-bit size" is the answer for it folded or not. Without the fold on the keyword every test
   passed, and a valid shift of a `QWORD PTR` operand by 32 was refused.
+- **A promise the signature now makes is tested where it is made (rev 179).** When a diff drops a
+  `mut`, a defensive copy or a clone because the callee does not change its argument, that
+  sentence is now a contract. For each function and method that carries it, and for each caller
+  that lost its copy, plant two writes to the argument after the work is done: one to a part
+  that decides the result, and **one to a part the function ignores or normalizes** (a bit it
+  masks, a field it overwrites, spare capacity), which is also what the old code wrote when it
+  needed the `mut`. The first changes a later result, so a vector or round trip test fails by
+  accident; only a test that compares the argument before and after sees the second. For both, a
+  test of that same module must fail. A kill by a test of a deprecated or forwarding path does not
+  count: that test leaves with the path. Missed on the move of `x.crypto.curve25519` to
+  `crypto.x25519` (vlang/v, adversarial round 2, 2026-12-16):
+  with such a write in `derive_shared_secret` only the old path's test failed, and with one in
+  the HPKE code that had lost its clone no test failed at all. That one flipped bit 0 of the key,
+  which X25519 masks. A blind rerun with the first draft of this bullet flipped byte 1, read the
+  failing vector test as cover and reported the HPKE code as tested.
 - **Each branch of each changed lookup.** A function with an unqualified and a
   qualified path, an exact and a fuzzy match, or a per-file and a per-id key
   needs a case down each. graphify#149: `zero()` on a qualified flag enum, the
@@ -5192,6 +5207,50 @@ For every diff that adds or widens a rejection:
   takes `wait`, `ht`, `hnt`, `word`, `aword` and `adword`, each read as a mnemonic with the real
   instruction as an operand, so a balanced save and restore was reported. The same pass found the
   string aliases `smov`, `ssto`, `slod`, `scmp` and `ssca`, which a `rep` count must cover.
+- **A public type name left behind as an alias is a narrowed type (rev 179).** A diff that moves
+  or renames a public type and leaves an alias at the old name, or that changes the receiver of a
+  public method, adds no rejection and still gets this angle: V does not take an alias for the
+  type everywhere. **First ask whether the old name can keep its own type** and forward only the
+  work: that removes the class, and costs a second copy of the type's methods until the old path
+  goes. Put it to the user with the count of programs each design changes (hard rule 3). Where an
+  alias stays, write one program per way a user's own declaration can hold the name, for
+  every exported type (interfaces and option structs too, not only the main one). Run each on
+  base with the old name, and on head with the old and with the new name. The ways to start from:
+  - the type embedded in a struct, its methods called on that struct, and that struct passed
+    where an embedded interface is wanted. **An exported interface is a row of its own here**: a
+    struct that embeds it and calls its method (`struct H { m.Iface }`, `h.method()`) is
+    not the `implements` row and not the `match` row, and passing those two says nothing of it;
+  - a struct that `implements` the interface, and a `match` on a value of the interface type;
+  - a variant of a sum type, and the return type of a method of the user's interface;
+  - an array, a map, a channel and a `[]thread` filled from a method that returns the type;
+  - the user's own alias of the name, of the value and of a pointer, with a call chained after
+    `!` or `or {}`, not only a lone call, and a static method (`Mine.new()`);
+  - a function type, a generic argument given and inferred;
+  - a comptime type check (`$if f.typ is m.T` over a struct's fields): it compiles and takes the
+    other branch, so print which branch ran. Try it with and without `import m as x`: on vlang/v
+    the branch changed only under the other name (`comptime_field.v`);
+  - **the type's name as the program prints it** (`typeof`, `println` of a value, an error message
+    that holds it): report a changed name as a finding of its own, not as a consequence of the
+    move. Where the docs do not state it, a user who compares or logs the text finds it first.
+    Print a value of **every** exported type, the option structs with their defaults and a struct
+    of the user that holds or embeds them included, and give the finding one row per type with
+    both texts; a table of the main types alone hides a change in the text's shape;
+  - each method with a changed receiver as a value (`f := key.m`) and as an expression (`T.m`),
+    called the way base wanted it.
+
+  The list has grown in each round so far, so it is a start, not the vocabulary. For the same
+  reason a doc that tells users what breaks gives the rule (change the import) and examples;
+  "two uses" or "these are the known ones" is a claim that the next program disproves. Missed on
+  the vlang/v commits that moved `x.crypto.curve25519` to `crypto.x25519` (adversarial rounds 1
+  and 2, 2026-12-16). Round 1: the README said two uses break, and four more kinds did. Round 2:
+  its table, corrected from round 1, had no embedded `Derivator` and no chained call on a user's
+  alias; 25 more programs were run in between and none was of either kind. A blind rerun with a
+  first draft of this bullet then reported `implements` and `match` on the interface but not the
+  embedded one, and dropped the printed names as a consequence of the move. A second one reported
+  the names of the key types; its own output also held the changed `SharedOpts` text, and the
+  report did not. Keeping the old types ended the class: of 152 programs that base runs, 46 behaved
+  differently with aliases and 1 with the old types kept. Programs and output:
+  `reference/probes/rev179`.
 - **Build the pre-PR program, not the test.** For each vocabulary entry, write
   the smallest valid program that uses it and that the old build accepts; run
   it through both builds (or through the checker's fixture mode when the host

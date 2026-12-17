@@ -1,0 +1,6 @@
+reference/probes/rev179	a path
+x25519_dh	a function name
+unsafe { key[0] ^= 1 }	the form of a planted bug, no value stated
+f := key.m	the general form; method_value.v has it with public_key
+h.method()	the general form; embed_interface.v has it with derive
+Mine.new()	the general form; alias_static.v has it with new_from_seed
