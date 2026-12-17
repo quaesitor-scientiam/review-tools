@@ -12,6 +12,9 @@ v hooks/check_reference.vsh . <rev>
 
 It prints one line per problem and exits 1, or prints nothing and exits 0.
 
+A script in this repository is a V script (`.vsh`), a probe script too, whatever language the
+scratch script it comes from was in: [AGENTS.md](AGENTS.md).
+
 ## 1. Pick the rev number
 
 Take the next number after the page subtitle (`Generated DATE, rev N` in
@@ -45,7 +48,8 @@ A rev whose "Missed on" text or corpus rows state values or types (what an expre
 backend, which type the checker makes) commits its probes in `reference/probes/rev<N>/`: the
 programs, the output of each build or machine they ran on, a `claims.md` table of each claim,
 where it stands and the output line behind it, and a `not_claims.txt` for the code spans and numbers
-that state no value (the token, a tab, the reason). Then run
+that state no value (the token, a tab, the reason). A script among the programs is a `.vsh`;
+`.sh`, `.ps1`, `.bat` and `.py` files fail the PR check ([AGENTS.md](AGENTS.md)). Then run
 
 ```sh
 v hooks/check_claims.vsh . <base> reference/probes/rev<N>
@@ -129,11 +133,12 @@ branch keeps `origin/main` as its upstream, which the corpus comparison of the g
 
 The title of a rev's PR is the commit subject (`vreview: rev N - ...`); other PRs have a title of
 their own. `.github/workflows/check.yml` runs on every PR: the rev against `main`
-(`hooks/check_pr_rev.vsh`), `hooks/check_reference.vsh`, the test cases of the rev, reference and
-claims checks (`tests/check_pr_rev`, `tests/check_reference`, `tests/check_claims`), the detector
-fixtures and the probe self-test (`tests/vprobe/run.vsh`, then its root mode as root) with a
-pinned V. It runs neither `hooks/check_claims.vsh` on the PR's rev, nor anything
-on Windows or macOS; run those by hand where they apply.
+(`hooks/check_pr_rev.vsh`), the scripts' language (`hooks/check_scripts.vsh`),
+`hooks/check_reference.vsh`, the test cases of the rev, script, reference and claims checks
+(`tests/check_pr_rev`, `tests/check_scripts`, `tests/check_reference`, `tests/check_claims`), the
+detector fixtures and the probe self-test (`tests/vprobe/run.vsh`, then its root mode as root) with
+a pinned V. It runs neither `hooks/check_claims.vsh` on the PR's rev, nor anything on Windows or
+macOS; run those by hand where they apply.
 
 Merge one PR at a time, with a squash whose subject is the PR title. When `main` moved, rebase
 first (`git fetch origin && git rebase origin/main`), renumber if needed, and push with

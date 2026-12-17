@@ -1,25 +1,17 @@
-#!/bin/bash
-# trace: name=01_basic -> $D/01_basic.vt holds `import IMP as c`; run.sh turns IMP into x.crypto.curve25519 (old) or crypto.x25519 (new) and `MUT ` into `mut ` or nothing
-# controls: 01_basic must pass in all three variants; 00_bad must fail in all three
-D=$HOME/pr5/t2
-rm -rf $D; mkdir -p $D; cd $D
-P='import IMP as c
+=== (head)
+import IMP as c
 fn mk(n u8) !&c.PrivateKey { return c.PrivateKey.new_from_seed([]u8{len: 32, init: u8(index) + n})! }
 struct Rev {}
 fn (r Rev) derive(sec []u8, opt c.DeriveOpts) ![]u8 { return sec.reverse() }
 fn hx(b []u8) string { return b.hex() }
-'
-w(){ { echo "$P"; cat; } > $1.vt; }
-w 00_bad <<'E'
+=== 00_bad
 fn main() { x := c.no_such_thing() println(x) }
-E
-w 01_basic <<'E'
+=== 01_basic
 fn main() {
  mut a := mk(1)!
  println(a.public_key()!.bytes()!.hex())
 }
-E
-w 06_sum_val <<'E'
+=== 06_sum_val
 type Kk = c.PrivateKey | c.PublicKey
 fn d(k Kk) string { return match k { c.PrivateKey { 'priv' } c.PublicKey { 'pub' } } }
 fn main() {
@@ -27,8 +19,7 @@ fn main() {
  println(d(Kk(*a)))
  println(d(Kk(*a.public_key()!)))
 }
-E
-w 06b_sum_ptr <<'E'
+=== 06b_sum_ptr
 type Kk = &c.PrivateKey | &c.PublicKey
 fn d(k Kk) string { return match k { &c.PrivateKey { 'priv' } &c.PublicKey { 'pub' } } }
 fn main() {
@@ -36,27 +27,23 @@ fn main() {
  println(d(Kk(a)))
  println(d(Kk(a.public_key()!)))
 }
-E
-w 06c_sum_opts <<'E'
+=== 06c_sum_opts
 type Kk = c.SharedOpts | int
 fn main() {
  k := Kk(c.SharedOpts{should_derive: true})
  if k is c.SharedOpts { println(k.should_derive) }
 }
-E
-w 06d_sum_iface <<'E'
+=== 06d_sum_iface
 type Kk = c.Derivator | int
 fn main() {
  k := Kk(c.Derivator(Rev{}))
  if k is c.Derivator { println('der') }
 }
-E
-w 06e_sum_drvopts <<'E'
+=== 06e_sum_drvopts
 type Kk = c.DeriveOpts | int
 fn f(k Kk) string { return match k { c.DeriveOpts { 'do' } int { 'int' } } }
 fn main() { println(f(Kk(c.DeriveOpts{}))) }
-E
-w 07c_iface_bytes <<'E'
+=== 07c_iface_bytes
 interface Bb { bytes() ![]u8 }
 fn f(p Bb) string { return hx(p.bytes() or { []u8{} }) }
 fn main() {
@@ -64,8 +51,7 @@ fn main() {
  println(f(a))
  println(f(a.public_key()!))
 }
-E
-w 07c2_iface_is <<'E'
+=== 07c2_iface_is
 interface Bb { bytes() ![]u8 }
 fn f(p Bb) string {
  if p is c.PrivateKey { return 'priv' }
@@ -76,8 +62,7 @@ fn main() {
  println(f(a))
  println(f(a.public_key()!))
 }
-E
-w 07c3_iface_match <<'E'
+=== 07c3_iface_match
 interface Bb { bytes() ![]u8 }
 fn f(p Bb) string {
  return match p { c.PrivateKey { 'priv' } c.PublicKey { 'pub' } else { 'other' } } }
@@ -87,8 +72,7 @@ fn main() {
  println(f(a.public_key()!))
  println(f(*a))
 }
-E
-w 07e_iface_free <<'E'
+=== 07e_iface_free
 interface Fr { mut: free() }
 fn main() {
  mut a := mk(1)!
@@ -97,8 +81,7 @@ fn main() {
  println(a.bytes() or { println(err)
  []u8{} })
 }
-E
-w 07f_iface_param_mut <<'E'
+=== 07f_iface_param_mut
 interface Agree { agree(mut k c.PrivateKey, p &c.PublicKey) ![]u8 }
 struct Ag {}
 fn (a Ag) agree(mut k c.PrivateKey, p &c.PublicKey) ![]u8 { return c.derive_shared_secret(MUT k, p)! }
@@ -108,8 +91,7 @@ fn main() {
  g := Agree(Ag{})
  println(hx(g.agree(mut a, b.public_key()!)!))
 }
-E
-w 07g_iface_ret_impl_both <<'E'
+=== 07g_iface_ret_impl_both
 interface PubKeyer { mut: public_key() !&c.PublicKey }
 struct Mine { mut: k &c.PrivateKey }
 fn (mut m Mine) public_key() !&c.PublicKey { return m.k.public_key()! }
@@ -117,8 +99,7 @@ fn main() {
  mut p := PubKeyer(Mine{k: mk(1)!})
  println(hx(p.public_key()!.bytes()!))
 }
-E
-w 08_arrays <<'E'
+=== 08_arrays
 fn main() {
  mut a := mk(1)!
  mut l := []&c.PublicKey{}
@@ -130,8 +111,7 @@ fn main() {
  v << *a.public_key()!
  println(hx(v[0].bytes()!))
 }
-E
-w 08e_array_lit_ret <<'E'
+=== 08e_array_lit_ret
 fn two() ![]&c.PublicKey {
  mut a := mk(1)!
  return [a.public_key()!, c.PublicKey.new_from_bytes([]u8{len: 32, init: 4})!] }
@@ -145,8 +125,7 @@ fn main() {
  z = [a.public_key()!]
  println(z.len)
 }
-E
-w 12_alias_val_lone <<'E'
+=== 12_alias_val_lone
 type MyK = c.PrivateKey
 fn main() {
  a := mk(1)!
@@ -155,16 +134,14 @@ fn main() {
  b := p.bytes()!
  println(hx(b))
 }
-E
-w 12_alias_val_chain2 <<'E'
+=== 12_alias_val_chain2
 type MyK = c.PrivateKey
 fn main() {
  a := mk(1)!
  mut k := MyK(*a)
  println(hx(k.public_key()!.bytes()!))
 }
-E
-w 12_alias_val_chain3 <<'E'
+=== 12_alias_val_chain3
 type MyK = c.PrivateKey
 fn main() {
  a := mk(1)!
@@ -173,15 +150,13 @@ fn main() {
  s := k.bytes()!.len
  println(s)
 }
-E
-w 12b_alias_static <<'E'
+=== 12b_alias_static
 type MyK = c.PrivateKey
 fn main() {
  k := MyK.new_from_seed([]u8{len: 32, init: 3})!
  println(hx(k.bytes()!))
 }
-E
-w 12c_alias_ptr <<'E'
+=== 12c_alias_ptr
 type MyK = &c.PrivateKey
 fn main() {
  a := mk(1)!
@@ -190,8 +165,7 @@ fn main() {
  q := k.public_key()!
  println(hx(q.bytes()!))
 }
-E
-w 12d_alias_ptr_pub <<'E'
+=== 12d_alias_ptr_pub
 type MyP = &c.PublicKey
 fn main() {
  mut a := mk(1)!
@@ -199,8 +173,7 @@ fn main() {
  b := p.bytes()!
  println(hx(b))
 }
-E
-w 12e_alias_param <<'E'
+=== 12e_alias_param
 type MyP = c.PublicKey
 fn f(p MyP) string { return hx(p.bytes() or { []u8{} }) }
 fn g(p &MyP) string { return hx(p.bytes() or { []u8{} }) }
@@ -209,16 +182,14 @@ fn main() {
  println(f(*a.public_key()!))
  println(g(a.public_key()!))
 }
-E
-w 12e2_alias_or_hex <<'E'
+=== 12e2_alias_or_hex
 type MyP = c.PublicKey
 fn f(p MyP) string { return (p.bytes() or { []u8{} }).hex() }
 fn main() {
  mut a := mk(1)!
  println(f(*a.public_key()!))
 }
-E
-w 12j_alias_opts_field <<'E'
+=== 12j_alias_opts_field
 type MyO = c.SharedOpts
 fn main() {
  mut o := MyO{should_derive: true}
@@ -226,8 +197,7 @@ fn main() {
  println(o.should_derive)
  println(o.derivator.derive([u8(1), 2])!.hex())
 }
-E
-w 12k_alias_drv_impl <<'E'
+=== 12k_alias_drv_impl
 type MyD = c.DeriveOpts
 struct Dd {}
 fn (d Dd) derive(sec []u8, opt MyD) ![]u8 { return sec.reverse() }
@@ -235,8 +205,7 @@ fn main() {
  o := c.SharedOpts{should_derive: true, derivator: Dd{}}
  println(o.derivator.derive([u8(1), 2])!.hex())
 }
-E
-w 16_generic_infer <<'E'
+=== 16_generic_infer
 fn name[T](k T) string { return T.name }
 fn main() {
  mut a := mk(1)!
@@ -244,8 +213,7 @@ fn main() {
  println(name(*p).all_after_last('.'))
  println(name(p).all_after_last('.'))
 }
-E
-w 16b_generic_box <<'E'
+=== 16b_generic_box
 struct Box[T] { v T }
 fn pub_of(b Box[&c.PublicKey]) string { return hx(b.v.bytes() or { []u8{} }) }
 fn main() {
@@ -253,8 +221,7 @@ fn main() {
  b := Box[&c.PublicKey]{v: a.public_key()!}
  println(pub_of(b))
 }
-E
-w 16b2_generic_box_infer <<'E'
+=== 16b2_generic_box_infer
 struct Box[T] { v T }
 fn pub_of(b Box[&c.PublicKey]) string { return hx(b.v.bytes() or { []u8{} }) }
 fn main() {
@@ -262,8 +229,7 @@ fn main() {
  d := Box{v: a.public_key()!}
  println(pub_of(d))
 }
-E
-w 16b3_generic_fn_box <<'E'
+=== 16b3_generic_fn_box
 struct Box[T] { v T }
 fn boxed[T](v T) Box[T] { return Box[T]{v: v} }
 fn main() {
@@ -273,16 +239,14 @@ fn main() {
  l << d
  println(l.len)
 }
-E
-w 16c_generic_pick <<'E'
+=== 16c_generic_pick
 fn pick[T](x bool, a T, b T) T { return if x { a } else { b } }
 fn f(p &c.PublicKey) !string {
  mut a := mk(1)!
  q := pick(false, p, a.public_key()!)
  return hx(q.bytes()!) }
 fn main() { println(f(c.PublicKey.new_from_bytes([]u8{len: 32, init: 4})!)!) }
-E
-w 16d_comptime_fields <<'E'
+=== 16d_comptime_fields
 struct Hh {
  k c.PublicKey
  p &c.PublicKey
@@ -293,8 +257,7 @@ fn main() {
  $for f in Hh.fields {
   $if f.typ is c.PublicKey { println('pk ' + f.name) } $else $if f.typ is &c.PublicKey { println('ppk ' + f.name) } $else $if f.typ is c.SharedOpts { println('opts ' + f.name) } $else $if f.typ is c.Derivator { println('der ' + f.name) } $else { println('no ' + f.name) }
  } }
-E
-w 16d2_comptime_kind <<'E'
+=== 16d2_comptime_kind
 struct Hh {
  k c.PublicKey
  d c.Derivator = Rev{}
@@ -310,15 +273,13 @@ fn main() {
  println(kind(*a))
  println(kind[c.PrivateKey](*a))
 }
-E
-w 16e_comptime_methods <<'E'
+=== 16e_comptime_methods
 fn main() {
  $for m in c.PublicKey.methods { println(m.name) }
  $for m in c.PrivateKey.methods { println(m.name) }
  $for f in c.SharedOpts.fields { println(f.name) }
 }
-E
-w 17_deriv_iface <<'E'
+=== 17_deriv_iface
 fn main() {
  l := [c.Derivator(Rev{})]
  println(l[0].derive([u8(1), 2], c.DeriveOpts{})!)
@@ -329,13 +290,11 @@ fn main() {
  p.derivator = Rev{}
  println(p.derivator.derive([u8(1), 2])!)
 }
-E
-w 17b_implements <<'E'
+=== 17b_implements
 struct Dd implements c.Derivator { n int }
 fn (d Dd) derive(sec []u8, opt c.DeriveOpts) ![]u8 { return sec.reverse() }
 fn main() { println(Dd{}.derive([u8(1), 2])!.hex()) }
-E
-w 17d_deriv_smart <<'E'
+=== 17d_deriv_smart
 fn kind(d c.Derivator) string {
  match d { Rev { return 'rev' } else { return 'other' } } }
 fn main() {
@@ -347,8 +306,7 @@ fn main() {
  r := x as Rev
  println(hx(r.derive([u8(1), 2])!))
 }
-E
-w 17e_deriv_fnfield <<'E'
+=== 17e_deriv_fnfield
 struct Cfg { d c.Derivator = Rev{} o c.SharedOpts }
 fn main() {
  g := Cfg{}
@@ -361,13 +319,11 @@ fn main() {
  m := map[string]c.Derivator{}
  println(m.len)
 }
-E
-w 17f_deriv_custom_iface_conv <<'E'
+=== 17f_deriv_custom_iface_conv
 interface Wide { derive(sec []u8, opt c.DeriveOpts) ![]u8 }
 fn f(d Wide) c.Derivator { return d }
 fn main() { println(hx(f(Rev{}).derive([u8(1), 2])!)) }
-E
-w 20b_struct_fields <<'E'
+=== 20b_struct_fields
 struct Peer {
  mut: key &c.PrivateKey = unsafe { nil }
  val c.PrivateKey
@@ -381,8 +337,7 @@ fn main() {
  println(hx(c.derive_shared_secret(MUT s.key, b.public_key()!)!))
  println(hx(c.derive_shared_secret(MUT s.val, b.public_key()!)!))
 }
-E
-w 20c_value_key <<'E'
+=== 20c_value_key
 fn main() {
  a := mk(1)!
  mut b := mk(2)!
@@ -392,8 +347,7 @@ fn main() {
  println(v.bytes() or { println(err)
   []u8{} })
 }
-E
-w 20d_embedded_struct_mutarg <<'E'
+=== 20d_embedded_struct_mutarg
 struct Ss { c.PrivateKey }
 fn main() {
  a := mk(1)!
@@ -403,8 +357,7 @@ fn main() {
  p := s.PrivateKey.public_key()!
  println(hx(p.bytes()!))
 }
-E
-w 20e_embed_lone <<'E'
+=== 20e_embed_lone
 struct Ss { c.PrivateKey }
 fn main() {
  a := mk(1)!
@@ -417,8 +370,7 @@ fn main() {
  unsafe { s.free() }
  println('freed')
 }
-E
-w 20f_embed_pub_lone <<'E'
+=== 20f_embed_pub_lone
 struct Ss { c.PublicKey }
 fn main() {
  mut a := mk(1)!
@@ -427,8 +379,7 @@ fn main() {
  println(hx(q))
  println(s.equal(*a.public_key()!))
 }
-E
-w 20g_embed_drvopts <<'E'
+=== 20g_embed_drvopts
 struct Oo {
  c.DeriveOpts
  info string }
@@ -439,8 +390,7 @@ fn main() {
  println(o.info)
  println(hx(Dd{}.derive([u8(1), 2], o.DeriveOpts)!))
 }
-E
-w 20h_embed_sharedopts_params <<'E'
+=== 20h_embed_sharedopts_params
 @[params]
 struct Oo {
  c.SharedOpts
@@ -452,8 +402,7 @@ fn main() {
  println(run(mut a, *b.public_key()!, info: 'i', should_derive: true, derivator: Rev{})!)
  println(hx(c.derive_shared_secret(MUT a, b.public_key()!, c.SharedOpts{should_derive: true})!))
 }
-E
-w 32_sum_result <<'E'
+=== 32_sum_result
 type Rr = &c.PublicKey | string
 fn f() !Rr {
  mut a := mk(1)!
@@ -462,8 +411,7 @@ fn main() {
  r := f()!
  if r is &c.PublicKey { println('pk') } else { println('s') }
 }
-E
-w 33_freed <<'E'
+=== 33_freed
 fn main() {
  mut a := mk(1)!
  mut b := mk(2)!
@@ -475,8 +423,7 @@ fn main() {
  if _ := c.derive_shared_secret(MUT b, p) { println('BAD') } else { println(err) }
  unsafe { a.free() }
 }
-E
-w 34_errs <<'E'
+=== 34_errs
 fn main() {
  for n in [0, 31, 33, 64] {
   mut s := []u8{len: n, init: 5}
@@ -489,8 +436,7 @@ fn main() {
  mut z := []u8{len: 32}
  if r := c.x25519(MUT z, []u8{len: 32, init: 7}) { println(r.len) } else { println(err) }
 }
-E
-w 34b_alias_args <<'E'
+=== 34b_alias_args
 fn main() {
  mut s := []u8{len: 32, init: 5}
  if r := c.x25519(MUT s, s) { println(hx(r)) } else { println(err) }
@@ -499,8 +445,7 @@ fn main() {
  println(hx(c.x25519(MUT v, u[..32])!))
  println(hx(u))
 }
-E
-w 38_thread_arr_x <<'E'
+=== 38_thread_arr_x
 fn main() {
  mut a := mk(1)!
  mut t := []thread ![]u8{}
@@ -508,30 +453,26 @@ fn main() {
  r := t.wait()!
  println(hx(r[0]))
 }
-E
-w 38b_thread_arr_typed <<'E'
+=== 38b_thread_arr_typed
 fn main() {
  mut a := mk(1)!
  mut t := []thread !&c.PublicKey{}
  t << spawn fn [mut a] () !&c.PublicKey { return a.public_key()! }()
  println(t.wait()!.len)
 }
-E
-w 38c_thread_arr_lit <<'E'
+=== 38c_thread_arr_lit
 fn main() {
  mut a := mk(1)!
  t := [spawn a.public_key(), spawn a.public_key()]
  println(t.wait()!.len)
 }
-E
-w 38d_thread_param <<'E'
+=== 38d_thread_param
 fn j(t thread !&c.PublicKey) !string { return hx(t.wait()!.bytes()!) }
 fn main() {
  mut a := mk(1)!
  println(j(spawn a.public_key())!)
 }
-E
-w 39_fn_ret_fntype <<'E'
+=== 39_fn_ret_fntype
 type Gen = fn () !&c.PrivateKey
 type Sd = fn (b []u8) !&c.PrivateKey
 type Pp = fn (b []u8) !&c.PublicKey
@@ -544,8 +485,7 @@ fn main() {
  m := {'a': Pp(c.PublicKey.new_from_bytes)}
  println(m.len)
 }
-E
-w 39b_method_iface_static <<'E'
+=== 39b_method_iface_static
 fn main() {
  f := c.PrivateKey.equal
  a := mk(1)!
@@ -554,16 +494,14 @@ fn main() {
  p := c.PublicKey.new_from_bytes([]u8{len: 32, init: 4})!
  println(g(*p, *p))
 }
-E
-w 40_str_type <<'E'
+=== 40_str_type
 fn main() {
  a := mk(1)!
  println(typeof[c.PrivateKey]().name)
  println(a.str().contains('curve25519'))
  println(typeof(a).idx == typeof[&c.PrivateKey]().idx)
 }
-E
-w 41_option_chain <<'E'
+=== 41_option_chain
 struct Hh { mut: k ?&c.PrivateKey }
 fn (mut h Hh) get() !&c.PublicKey {
  mut k := h.k or { return error('none') }
@@ -572,8 +510,7 @@ fn main() {
  mut h := Hh{k: mk(1)!}
  println(hx(h.get()!.bytes()!))
 }
-E
-w 42_eq_mix <<'E'
+=== 42_eq_mix
 fn same(p &c.PublicKey, l []&c.PublicKey) !bool {
  mut a := mk(1)!
  q := a.public_key()!
@@ -582,8 +519,7 @@ fn main() {
  mut a := mk(1)!
  println(same(a.public_key()!, [a.public_key()!])!)
 }
-E
-w 43_mut_param_assign <<'E'
+=== 43_mut_param_assign
 fn fill(mut p c.PublicKey) ! {
  mut a := mk(1)!
  p = *a.public_key()! }
@@ -599,8 +535,7 @@ fn main() {
  swap(mut l)!
  println(hx(l[0].bytes()!))
 }
-E
-w 44_nonmut_holder <<'E'
+=== 44_nonmut_holder
 struct Hh { k &c.PrivateKey }
 fn (h &Hh) id() !string {
  mut k := unsafe { h.k }
@@ -609,8 +544,7 @@ fn main() {
  h := Hh{k: mk(1)!}
  println(h.id()!)
 }
-E
-w 45_filter_sort <<'E'
+=== 45_filter_sort
 fn main() {
  mut ks := []&c.PrivateKey{}
  for i in 1 .. 4 { ks << mk(u8(i))! }
@@ -620,5 +554,3 @@ fn main() {
  println(ps.filter(it.bytes() or { []u8{} }.len == 32).len)
  println(ps.any(it.equal(*ps[0])))
 }
-E
-ls | wc -l

@@ -7,7 +7,8 @@ reference page, the corpus) is in [CONTRIBUTING.md](CONTRIBUTING.md); read it fi
 
 A script in this repository is a V script, `name.vsh`. That holds for a new script, for a probe
 script committed under `reference/probes/rev<N>/`, and for a script in another language that is
-being converted. Do not add a `.ps1`, `.sh`, `.bat` or `.py` script.
+being converted. Do not add a `.ps1`, `.sh`, `.bat` or `.py` script: the PR check refuses a file
+with one of these endings (`v hooks/check_scripts.vsh .` after a commit).
 
 The reason is that V is all a `.vsh` needs to run, on Windows, Linux and macOS, and the PR check
 and the hooks already depend on V.
