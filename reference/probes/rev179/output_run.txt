@@ -1,0 +1,72 @@
+alias_chain
+  base, old import: ok
+  head, old import: FAIL error: unknown function: !.hex
+  head, new import: ok
+alias_split
+  base, old import: ok
+  head, old import: ok
+  head, new import: ok
+alias_static
+  base, old import: ok
+  head, old import: FAIL error: `Mine` must be initialized
+  head, new import: ok
+comptime_field
+  base, old import: ok
+  head, old import: FAIL false
+  head, new import: ok
+embed_as_interface
+  base, old import: ok
+  head, old import: FAIL error: `Holder` doesn't implement method `derive` of interface `Derivator`
+  head, new import: ok
+embed_interface
+  base, old import: ok
+  head, old import: FAIL error: unknown method or field: `Holder.derive`
+  head, new import: ok
+embed_key
+  base, old import: ok
+  head, old import: FAIL error: unknown method or field: `W.bytes`
+  head, new import: ok
+implements
+  base, old import: ok
+  head, old import: FAIL error: `curve25519.Derivator` is not an interface type
+  head, new import: ok
+interface_return
+  base, old import: ok
+  head, old import: FAIL error: `&PrivateKey` incorrectly implements method `public_key` of interface `Pub`: expected return type `!&curve25519.PublicKey`
+  head, new import: ok
+match_interface
+  base, old import: ok
+  head, old import: FAIL error: cannot match alias type `Derivator` with `Rev`
+  head, new import: ok
+method_expr
+  base, old import: FAIL error: function `f` parameter 1 is `mut`, so use `mut k` instead
+  head, old import: ok
+  head, new import: ok
+method_expr_mut
+  base, old import: ok
+  head, old import: FAIL error: `f` parameter 1 is not `mut`, `mut` is not needed`
+  head, new import: FAIL error: `f` parameter 1 is not `mut`, `mut` is not needed`
+method_value
+  base, old import: ok
+  head, old import: FAIL error: method `PrivateKey.public_key` cannot be used as a variable outside `unsafe` blocks as its receiver might refer to an object stored on stack. Consider declaring `PrivateKey` as `@[heap]`.
+  head, new import: FAIL error: method `PrivateKey.public_key` cannot be used as a variable outside `unsafe` blocks as its receiver might refer to an object stored on stack. Consider declaring `PrivateKey` as `@[heap]`.
+plain
+  base, old import: ok
+  head, old import: ok
+  head, new import: ok
+pointer_alias
+  base, old import: ok
+  head, old import: ok, warning: casting `&x25519.PrivateKey` to `KeyPtr` is only allowed in `unsafe` code
+  head, new import: ok
+printed_options
+  base, old import: ok
+  head, old import: FAIL false
+  head, new import: ok
+sum_type
+  base, old import: ok
+  head, old import: FAIL error: cannot cast `x25519.PublicKey` to `AnyKey`
+  head, new import: ok
+thread_array
+  base, old import: ok
+  head, old import: FAIL error: cannot append `thread !&x25519.PrivateKey` to `[]thread !&curve25519.PrivateKey`
+  head, new import: ok
