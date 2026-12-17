@@ -1,0 +1,16 @@
+quote_split
+plain: kept: C:\tools\x.exe -> ['C:\tools\x.exe', '-X']
+space: kept: C:\my tools\x.exe -> ['C:\my tools\x.exe', '-X']
+apostrophe: kept: C:\o'neil\x.exe -> ['C:\o'neil\x.exe', '-X']
+letters: kept: C:\é日本\x.exe -> ['C:\é日本\x.exe', '-X']
+share: kept: \\server\share\x.exe -> ['\\server\share\x.exe', '-X']
+share with space: kept: \\server\my share\x.exe -> ['\\server\my share\x.exe', '-X']
+long form: kept: \\?\C:\tools\x.exe -> ['\\?\C:\tools\x.exe', '-X']
+drive root: kept: C:\ -> ['C:\', '-X']
+forward slashes: kept: //server/share/x.exe -> ['//server/share/x.exe', '-X']
+posix: kept: /opt/my tools/x -> ['/opt/my tools/x', '-X']
+posix backslash: kept: /opt/a\\b/x -> ['/opt/a\\b/x', '-X']
+posix dollar: kept: /opt/$HOME/x -> ['/opt/$HOME/x', '-X']
+makefile_line
+name on PATH: exit 0: step ran
+name not on PATH: exit 2: make: step_tool.exe: No such file or directory | make: *** [Makefile:2: all] Error 127
