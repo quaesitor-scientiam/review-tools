@@ -1,0 +1,5 @@
+reference/probes/rev180	a path
+538b4c3a12	a commit
+os.execute()	the title of an older rule
+os.quoted_path()	the title of an older rule
+git grep -n vc_compat_uint.ps1	a command to run, no result stated

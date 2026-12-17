@@ -1097,6 +1097,24 @@ platform makes this wrong?
   (word-splitting, then substitution, then Windows `%VAR%` expansion)
   instead of noticing the pattern and switching tools. See
   reference/code-review-misses.md (the "third round" row) for the full history.
+- **A found value in the place of a literal goes through every step the literal passed (rev
+  180).** A diff that replaces a fixed word (a program's bare name, an option, a file name) with
+  a value from a lookup, a setting or the user changes no step after it, and each of those steps
+  now meets shapes the word never had. When the value goes into a command in one string, follow
+  that string to the call that starts the program and name every reader on the way: a split into
+  words, a shell, a response file. `os.quoted_path` is written for a shell, so what another
+  reader makes of its output is a claim to run. List the shapes the source can return (for a path
+  found on PATH: with a space, an apostrophe, letters outside ASCII, a drive root, a `\\` share,
+  the `\\?\` form, forward slashes), send each through the exact quoting and reader of the code,
+  and compare the word that comes out with the value that went in. A test with a space in the
+  path shows one shape. Each shape that changes gets the whole command run on base and on head:
+  base may have handed the word to the system, which did the lookup and was never in that string.
+  First ask whether the command can be a list of arguments, which has no reader to satisfy.
+  Missed on vlang/v branch `guard-pwsh-fallback` (adversarial round 1, 2026-12-17): `v self`
+  started `powershell` by name and the change put the path found on PATH into the same string.
+  On Windows `os.split_args` drops one of the two backslashes that a quoted share path starts
+  with, so a PowerShell on a share, which base started, could not be started. The new test had a
+  path with spaces. `reference/probes/rev180` has the shapes.
 - **A fallback/retry's trigger must encode the case it was written for, not a
   proxy that also matches other inputs.** For every new "if the primary path
   finds nothing, try X" branch, write down the ONE motivating case, then the
@@ -1548,6 +1566,23 @@ count kept the old one because "the assembler refuses a shift of a symbol with n
 been run for `shl` only. The first line of the caller names `shld` and `shrd`, whose register
 operand gives the size: clang assembles `shld rsymb, rax, 32`, which the checker refused on amd64,
 and `shld rsym, eax, 32`, whose count it misread on i386.
+
+**A fix of how a program is found or started covers every place that starts it, in every
+language (rev 180).** When the diff changes which program is run, how it is looked up, or what is
+passed to it, search the raw name of the program, and of each file it is given, over the whole
+tree with no limit on the kind of file (`git grep -niE 'powershell|pwsh'`, `git grep -n
+vc_compat_uint.ps1`): makefiles, batch and shell scripts, CI workflows, docs and tests included.
+A search with a file pattern (`'*.v'`) is not this search, also when the approved brief used it:
+the brief's list is a claim, and its author had the same blind spot. Each hit that starts the
+program gets a row: how it finds it, what happens there in the situation the change is for
+(run it, or run that line alone), and changed or left. A place that does the same step and still
+fails is a finding, also when base fails there too: the author either includes it or asks the
+user, and the commit message names it as left. "Out of scope" covers only the places the user
+was shown. Missed on vlang/v branch `guard-pwsh-fallback` (adversarial round 1, 2026-12-17): the
+brief listed the places that start `powershell` from a search of `.v` and `.vsh` files. The pass
+wrote "a `git grep` found no other V code in scope", and the `GNUmakefile` line that runs the
+same script with the same program, which fails when PATH has only `pwsh`, was never shown to the
+user.
 
 **A renamed EMITTED symbol has "callers" too: every place the generator
 spells that name, not only the V callers of the function you changed.** When
