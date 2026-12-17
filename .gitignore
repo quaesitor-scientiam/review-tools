@@ -42,5 +42,9 @@ Thumbs.db
 /reference/probes/rev178/sweep_list
 /reference/probes/rev179/run
 /reference/probes/rev179/designs/mk
+/reference/probes/rev180/makefile_line
+/reference/probes/rev180/quote_split
+/reference/probes/rev180/vself_share
+/reference/probes/rev181/run
 /hooks/check_scripts
 /tests/check_scripts/run
