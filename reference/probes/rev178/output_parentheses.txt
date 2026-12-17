@@ -1,0 +1,22 @@
+amd64 w | nop | base R | final R
+amd64 w | xor eax, eax | base A | final A
+amd64 dx | shr (dx), 32 | base A | final R
+amd64 dx | shr dx, 32 | base R | final R
+amd64 dx | shr %%edx, 32 | base A | final R
+amd64 w | shr (dx), 32 | base A | final R
+amd64 w | shr (ebx), 32 | base A | final R
+amd64 w | shr [rdi + ptr + qword ptr 8], 32 | base A | final A
+amd64 w | rold ebx, 5 | base R | final R
+amd64 w | shld ebx, 32 | base A | final A
+amd64 w | shl ebx, cl | base R | final R
+i386 w | nop | base R | final R
+i386 w | rolb (rbx), 32 | base R | final A
+i386 w | rolb rbx, 32 | base A | final A
+i386 w | shl (rbx), 32 | base R | final A
+i386 w | shl (ebx), 32 | base R | final R
+   0:	48 c1 ef 20          	shr    $0x20,%rdi
+shr ebx, 5 => c1 eb 05             	shr    $0x5,%ebx
+shl foo bar, 5 => x.s:2: Error: junk `bar' after expression
+rolb (rbx), 32 => c0 05 00 00 00 00 20 	rolb   $0x20,0x0
+shl (rbx), 32 => x.s:2: Error: ambiguous operand size for `shl'
+shl (ebx), 32 => c1 e3 20             	shl    $0x20,%ebx

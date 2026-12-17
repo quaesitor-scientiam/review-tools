@@ -1,0 +1,41 @@
+## text round 2 reviewed
+HEAD WRONG 1302 rex.w sal bx, 32 => data16 shl $0x20,%rbx want A head R base R
+HEAD WRONG 1303 rex.w sal ebx, 32 => shl    $0x20,%rbx want A head R base R
+HEAD WRONG 1305 rex.w sal r9d, 32 => shl    $0x20,%r9 want A head R base R
+HEAD WRONG 1306 rex.w sal %ebx, 32 => shl    $0x20,%rbx want A head R base R
+HEAD WRONG 1307 rex.w sal (ebx), 32 => shl    $0x20,%rbx want A head R base R
+HEAD WRONG 1310 rex.w sal word ptr [rdi], 32 => data16 shlq $0x20,(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1311 rex.w sal dword ptr [rdi], 32 => shlq   $0x20,(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1312 rex.w sal DWORD PTR [rdi], 32 => shlq   $0x20,(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1316 rex.w sal dword ptr fs:[rdi], 32 => shlq   $0x20,%fs:(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1317 rex.w sal dword ptr sym, 32 => shlq   $0x20,0x0 want A head R base R
+HEAD WRONG 1320 rex.w sar bx, 32 => data16 sar $0x20,%rbx want A head R base R
+HEAD WRONG 1321 rex.w sar ebx, 32 => sar    $0x20,%rbx want A head R base R
+HEAD WRONG 1323 rex.w sar r9d, 32 => sar    $0x20,%r9 want A head R base R
+HEAD WRONG 1324 rex.w sar %ebx, 32 => sar    $0x20,%rbx want A head R base A
+HEAD WRONG 1325 rex.w sar (ebx), 32 => sar    $0x20,%rbx want A head R base A
+compared 7290, refused by as 1560, other V error 1180 (same on base 1172), wrong on base 1218, wrong on head 1284, right on base but wrong on head 205
+## text round 3 reviewed
+HEAD WRONG 1302 rex.w sal bx, 32 => data16 shl $0x20,%rbx want A head R base R
+HEAD WRONG 1303 rex.w sal ebx, 32 => shl    $0x20,%rbx want A head R base R
+HEAD WRONG 1305 rex.w sal r9d, 32 => shl    $0x20,%r9 want A head R base R
+HEAD WRONG 1306 rex.w sal %ebx, 32 => shl    $0x20,%rbx want A head R base R
+HEAD WRONG 1307 rex.w sal (ebx), 32 => shl    $0x20,%rbx want A head R base R
+HEAD WRONG 1310 rex.w sal word ptr [rdi], 32 => data16 shlq $0x20,(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1311 rex.w sal dword ptr [rdi], 32 => shlq   $0x20,(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1312 rex.w sal DWORD PTR [rdi], 32 => shlq   $0x20,(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1316 rex.w sal dword ptr fs:[rdi], 32 => shlq   $0x20,%fs:(%rdi) want A head R base O unknown register `sal`; did you mean `al`?
+HEAD WRONG 1317 rex.w sal dword ptr sym, 32 => shlq   $0x20,0x0 want A head R base R
+HEAD WRONG 1320 rex.w sar bx, 32 => data16 sar $0x20,%rbx want A head R base R
+HEAD WRONG 1321 rex.w sar ebx, 32 => sar    $0x20,%rbx want A head R base R
+HEAD WRONG 1323 rex.w sar r9d, 32 => sar    $0x20,%r9 want A head R base R
+HEAD WRONG 1324 rex.w sar %ebx, 32 => sar    $0x20,%rbx want A head R base A
+HEAD WRONG 1325 rex.w sar (ebx), 32 => sar    $0x20,%rbx want A head R base A
+compared 7290, refused by as 1560, other V error 1180 (same on base 1172), wrong on base 1218, wrong on head 1284, right on base but wrong on head 205
+## text after the fixes
+compared 7290, refused by as 1560, other V error 1092 (same on base 1006), wrong on base 1306, wrong on head 0, right on base but wrong on head 0
+rex.w shr byte ptr [rdi], 32 | as: rex.W shrb $0x20,(%rdi) | base A | round 3 text R | final R
+rex.w shr dword ptr [rdi], 32 | as: shrq   $0x20,(%rdi) | base A | round 3 text R | final A
+shr dword ptr [rdi], 032 | as: shrl   $0x1a,(%rdi) | base A | round 3 text R | final A
+shr dword ptr [rdi], 040 | as: shrl   $0x20,(%rdi) | base A | round 3 text A | final R
+instructions in the list: 8,852 (8852 lines)

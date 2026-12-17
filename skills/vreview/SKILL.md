@@ -275,6 +275,16 @@ memory, because memory does not sync.
      target's enum, `main__conv((Access__yy))`: valid C with the wrong member, where base emitted
      raw `.yy` and failed to compile. Every later pass reran the probes of its own amendment and
      none reran that limit.
+   - **A limit is rerun with a value the change acts on (rev 178).** "The code misreads this
+     input, the same on base and head" was shown for one value, and the change may treat another
+     one differently. For each recorded limit, write the value the code reads for a spelling, not
+     the value it stands for, and pick the spelling whose misread value enters the changed
+     branch. Run it on base and head for each kind of operand the change touches. Where they
+     differ, the limit has become a regression. Missed on vlang/v branch
+     `asm-intel-ptr-shift-width` (adversarial round 3, 2026-12-16, from a doubt a finder had set
+     aside): the change began to refuse a 32-bit shift by 32. The limit "octal counts are read as
+     decimal" was rerun with `040`, read as 40, which neither build masks to 0. `032` means 26 and
+     is read as 32: base accepted `shr dword ptr [rdi], 032` and head refused it.
 
    Why: on vlang branch `os-walk-windows-reuse-find-attrs` (adversarial round 1, 2026-11-20,
    12 of 12 confirmed, all unanimous) the inline passes had already written down most of what
@@ -1386,6 +1396,17 @@ platform makes this wrong?
   sibling branch for 32-bit targets coerces every non-literal operand to its checker type when
   the builder has the checker (the driver passes it); the 64-bit branch reads the width of the
   value built, and `sizeof` is built as an `i64` constant.
+- **Neighbours in a list of words are not neighbours in the text (rev 178).** A tokenizer that
+  keeps only some of the input (words, identifiers, numbers) drops what stands between them. When
+  new code reads `words[i - 1]` or `words[i + 1]` as "the word directly before" or "after",
+  read the tokenizer and list everything it skips: an operator, a bracket, a quote, a number, a
+  comment. Run one row for each with the two words on both sides of it, beside the row where only
+  blanks stand between them. Do the same for a name the user chooses that equals the keyword.
+  Missed on vlang/v branch `asm-intel-ptr-shift-width` (adversarial round 2, 2026-12-16, 2 of 2
+  refuters): the size keyword was "the word before `ptr`". In `shl [rdi + ptr], 32` with an
+  operand named `ptr` the word before it is `rdi`, so the shift was read as 32 bits wide and
+  refused, where base accepted it. A test with operands named `word` and `ptr` existed, but its
+  mnemonic had a size suffix, which returns before that line.
 
 ### Angle B — Removed-behavior audit
 For every line the diff **deletes or replaces**: name the invariant it enforced,
@@ -3808,6 +3829,17 @@ adds or changes:
   is `tok == .semicolon || tok == .comma`: drop each member alone and confirm a test fails.
   Missed on vlang/v PR 31981 (adversarial round 7, 2026-11-08): every fixture separated items
   with `;`, so removing `.comma` from the separator list passed the whole test file.
+- **A branch reached by falling out of several lists gets a row for each list (rev 178).** In
+  `if name !in shifts && name !in rotates { read the suffix }` the branch serves every other
+  spelling: the suffixed forms of each list. Clause drops and member drops do not cover it,
+  since they change who enters, not who should. Write one test row per list, in the spelling that
+  enters the branch, for each answer the branch can give, and plant by hand two wrong versions:
+  the branch open to one list only, and one `!in` widened so that its suffixed forms no longer
+  enter. Where the lists are short, generate the whole table (each member, each suffix, each
+  operand form) in place of picked rows. Missed on vlang/v branch `asm-intel-ptr-shift-width`
+  (adversarial round 2, 2026-12-16, 2 of 2 refuters): the suffix rows were `shlq`, `shrl`, `shlw`
+  and `shrb`; no rotate, `sal` or `sar` had one. All but one of 61 planted bugs were caught, the
+  last an equivalent one, and both wrong versions above passed every test.
 - **A kill by a platform-gated test is a per-platform kill (rev 101).** Run
   `detect_platform_gated_tests` (in the batch; it lists test functions whose body starts with
   a `$if ... { return }` gate, and since rev 145 those whose whole body is one `$if ... { }`
@@ -5328,6 +5360,33 @@ For every diff that adds or widens a rejection:
   `cc`, and the one row without it used `orq` of a register with itself, which does set the
   flags, so nothing asked the flags question for a shift. The flags rule had refused it since
   2026-10-29, through every round.
+- **An answer another tool or the processor gives is swept against that tool (rev 178).** When
+  the change predicts what an assembler, a compiler or the processor makes of an input (the size
+  of an operand, a mask, an encoding), a list of cases someone thought of is not the check.
+  1. List every part of the input that can change the answer, and take the list from the tool's
+     documentation and from the code's own tables: each prefix the parser strips, the suffix, the
+     register, the size keyword, each way to write the number. Add each target the code serves,
+     and a name the user chooses that equals a register or a keyword. A part the new code never
+     reads is a row to run first.
+  2. Cross all of them in one generated list, thousands of rows if need be.
+  3. Let the tool encode the list in one run and read its answer back from the encoding
+     (`objdump`), not from the source text. Where the processor decides, run the instruction.
+  4. Run base and head over the list and compare both with the tool. A row that is right on base
+     and wrong on head is a finding, however odd the spelling. Report the four counts: compared,
+     refused by the tool, wrong on base, wrong on head.
+  5. Read a few rows the comparison calls wrong before believing it: the script that decodes the
+     tool's answer has bugs too.
+
+  When the tool is missing on this machine, say so and look for one that has it. Missed on vlang/v
+  branch `asm-intel-ptr-shift-width` (adversarial round 3, 2026-12-16): `/vreview` had run a sweep
+  of 4,176 rows over registers, spellings, mnemonics and counts, with no prefix and no octal
+  count, and judged it by its own idea of the width. `rex.w shr dword ptr [rdi], 32` is a 64-bit
+  shift, which base accepted and head refused. A sweep of 8,852 rows judged by GNU as 2.46
+  shows 205 rows that were right on base and wrong on head. The obvious fix, "`rex.w` means 64
+  bits", is wrong too: a byte shift keeps its 8 bits, which only a run showed. That sweep held
+  one target and no user's name, and so passed two more defects: `shr (dx), 32` with a 64-bit V
+  variable named `dx`, and `rolb (rbx), 32` on i386, where `rbx` is a symbol. The blind pass of
+  this rev found both.
 
 **Artifact: acceptance-regression table.** One row per vocabulary entry, never
 several entries in a row: `entry — where the old code accepts it (file:line) — valid
