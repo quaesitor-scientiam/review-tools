@@ -1,0 +1,44 @@
+nested_break
+  base:  FAIL assignment to void expression
+  head:  FAIL type mismatch in conditional expression (have 'int' and 'struct Ss')
+  stock: ok, exit 0: 1 2 end
+nested_int
+  base:  FAIL assignment to void expression
+  head:  ok, exit 0: 2 end
+  stock: ok, exit 0: 2 end
+nested_string
+  base:  FAIL assignment to void expression
+  head:  FAIL type mismatch in conditional expression (have 'int' and 'struct string')
+  stock: ok, exit 0: s end
+nested_struct
+  base:  FAIL assignment to void expression
+  head:  FAIL type mismatch in conditional expression (have 'int' and 'struct Ss')
+  stock: ok, exit 0: 2 end
+one_level
+  base:  FAIL '{' expected (got ';')
+  head:  ok, exit 0: 2 end
+  stock: ok, exit 0: 2 end
+or_struct
+  base:  FAIL assignment to void expression
+  head:  FAIL type mismatch in conditional expression (have 'int' and 'struct Ss')
+  stock: ok, exit 0: 5
+plain
+  base:  ok, exit 0: 0 2 0 end
+  head:  ok, exit 0: 0 2 0 end
+  stock: ok, exit 0: 0 2 0 end
+pointer_arm
+  base:  FAIL cannot convert 'void' to 'struct Ss *'
+  head:  ok, exit 0: 4
+  stock: ok, exit 0: 4
+refused
+  base:  FAIL 'nosuch' undeclared
+  head:  FAIL 'nosuch' undeclared
+  stock: FAIL unexpected name `nosuch`
+twin_break_break
+  base:  ok, exit 0: 1 2 end
+  head:  ok, exit 0: 1 2 end
+  stock: ok, exit 0: 1 2 end
+twin_break_return
+  base:  FAIL type mismatch in conditional expression (have 'int' and 'struct Ss')
+  head:  FAIL type mismatch in conditional expression (have 'int' and 'struct Ss')
+  stock: ok, exit 0: 1 2 end

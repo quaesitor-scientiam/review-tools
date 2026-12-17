@@ -799,7 +799,9 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Ways out / Kinds / Panics (Angle J, rev 172): <per scope end the change acts on, a row per
   way out; per new typed temporary, a row per kind and per context-typed value; per panic branch,
   a row; each names its test, or GAP (a probe that works is GAP, and GAP is a missing-test
-  finding)> (or "no scope end acted on, no typed temporary and no panic added")
+  finding); for kinds the three lines of rev 181: sent by a test, sent by a probe only (= finding),
+  wrong-type mutant> (or "no scope end acted on, no typed temporary, no made-up value and no panic
+  added")
 - [ ] Probe runs (hard rule 4, rev 107): <`vprobe` matrix / race / mutate: command, exit code, flagged rows, each row's disposition> (or "N/A — the diff has nothing a command can run", or "not run — reason, and the user's answer")
 - [ ] Probe inputs added this round (hard rule 4, rev 110): <per spec: the rows added for this round's new sentences, decisions and pairs of them; every setting's own path as a `named` row; the setting relations and process states run> (or "none — reason")
 - [ ] Sibling sites (Phase 0 step 7, rev 110): <`vprobe siblings` command, markers, each "NOT in" row with its answer; per function that takes a flag, each exit path and where the flag is honoured> (or "N/A — the diff adds no check at a site of a shared situation")
@@ -812,7 +814,10 @@ recall-driven failure mode this skill has repeatedly found unreliable.
   pending value past a branch that reads tokens itself: the programs run, with base, head and
   reference results; per test row written for one token or list member, what the code met there>
   (or "no changed line reads tokens")
-- [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists, and per comment line a rerun's fix adds> (or "no new comment states what another tool does")
+- [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists,
+  one per comment sentence the diff adds or edits about the project's own code, quoted (rev 181),
+  and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
+  (or "the diff adds or edits no comment")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
 - [ ] Required checks (Angle J, rev 134): <per check the project's guide or CI requires for the changed area: command, where it ran, summary line; per failing file the test, assert and message on base and head; a check not run with its reason and the user's answer> (or "none required — the guide and CI files read")
@@ -3621,6 +3626,23 @@ changes:
   reuses, build the smallest program that triggers it and read the text: the name it prints
   must be the spelling in the source (`os.Result`, not `os`). Missed on PR 31981 (adversarial
   r3, decl.v:3170): the refusal named the module for a qualified embed.
+- **A comment about the project's own code has a row too, a test's included (rev 181).** The
+  detector of the next bullet lists comments about another tool. Its count is silent on the others,
+  so "no new comment states what another tool does" never closes the comment ledger. Every comment
+  sentence the diff adds or edits gets a row: in the code, above a test, above a constant that
+  holds a test program, and inside that program. Beside the sentence stand the lines that show it.
+  For `each`, `every`, `all`, `only`, `never` and a count, list the members the word covers, one by
+  one, with the line for each; one member for which the sentence is false makes it a finding.
+  **Each row quotes its sentence, and the rows are counted.** Write the number of comment sentences
+  in the diff (the added and edited comment lines, read top to bottom, test files included) beside
+  the number of rows. One line for a file or a group ("test comments: match the code") is no row,
+  and a ledger with fewer rows than sentences is unfinished.
+  Missed on vlang/v, FastC's `@[noreturn]` call as an arm of a value `if` (adversarial round 1,
+  2026-12-17; the refuters split, reading settled it): a test comment said "Each function prints
+  its own value", and of the program's functions only `fail`, one arm of `chain` and `main` print.
+  The ledger of both inline passes had one row, for a sentence about what valid V allows. A first
+  blind pass with this bullet, which did not yet ask for quotes and a count, wrote "Test comments:
+  match the code" over that sentence.
 - **Every new comment that says what another tool does gets a probe (rev 101).** Run
   `detect_external_behavior_claims` (in the batch; it lists the comment lines the diff adds
   that name V, its parser or checker, the C backend, GCC, Clang, TCC or MSVC, or say the code
@@ -3737,8 +3759,9 @@ changes:
   `/vreview` of the same commit under rev 101 found five of the round's six findings; the one it
   missed was that last comment, compared with V and not with the code beside it.
 
-  **Artifact: comment ledger.** One row per line the detector lists, and per comment line a
-  rerun's fix adds: `file:line — claim — program and consumers run — code it describes and
+  **Artifact: comment ledger.** One row per line the detector lists, per comment sentence the
+  diff adds or edits about the project's own code (rev 181), and per comment line a rerun's fix
+  adds: `file:line — claim — program and consumers run — code it describes and
   whether it matches — result`.
 
 - **Probe a claim about another tool where the code relies on it (rev 105).** A comment that
@@ -3963,6 +3986,50 @@ adds or changes:
   typed from the value is wrong there. Missed by every pass of the same change, found by a blind
   pass: `return $if { defer ...; none }, 2` in a `(?int, int)` function declared the temporary as
   the generic Option and initialised it with `__v_option_i64`; base compiled it.
+  **A value the generated code makes up in the input's type is such a temporary (rev 181).** A zero
+  or an empty literal written in the other arm's type (`(T){0}`) has no name, and still gets the
+  rows of this bullet: the plausible wrong version is a table from type to zero that is right for
+  the kinds the test holds. Plant that mutant for one kind with no test (drop the pointer from the
+  type) and read whether the new test fails. The Ways out / Kinds / Panics block is written in
+  every pass whose diff changes generated code. A pass that leaves the block out has not run this
+  bullet, and "every probe shape builds" does not stand in for it.
+  The Kinds part has three lines. **Sent by a test:** the kinds that a test in the tree sends
+  through the value, each with its test line. **Sent by a probe only:** every other kind; when the
+  line is not empty it is one finding, a missing test, also when all its probes pass. **Wrong-type
+  mutant:** the edit for one kind of the second line, and what the test in the tree did. Missed on
+  the change of the next bullet: both inline passes probed many kinds, wrote no such block, and the
+  test held int, struct, string, Option and Result arms only. With the pointer dropped from the type
+  of the zero, that test passed and a `&Ss` arm no longer compiled. Of two blind passes without the
+  three lines, one reported the gap; the other probed some eighty kinds, wrote that all pass, and
+  reported no gap.
+- **A value made up for a part that has none is used again further out (rev 181).** When a change
+  gives a part of an expression a value or a type it does not have (a zero after a call that never
+  returns, a dummy beside an arm that leaves, a type id that means "no value"), the expression
+  around it takes that value and that type as real. Give it these rows, each on base, on head and
+  on the reference build:
+  - **Arms that give no value, in pairs.** List them from the parser: a call that never returns,
+    and each way of leaving (`return`, `break`, `continue`, `goto`, a propagation). Join every two
+    of them in one inner expression, in both orders.
+  - **That pair as an arm of an outer expression** whose other arm is a struct, then a string,
+    then a scalar: through an else-if chain, a nested block, an `or` block and a match arm. A row
+    whose other arm is an integer proves nothing about a made-up `0`, which is an integer itself.
+  - **A row of the kind the change is for, failing on head, is a finding of this pass.** It is not
+    filed as "fails on base too" or "a twin fails without the new part": base failing is why the
+    change exists. A twin only tells where the cause lies, and it changes one thing: the new kind
+    of arm is replaced by a second arm of the kind beside it. A twin that swaps in another kind
+    shows nothing about this pair.
+  - **The design question.** Ask whether the code needs the made-up value: the part without a value
+    can run as a statement, followed by the other arm's value. Where that works, name it to the
+    user before a second kind of arm gets a case of its own.
+
+  Missed on vlang/v, FastC's `@[noreturn]` call as an arm of a value `if`, uncommitted on
+  `575d7159e3` (adversarial round 1, 2026-12-17, 2 of 2 refuters). The helper gave a void arm
+  beside an arm that leaves the value `0` and the type "no value". One level deep that is right.
+  `if n == 2 { mk(n) } else if n == 9 { fail() } else { continue }` with a struct from `mk` did not
+  compile: the inner pair is an `int` in C. Two inline passes had run over a hundred shapes:
+  the only way of leaving in them was `return`, and none held `continue` or `break`. A first blind
+  pass ran `break` beside the call, saw it fail, and did not count it, because `break` beside
+  `return` fails on base without the call; `break` beside `break` builds there.
 - **A panic branch in new code is a branch with a row (rev 172).** A test binary stops at a
   panic, so an internal-error branch tends to stay out of the test discrimination table. List
   it there. Reach it from a unit test by making the function return an error that its caller
@@ -5726,7 +5793,9 @@ Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
 Ways out / Kinds / Panics (rev 172):
 <scope, temporary or branch — way out or kind — test, or GAP (a probe is GAP) — finding?>
-(or "no scope end acted on, no typed temporary and no panic added")
+<Kinds (rev 181) — sent by a test: kind, test line — sent by a probe only: kinds (= finding) —
+wrong-type mutant for one of those: edit, result of the test in the tree>
+(or "no scope end acted on, no typed temporary, no made-up value and no panic added")
 
 Class ledger (hard rule 3, rev 107):
 <round — class — confirmed count — design question asked?> (or "first round")
@@ -5759,7 +5828,9 @@ counts, compares, looks ahead or carries a pending value: program — base — h
 changed line reads tokens")
 
 Comment ledger (Angle I, rev 101):
-<file:line — claim — program and consumers run — result> (or "no new comment states what another tool does")
+<file:line — claim — program and consumers run — result>
+<comment sentences in the diff: n; rows: n; each row quotes its sentence (rev 181)>
+(or "the diff adds or edits no comment")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count

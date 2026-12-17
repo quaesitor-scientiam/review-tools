@@ -1,0 +1,9 @@
+control, reviewed code:
+  test exit 0
+  pointer_arm.v: prints 4
+mutant, the type of the made-up zero goes through fastc_trim_pointer_type:
+  test exit 0
+  pointer_arm.v: type mismatch in conditional expression (have 'struct Ss *' and 'struct Ss')
+control, the fix switched off:
+  test exit 1
+  pointer_arm.v: cannot convert 'void' to 'struct Ss *'
