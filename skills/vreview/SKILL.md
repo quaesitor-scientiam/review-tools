@@ -1500,6 +1500,34 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   retargeted junction, `os.rmdir('child')` removed `child` in the new target while base removed
   the one in the folder the process is in. The pass's rows covered the kinds of object the
   open reaches (rev 165), and no input the conversion refuses or resolves.
+- **Input sent down another existing path takes that path's costs and promises (rev 182).** When a
+  condition now sends some input to a path that already exists (the cloned worker in place of the
+  shared one, the fallback for everything), the new path being correct for its old input does not
+  settle it: what differs is what the old path gave besides the result. List for both paths what
+  they hold until the end, when each gives memory or handles back, in which order results are
+  joined, and what depends on the number of workers. Then run the moved input on base and head:
+  - **Peak memory and time on programs of the shape that motivated the change, not on ordinary
+    ones.** Take the shape that failed on base, make it smaller until base builds it, then grow it
+    in each direction on its own (more functions, more types, more branches) and write the peak of
+    both builds per step, up to the tool's own limit. A program base builds and head does not is a
+    blocking finding, however artificial. An average, or a few real programs, hides it. When the
+    path releases scratch in steps, read how many steps the moved input gets: one step means
+    that all of it is held to the end.
+  - **The output at every number of workers that takes another route, on the project's own
+    programs:** one, two, three, four, and more than the machine has. Build several hundred of the
+    tests, examples and tools in the tree at each count, not only the generated shapes: those
+    repeat one construct and leave the joined tables nothing to reorder. Compare head with itself
+    across the counts, then with base. Output that was the same at every count and now is not is
+    reported as a finding, also when only the order of lines differs: builds are no longer the same
+    on two machines. "Same at every count" names how many of the tree's programs were built.
+
+  Missed on the follow-up to vlang/v PR 34233 (adversarial round of 2026-12-17). The change sent
+  all programs except the compiler to the cloned workers. The order of some C declarations then
+  depended on the job count, which a finder reported and the pass had not. Worse, each worker kept
+  its scratch memory until its last function, so two of nine generated programs that base builds
+  stopped at the compiler's memory limit. No finder reported that: the reviewer met it while
+  rerunning the round's findings. The pass had measured memory on real programs and on one
+  generated shape, and had put the increase down as a cost.
 - **A writer that replaces a file another run reads lists the process stopping (rev 146).** When a
   change rewrites how a file is written (one write becomes a stream, a builder becomes chunks), list
   the failures of the old and the new writer side by side, and put the process stopping at each step
@@ -1943,6 +1971,20 @@ For each touched file, after reading it in full:
   flow control would make the cap "rarely matter in practice," but with no
   drain path at all, the cap WAS the effective total-stream-size ceiling for
   every stream, not a rarely-hit backstop — even fully in-order data hit it.
+- **A failure closed at one fixed area is searched for at every other (rev 182).** When a change
+  stops input from overflowing a buffer, region, table or index range whose size is an estimate,
+  the defect is the estimate, and the program may have more of them. Grep the raw pattern that
+  makes such an area (the flag that forbids growing, the reserve call, the headroom constant), not
+  the function the change repairs. One row per area: which stage fills it, how its size is
+  worked out, what one input item can append at most, and which inputs still reach it with the
+  change in place. Then take the program that failed on base and alter it until it goes through
+  each of those stages (a generic version of it, another backend, a nested one), and run it on
+  head. A program that still fails with the same message is a finding, also when base fails on it
+  too: the change's text either names it as not covered or is wrong about what it closes. "It
+  does not touch that path" is the reason to look, not an answer. Missed on the follow-up to
+  vlang/v PR 34233 (adversarial round of 2026-12-17): ordinary programs were taken off the
+  transform's fixed regions, and a program with many generic functions still stopped with the
+  same panic in the monomorphize stage, which has regions of its own sized the same way.
 - **Terminal state protection (the reordered-event-clobbers-terminal-state
   miss):** for any state enum where a specific value is TERMINAL or absorbing
   (the type's own doc comment, or the protocol spec it implements, says so —
@@ -3603,6 +3645,19 @@ changes:
   output writes the header's text; it called the C backend's output byte-identical over a measured
   one-line difference in the embedded build hash. The fix of the first then said "as under the C
   backend's gc.h", and the C backend writes its own `v_gc_` redirects instead; a run caught that.
+  **A general sentence with a counted exception is run over the whole table (rev 182).** "X holds
+  for a 32-bit operand, with one exception" claims every operand type, position, operator and file
+  mode that the words cover. Take the types from the compiler's list, not from the change's tests,
+  cross them with each mode that changes a type's meaning (a translated file, another target), and
+  run one row per cell on base, head and the reference. The artifact is that grid: a line for
+  every type of the compiler's list, the platform `int` included, a column for every mode, and in
+  each cell whether the sentence holds. A list of the rows the change altered is not it: a type the
+  change leaves alone can be the one that breaks the sentence. Each cell that breaks it is a
+  finding in the text, also when base gives the same value. Write the exception as a rule that
+  can be checked, not as a count. Missed on vlang/v PR 34195 (adversarial round of 2026-12-14,
+  3 of 3 refuters): the PR text gave one exception for translated files, a literal on the left
+  of an `i32`. An operand of type `int` there broke the sentence on either side; the table of
+  differences had rows for that kind of file, and none for that type.
 - **Every error a changed dispatch returns is a row per kind of input (rev 163).** When the diff
   changes how input is sorted into handlers (a frame type, a message kind, a token), list every
   error the changed code returns, run one input of each kind on base and head, and write the code
@@ -4046,6 +4101,15 @@ adds or changes:
   (adversarial round 1, 2026-12-01): the C.DWORD conversion test asserted
   `starts_with('C.DWORD@')`, which base's first declaration passes as well as head's nearest
   one; of the round's seven C-step tests four passed on base, and that one claimed a change.
+  **A test that runs several programs is one test per program (rev 182).** A test that loops over
+  inputs, or builds one program after another, fails on base at the first that fails and says
+  nothing about the rest. Run every member alone on base: cut the others out, or call its builder
+  directly. Remove the added steps too (a second flag, another compiler), because one of them can
+  be what fails. Each member that passes on base gets a larger or sharper input until it fails
+  there, or the planted bug only it catches is named, or it is dropped. Missed on the follow-up to
+  vlang/v PR 34233 (adversarial round of 2026-12-17): the table said "fails on master" for a test
+  of four programs, and the one with sum type variants built there. After it was made larger, a
+  second of the four turned out to pass on a newer master as well.
 - **A count by size counts every block of that size (rev 169).** A test that counts live blocks,
   handles or files of one size, name or kind sees every one the run makes, not only the one under
   test. List, from the code of every function the run reaches, each allocation and its size
@@ -5078,6 +5142,18 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   literal in a wider slot or under a widening cast. Sharpens "Compare base and head on
   variations", which asks for shapes written by hand, not a generated table of operands and
   uses.
+  **The other side of a "compared" or "operand" row is a table of its own (rev 182).** Where the
+  changed result is compared or used in more arithmetic, the value beside it takes every type of
+  the compiler's list, the opposite sign included, with -1 and both ends of its range, and the row
+  runs under all six comparisons and as a loop condition. "No row has base right and head wrong"
+  is written only with the axes that were crossed; an axis left out is named in the same sentence.
+  The result is also cast to every type of the list and the cast is read at a wider type, as in
+  `i64(int(x - 1))`, in each kind of file the compiler treats differently: a cast can keep bits
+  that the narrower operation no longer makes.
+  Missed on vlang/v PR 34195, found after its merge (2026-12-17): the PR kept `x + 1` at u32,
+  and its test programs never compared a result with a signed value. `x + 1 > y` with `x` u32 1
+  and `y` i64 -1 was true on base and in C and is false since, and a loop with that condition is
+  skipped where it ran. The author had told the user that no row had got worse.
 - **A rule in a layer several targets share is tested on each target (rev 164).** When the
   changed code is shared by targets the tests split up (an SSA builder that the amd64 and the
   arm64 backends both lower, a C emitter used for each OS), list the targets that reach the line
@@ -5836,6 +5912,12 @@ Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
 Base-vs-head variation table (Angle J):
 <rule — shape — base result — head result — same / program justifying the change / finding> (or "N/A — reason")
+
+Operand table (Angle J, rev 164, rev 182):
+<for a change to the type, width, sign or rounding a backend computes with: generator and its path
+— axes crossed (types, positions, uses, the other side's types, -1 and range ends) — rows run on
+base, head and the reference — rows where base is right and head is not, each a finding — axes
+left out and why> (or "N/A — the diff changes no computed type, width, sign or rounding")
 
 Integration build (Phase 0 step 1, rev 161):
 <PR base (`gh pr view` output) — fetched tip — build command on HEAD merged into it — exit; conflict or failure = finding>
