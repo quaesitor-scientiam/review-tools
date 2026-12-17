@@ -1,0 +1,3 @@
+reference/probes/rev181	a path
+(T){0}	the general form of a zero in the type T; output_mutant.txt has the effect of a wrong T
+if n == 2 { mk(n) } else if n == 9 { fail() } else { continue }	the expression of nested_struct.v, whose result is in output_run.txt
