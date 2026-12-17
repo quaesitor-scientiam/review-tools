@@ -166,6 +166,13 @@ PR can stand to `main`: no rev, the next one, a skipped, lower or taken one, tit
 match, a page with no rev or a rev written with a zero in front, and missing arguments. Its first
 two cases are controls, and it stops when one is wrong. It needs `v` and `git`, and no bash.
 
+## The script check
+
+`v tests/check_scripts/run.vsh` runs `hooks/check_scripts.vsh` on scratch repositories that hold a
+file of each refused ending, names that only look like one, the two PowerShell hooks that stay, a
+file not committed or removed, and on missing arguments. Its first two cases are controls, and it
+stops when one is wrong. It needs `v` and `git`, and no bash.
+
 ## The reference check
 
 `v tests/check_reference/run.vsh` runs `hooks/check_reference.vsh` on scratch repositories that

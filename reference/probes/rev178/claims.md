@@ -4,6 +4,20 @@ The reviewed texts are the uncommitted change of vlang/v branch `asm-intel-ptr-s
 `c1ea4a66c1`, as adversarial rounds 2 and 3 read it. Encodings come from GNU as 2.46, runs from an AMD
 Ryzen 9 5900X; V's verdicts come from macOS (arm64), checker only.
 
+The six scripts were shell scripts (`.sh`) when they made these outputs. They were converted to V
+scripts on 2026-12-17, and each old script was run beside its conversion:
+
+- `gnu_as_and_cpu` and `parentheses_gcc` (Ubuntu WSL) printed the same lines, which are also the
+  recorded ones; `sweep_list` printed the same 8,852 lines, and `sweep_encode` the same 7,293.
+- `parentheses_probes` (16 lines) and `r2_probes` (8 lines) printed the same on macOS. The reviewed
+  texts are in no commit, so the base was `c1ea4a66c1` and the other tree `5d85d96925`, changed so
+  that the line `r2_probes` edits is there; several verdicts are therefore not the recorded ones.
+
+`sweep_encode.vsh` takes the list as a file; the old script held a placeholder that the list was
+put into. `parentheses_probes.vsh` writes its i386 programs itself, where the old one used a form
+of `sed` that only macOS takes. A missing tool or tree ends each script with exit 2.
+`sweep_compare.awk` is as it was.
+
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |
 | `shl [rdi + ptr], 32` with an operand named `ptr`: base accepted it, round 2's text refused it (Angle A, page, corpus) | yes | `output_round_2_text.txt`, row 3; `nop` and `xor` are the controls |

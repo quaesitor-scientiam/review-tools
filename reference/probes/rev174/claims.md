@@ -2,10 +2,16 @@
 
 Run on macOS (Apple silicon) on 2026-12-15 against vlang branch `claude/fastc-block-locals`
 at `233101293b`, base `96111efb13`. `tokens.v` prints what V's scanner returns;
-`run.sh <base tree> <head tree> <planted tree>` builds each program. The planted tree is head
+`run.vsh <base tree> <head tree> <planted tree>` builds each program. The planted tree is head
 with the pending struct name cleared where the generic-call branch starts. Two programs
 are not vfmt'ed on purpose: vfmt would join the header in `header_wrapped.v`, and would write the
 literal in `struct_argument.v` otherwise than the rule quotes it.
+
+The script was a shell script (`run.sh`) when it made `output_programs.txt`. It was converted to a
+V script on 2026-12-17. Both were then run on macOS with the trees of the head, the base and, in
+place of the planted tree, the head's parent `3437d5be48`; given the same temporary folder, they
+printed the same 25 lines. The V script stops with exit 2 when a tree has no `vnew` or `timeout` is
+missing; the old one printed `FAIL` rows.
 
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |

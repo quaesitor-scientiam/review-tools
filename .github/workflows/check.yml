@@ -56,15 +56,18 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: v hooks/check_pr_rev.vsh . origin/main "$TITLE"
+      - name: Scripts are V scripts
+        run: v hooks/check_scripts.vsh .
       - name: Reference page and corpus
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           rev="$(printf '%s' "$TITLE" | grep -oE '^vreview: rev [0-9]+' | awk '{print $NF}')" || true
           v hooks/check_reference.vsh . "$rev"
-      - name: Cases of the rev check, the reference check and the claims check
+      - name: Cases of the rev, script, reference and claims checks
         run: |
           v tests/check_pr_rev/run.vsh
+          v tests/check_scripts/run.vsh
           v tests/check_reference/run.vsh
           v tests/check_claims/run.vsh
       - name: Detector fixtures, and the cases of the fixture suite itself

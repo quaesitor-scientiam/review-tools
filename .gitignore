@@ -32,3 +32,15 @@ Thumbs.db
 /reference/probes/rev171/maploop_probe
 /reference/probes/rev171/survivor_probe
 /reference/probes/rev172/mutants
+/reference/probes/rev174/run
+/reference/probes/rev175/run
+/reference/probes/rev178/gnu_as_and_cpu
+/reference/probes/rev178/parentheses_gcc
+/reference/probes/rev178/parentheses_probes
+/reference/probes/rev178/r2_probes
+/reference/probes/rev178/sweep_encode
+/reference/probes/rev178/sweep_list
+/reference/probes/rev179/run
+/reference/probes/rev179/designs/mk
+/hooks/check_scripts
+/tests/check_scripts/run

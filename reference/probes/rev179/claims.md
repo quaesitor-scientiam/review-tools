@@ -1,9 +1,16 @@
 # rev 179 claims
 
-`run.sh` ran each program here in Ubuntu WSL on vlang/v `ea73235600` (base) and on commit
-`f4f35a9002` on top of it (head), with the old import and, on head, with the new one. Output:
-`output_run.txt`. Controls: `plain` passes in all three, `interface_return` fails only with the
-old import on head.
+`run.vsh <base tree> <head tree>` runs each program here with the old import and, on head, with the
+new one. The recorded run was in Ubuntu WSL on vlang/v `ea73235600` (base) and on commit
+`f4f35a9002` on top of it (head). Output: `output_run.txt`. Controls: `plain` passes in all three,
+`interface_return` fails only with the old import on head.
+
+The scripts were shell scripts when they made these outputs, and were converted to V scripts on
+2026-12-17. `run.vsh` and the old `run.sh`, run in Ubuntu WSL on the same two commits, both printed
+the 72 recorded lines. The old one took the trees from `BASE` and `HEAD`. `designs/mk.sh`, `mk2.sh`
+and `mk3.sh` held the programs in their own text: these are now the three lists, and `mk.vsh`
+writes the same 89, 61 and 16 files, byte for byte. It takes the folder as an argument and does not
+empty one that is there.
 
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |
@@ -18,7 +25,7 @@ old import on head.
 | A static method on the user's alias breaks (SKILL.md K) | yes | `alias_static`: `must be initialized` |
 | A comptime type check takes the other branch, only with `import ... as` (SKILL.md K) | yes | `comptime_field`: `false` with the old import on head; the same program without `as m` printed `true` |
 | The printed form of `SharedOpts` changes (SKILL.md K) | yes | `printed_options`: `false` with the old import on head |
-| Of 152 programs that base runs, 46 change with aliases and 1 with the old types kept (SKILL.md K) | yes | `output_designs.txt`; the programs come from `designs/mk*.sh` and this folder |
+| Of 152 programs that base runs, 46 change with aliases and 1 with the old types kept (SKILL.md K) | yes | `output_designs.txt`; the programs come from `designs/programs1.txt` to `programs3.txt`, which `designs/mk.vsh` writes out, and this folder |
 | A bit the function masks hides a write from a vector test (SKILL.md J) | yes | first blind pass: byte 1 in `x25519_dh` failed `test_official_vectors`; round 2 and the second pass: a masked bit of byte 0 failed no test |
 
 ## Blind passes
