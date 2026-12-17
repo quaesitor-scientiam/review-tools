@@ -1,0 +1,38 @@
+fn test_zz_sweep() {
+	mut regs := map[string]int{}
+	for r in ['rax','rbx','rcx','rdx','rsi','rdi','rbp','rsp','r8','r9','r10','r11','r12','r13','r14','r15'] { regs[r] = 64 }
+	for r in ['eax','ebx','ecx','edx','esi','edi','ebp','esp','r8d','r10d','r15d'] { regs[r] = 32 }
+	for r in ['ax','bx','si','bp','sp','r8w','r15w'] { regs[r] = 16 }
+	for r in ['al','ah','bl','sil','spl','r8b','r15b'] { regs[r] = 8 }
+	mut n := 0
+	mut bad := 0
+	for r, w in regs {
+		for form in [r, r.to_upper(), '%' + r, '%%' + r, '(' + r + ')', '( %%' + r + ' )'] {
+			for template in ['shl X, N', 'rol X, N', 'shld [rdi], X, N'] {
+				if template.starts_with('shld') && w == 8 { continue }
+				for count in [1, 16, 31, 32, 33, 64] {
+					ins := template.replace('X', form).replace('N', count.str())
+					errors := asm_errors('amd64', 64, 'module main
+
+fn main() {
+	mut narrow := u16(1)
+	mut wide := int(1)
+	asm amd64 intel {
+		add narrow, 1
+		${ins}
+		adc wide, 0
+		; +r (narrow)
+		  +r (wide)
+		; ; rbx
+	}
+}
+')
+					n++
+					want := count & (if w == 64 { 63 } else { 31 }) == 0
+					if (errors.len == 1) != want { bad++  if bad <= 6 || bad % 60 == 0 { println('BAD ${ins} want refused=${want} got ${errors.len}') } }
+				}
+			}
+		}
+	}
+	println('ROWS ${n} BAD ${bad}')
+}

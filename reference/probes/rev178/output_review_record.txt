@@ -1,0 +1,4 @@
+Copied from the record of the /vreview passes before rounds 2 and 3:
+- Test discrimination / mutation: vprobe mutate, whole changed functions plus 25 by hand: 61 planted, 60 killed, 1 survived, equivalent (a count that is no literal is stored as 0). New test file with master's checker: 3 tests fail; with the change: pass.
+- Written doubts, rerun on base and head: counts written 040, 0x20, 0x1, (32), (1), 4294967296, 4294967297 on registers and memory: 13 rows, base equals head. Control `shr dword ptr [rdi], 32`: accepted on base, refused on head.
+- Acceptance: sweep of 4,176 rows (old base, same file text): 0 wrong with the change, 200 wrong on base. New refusals: memory shifts whose count masks to 0 at the keyword's width. New acceptances: 64-bit registers and memory with counts 32 to 63. Real programs on this base: 9, as intended.

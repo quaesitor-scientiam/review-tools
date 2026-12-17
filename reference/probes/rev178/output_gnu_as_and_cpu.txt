@@ -1,0 +1,38 @@
+as | shl foo bar, 5 => ERR junk `bar' after expression
+as | rex.w shr dword ptr [rdi], 5 => 48 c1 2f 05          	shrq   $0x5,(%rdi)
+as | REX.W shr dword ptr [rdi], 5 => 48 c1 2f 05          	shrq   $0x5,(%rdi)
+as | rex.wrxb shr dword ptr [rdi], 5 => 4f c1 2f 05          	rex.WRXB shrq $0x5,(%r15)
+as | rex.b shr dword ptr [rdi], 5 => 41 c1 2f 05          	shrl   $0x5,(%r15)
+as | rex.w shr word ptr [rdi], 5 => 66 48 c1 2f 05       	data16 shrq $0x5,(%rdi)
+as | rex.w shr byte ptr [rdi], 5 => 48 c0 2f 05          	rex.W shrb $0x5,(%rdi)
+as | rex.w shl ebx, 5 => 48 c1 e3 05          	shl    $0x5,%rbx
+as | rex.w shrl [rdi], 5 => ERR no such instruction: `shrl [rdi],5'
+as | rex.wb shl ebx, 5 => 49 c1 e3 05          	shl    $0x5,%r11
+as | rex.rw shl ebx, 5 => ERR invalid use of operator "shl"
+as | rex64 shr dword ptr [rdi], 5 => 48 c1 2f 05          	shrq   $0x5,(%rdi)
+as | rex.w shld [rdi], ebx, 5 => 48 0f a4 1f 05       	shld   $0x5,%rbx,(%rdi)
+as | shr dword ptr [rdi], 032 => c1 2f 1a             	shrl   $0x1a,(%rdi)
+as | shr dword ptr [rdi], 040 => c1 2f 20             	shrl   $0x20,(%rdi)
+as | shr dword ptr [rdi], 08 => ERR junk `8' after expression
+as | shr dword ptr [rdi], 00 => c1 2f 00             	shrl   $0x0,(%rdi)
+as | shr dword ptr [rdi], 0 => c1 2f 00             	shrl   $0x0,(%rdi)
+as | shll (rdi), 5 => ERR no such instruction: `shll (rdi),5'
+as | shlq (edi), 5 => ERR incorrect register `edi' used with `q' suffix
+as | shl (rdi), 5 => 48 c1 e7 05          	shl    $0x5,%rdi
+as | shl (edi), 5 => c1 e7 05             	shl    $0x5,%edi
+run | shl dword ptr [rdi], 32 => CF=1 m=1 b=1
+run | shl qword ptr [rdi], 32 => CF=0 m=100000000 b=1
+run | rex.w shl dword ptr [rdi], 32 => CF=0 m=100000000 b=1
+run | rex.w shl word ptr [rdi], 32 => CF=0 m=100000000 b=1
+run | rex.w shl byte ptr [rdi], 32 => CF=1 m=1 b=1
+run | rex.w shl byte ptr [rdi], 64 => CF=1 m=1 b=1
+run | rex.w shl ebx, 32 => CF=0 m=1 b=100000000
+run | rex.w shl bl, 32 => CF=1 m=1 b=1
+run | rex.w rol byte ptr [rdi], 32 => CF=1 m=1 b=1
+run | rex.b shl dword ptr [rdi], 32 => 
+run | shl dword ptr [rdi], 032 => CF=0 m=4000000 b=1
+run | shl dword ptr [rdi], 040 => CF=1 m=1 b=1
+run | shl dword ptr [rdi], 0100 => CF=1 m=1 b=1
+run | shl qword ptr [rdi], 0100 => CF=1 m=1 b=1
+run | shll (rdi), 32 => BUILD t.c:5: Error: no such instruction: `shll (rdi),32'
+model name	: AMD Ryzen 9 5900X 12-Core Processor

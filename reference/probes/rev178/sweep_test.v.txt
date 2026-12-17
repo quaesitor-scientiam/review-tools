@@ -1,0 +1,17 @@
+// trace: reads ins.txt, checks each instruction between `add narrow, 1` and `setc al`, writes `n|R`, `n|A` or `n|O message` (R = the stale-flags refusal, O = some other refusal)
+// controls: line 1 (nop) must be R and line 2 (xor) must be A, asserted
+module types
+
+import os
+
+fn test_sweep() {
+	mut out := []string{}
+	for i, ins in os.read_lines(os.getenv('SWEEP_IN'))! {
+		errors := asm_errors('amd64', 64, 'module main\n\nfn main() {\n\tmut narrow := u16(1)\n\tasm amd64 intel {\n\t\tadd narrow, 1\n\t\t${ins}\n\t\tsetc al\n\t\t; +r (narrow)\n\t}\n}\n')
+		v := if errors.len == 0 { 'A' } else if errors.any(it.contains('observed later')) { 'R' } else { 'O ' + errors[0].limit(60) }
+		out << '${i + 1}|${v}'
+	}
+	assert out[0] == '1|R'
+	assert out[1] == '2|A'
+	os.write_file(os.getenv('SWEEP_OUT'), out.join('\n'))!
+}

@@ -1,0 +1,8 @@
+nop | base: refused: named operand `narrow` has 16-bit type `u16`, but instruction `add` sets 64-bit flags that | text of round 2: refused: named operand `narrow` has 16-bit type `u16`, but instruction `add` sets 64-bit flags that
+xor rbx, rbx | base: accepted | text of round 2: accepted
+shl [rdi + ptr], 32 | base: accepted | text of round 2: refused: named operand `narrow` has 16-bit type `u16`, but instruction `add` sets 64-bit flags that
+shl dword ptr [rdi], 32 | base: accepted | text of round 2: refused: named operand `narrow` has 16-bit type `u16`, but instruction `add` sets 64-bit flags that
+planted: unchanged | lines changed 0 | test file passes
+planted: no suffix is 64-bit | lines changed 1 | test file fails: fn test_intel_operands_named_like_size_keywords_do_not_select_a_shift_width fn test_intel_single_shift_counts_use_the_width_of_the_destination 
+planted: the branch open to names that start with sh only | lines changed 1 | test file passes
+planted: the rotates clause widened, so that roll does not enter | lines changed 1 | test file passes
