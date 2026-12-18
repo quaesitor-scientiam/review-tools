@@ -1,0 +1,2 @@
+i32	a type name
+i64(int(x - 1))	the general form of a cast the rule asks a review to run; no value is stated for it
