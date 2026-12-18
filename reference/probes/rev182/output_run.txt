@@ -1,0 +1,48 @@
+--- C, cc
+y zero: 1
+wrap: 0
+claim: 1
+--- signed_other_side, base a38dafecca, C backend
+y zero: true
+wrap: false
+claim: true
+claim loop: 3
+--- signed_other_side, base a38dafecca, -native
+y zero: true
+wrap: true
+claim: true
+claim loop: 3
+--- signed_other_side, head 29cba23bc8, C backend
+y zero: true
+wrap: false
+claim: true
+claim loop: 3
+--- signed_other_side, head 29cba23bc8, -native
+y zero: true
+wrap: false
+claim: false
+claim loop: 0
+--- translated_int, base a38dafecca, C backend
+small: 2
+i32 right: -2147483648
+i32 left: -2147483648
+int right: -2147483648
+int left: -2147483648
+--- translated_int, base a38dafecca, -native
+small: 2
+i32 right: 2147483648
+i32 left: 2147483648
+int right: 2147483648
+int left: 2147483648
+--- translated_int, head 29cba23bc8, C backend
+small: 2
+i32 right: -2147483648
+i32 left: -2147483648
+int right: -2147483648
+int left: -2147483648
+--- translated_int, head 29cba23bc8, -native
+small: 2
+i32 right: -2147483648
+i32 left: 2147483648
+int right: 2147483648
+int left: 2147483648
