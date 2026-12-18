@@ -47,5 +47,6 @@ Thumbs.db
 /reference/probes/rev180/vself_share
 /reference/probes/rev181/run
 /reference/probes/rev182/run
+/reference/probes/rev183/bounded_wait
 /hooks/check_scripts
 /tests/check_scripts/run
