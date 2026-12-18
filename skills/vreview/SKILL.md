@@ -4904,6 +4904,22 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   root listed `\*`, the root of the current drive, and the only failing row failed after walking
   it. The log read `KILLED | ... TIME LIMIT` against an unmutated run of under two seconds, and
   the skeptical review named it and changed nothing.
+  **A kill that rests on a fixed delay has a margin, and its row names it (rev 183).** When a
+  test catches its mutant only because something lasts a fixed time (a child that sleeps before
+  it exits, a timer, a pause before the next step), the mutant is caught only while it misses
+  that time. Find each such delay in the new or changed tests and write in the mutation log:
+  the delay, what the code under test must do within it, and two more mutants beside the one
+  that removes the step: the step bounded by less than the delay, and the step bounded by more
+  (a wait with a time limit in place of a wait without one). The second passes wherever the
+  test can only see the delay; then either the test is changed so that no bound passes it (the
+  child waits for something only the finished step gives), or the row is a limit stated in the
+  test's comment and put to the user, with how much a stalled machine must lose to hide the
+  bug. A fixed delay is never a kill "on every machine". Missed on vlang branch
+  `fix-flaky-execute-legacy-test` (adversarial round 1, 2026-12-17, 2 of 3 refuters could not
+  refute it): the new test `test_exec_waits_for_a_process_that_closed_its_output` has its child
+  close its output, sleep and then exit with a code the test checks. Both inline passes logged
+  the dropped wait as killed and planted no bounded wait. On Windows a wait limited to less than
+  the sleep fails the test, and one limited to more than it passes.
 - **The mutants come from the diff: `changed_from`, and three more generated kinds (rev 110).**
   **`changed_from` is required, and loops are cut (rev 111).** `vprobe mutate` now refuses a
   spec with `source` and no `changed_from` (use an empty file for a new file). It also

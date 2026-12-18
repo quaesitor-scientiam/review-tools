@@ -1,0 +1,4 @@
+# v run bounded_wait.vsh <checkout>, Windows 11, tcc; <checkout> = vlang/v 68dfe4ea07 with the uncommitted change of branch fix-flaky-execute-legacy-test
+wait=C.INFINITE exit=0 Summary for all V _test.v files: 1 passed, 1 total
+wait=100 exit=1 <checkout>\vlib\os\exec_helpers_test.v:89: fn test_exec_waits_for_a_process_that_closed_its_output | Left value (len: 3): `259` | Summary for all V _test.v files: 1 failed, 1 total
+wait=1000 exit=0 Summary for all V _test.v files: 1 passed, 1 total
