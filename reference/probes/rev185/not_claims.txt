@@ -1,0 +1,9 @@
+x.len - N	the general form of a slice end the rule and `vprobe mutate` move; no value is stated for it
+n > max_size	an example of a comparison the generator leaves to the hand; no value is stated for it
+data.len > max_size	an example of a comparison the generator takes; no value is stated for it
+x[0]	a form of expression the rule looks for; no result is stated for it
+.first()	a form of expression the rule looks for; no result is stated for it
+.last()	a form of expression the rule looks for; no result is stated for it
+section 4.2	a spelling the detector reads; a fixture holds it, no result is stated
+sec. 4.2	a spelling the detector reads; a fixture holds it, no result is stated
+appendix A.1	a spelling the detector reads; a fixture holds it, no result is stated

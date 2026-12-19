@@ -1,0 +1,17 @@
+planted: as it is: `common[0]` -> `common[0]`: client_hello_parse passes, server_credentials passes, server_handshake passes
+planted: always hq-interop: `common[0]` -> `'hq-interop'`: client_hello_parse passes, server_credentials passes, server_handshake FAILS
+planted: server's first protocol: `common[0]` -> `alpn_protocols[0]`: client_hello_parse passes, server_credentials passes, server_handshake passes
+planted: server's first protocol in EncryptedExtensions: `build_encrypted_extensions(h.negotiated_alpn` -> `build_encrypted_extensions(h.params.alpn_protocols[0]`: client_hello_parse passes, server_credentials passes, server_handshake passes
+planted: random of 33 bytes taken: `params.random.len != 32` -> `params.random.len < 32`: client_hello_parse passes, server_credentials passes, server_handshake passes
+planted: one byte after a certificate taken: `der[..der.len - 1]` -> `der[..der.len - 2]`: client_hello_parse passes, server_credentials passes, server_handshake passes
+input: certificate and 0 bytes: loaded
+input: certificate and 1 bytes: refused: quic: PEM block 1 of the server chain has bytes after its certificate
+input: certificate and 1 bytes: refused: quic: PEM block 1 of the server chain has bytes after its certificate
+exit 0
+input: random of 33 bytes: refused
+input: client offers hq-interop only: negotiated hq-interop
+input: freed credentials: new() takes them
+input: freed credentials: error 0x150 crypto.ecdsa: mbedtls_ecdsa_write_signature failed
+input: nil credentials: new() takes them
+signal 11: segmentation fault
+exit 139

@@ -26,7 +26,8 @@
 //                scheduler_field_coverage, unbounded_accum). A target that is neither goes to the detectors
 //                whose manifest globs name its kind (the claims detector, which
 //                lists a doc's new prose lines and a workflow's or script's new
-//                `#` comments), with its base copy. A named file that does not exist is reported as
+//                `#` comments, and the cited-section detector, which takes a named
+//                `.h` or `.c` file too), with its base copy. A named file that does not exist is reported as
 //                skipped, and a target no detector takes says so.
 //   --base <rev> revision the base copies come from (default: the merge base of
 //                HEAD and the default branch: master, else main, else the branch
@@ -65,6 +66,7 @@ const manifest = {
 	'detect_scheduler_field_coverage':                 '*.v *.vsh'
 	'detect_cache_key_environment':                    '*.v *.vsh'
 	'detect_external_behavior_claims':                 '*.v *.vsh *.md *.yml *.yaml *.sh'
+	'detect_cited_sections':                           '*.v *.vsh *.h *.c *.md *.yml *.yaml *.sh'
 	'detect_platform_gated_tests':                     '*_test.v'
 	'detect_nested_vexe_env':                          '*_test.v'
 	'detect_look_then_recursive_remove':               '*.v *.vsh'

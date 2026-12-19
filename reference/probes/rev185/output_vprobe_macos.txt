@@ -1,0 +1,26 @@
+# mutants: 22; the unmutated tests ran 13 times, exits [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+| # | file:line | mutant | result |
+|---|---|---|---|
+| 1 | vlib/net/quic/tls13_client_hello_parse.v:22 | `n > r.buf.len` -> `n >= r.buf.len` (take: the comparison is its neighbour) | KILLED (the tests crashed: V panic: quic: malformed ClientHello: # bytes expected, # left) |
+| 2 | vlib/net/quic/tls13_client_hello_parse.v:46 | `r.pos == r.buf.len` -> `r.pos <= r.buf.len` (at_end: the comparison is its neighbour) | KILLED (the tests crashed: V panic: quic: the client does not offer TLS #.#) |
+| 3 | vlib/net/quic/tls13_client_hello_parse.v:46 | `r.pos == r.buf.len` -> `r.pos >= r.buf.len` (at_end: the comparison is its neighbour) | **SURVIVED** |
+| 4 | vlib/net/quic/tls13_client_hello_parse.v:57 | `2 != 0` -> `2 < 0` (u16_vector: the comparison is its neighbour) | KILLED by test_parse_client_hello_refuses_bad_fields, test_parse_u16_list_extension |
+| 5 | vlib/net/quic/tls13_client_hello_parse.v:57 | `2 != 0` -> `2 > 0` (u16_vector: the comparison is its neighbour) | **SURVIVED** |
+| 6 | vlib/net/quic/tls13_client_hello_parse.v:91 | `legacy_version != 0x0303` -> `legacy_version < 0x0303` (parse_client_hello: the comparison is its neighbour) | KILLED by test_parse_client_hello_refuses_other_legacy_versions |
+| 7 | vlib/net/quic/tls13_client_hello_parse.v:91 | `legacy_version != 0x0303` -> `legacy_version > 0x0303` (parse_client_hello: the comparison is its neighbour) | KILLED by test_parse_client_hello_refuses_other_legacy_versions |
+| 8 | vlib/net/quic/tls13_client_hello_parse.v:110 | `i != extensions.len` -> `i < extensions.len` (parse_client_hello: the comparison is its neighbour) | **SURVIVED** |
+| 9 | vlib/net/quic/tls13_client_hello_parse.v:110 | `i != extensions.len` -> `i > extensions.len` (parse_client_hello: the comparison is its neighbour) | KILLED by test_parse_client_hello_refuses_bad_fields |
+| 10 | vlib/net/quic/tls13_client_hello_parse.v:188 | `name_type == 0` -> `name_type <= 0` (check_client_server_name: the comparison is its neighbour) | **SURVIVED** |
+| 11 | vlib/net/quic/tls13_client_hello_parse.v:188 | `name_type == 0` -> `name_type >= 0` (check_client_server_name: the comparison is its neighbour) | KILLED by test_check_client_server_name |
+| 12 | vlib/net/quic/tls13_server_credentials.v:74 | `mbedtls.build_certificate_chain([der[..der.len - 1` -> `mbedtls.build_certificate_chain([der[..der.len - 0` (check_server_credentials: the bound is one off) | KILLED (the tests crashed: V panic: quic: PEM block # of the server chain has bytes after its certificate) |
+| 13 | vlib/net/quic/tls13_server_credentials.v:74 | `mbedtls.build_certificate_chain([der[..der.len - 1` -> `mbedtls.build_certificate_chain([der[..der.len - 2` (check_server_credentials: the bound is one off) | **SURVIVED** |
+| 14 | vlib/net/quic/tls13_server_handshake.v:61 | `params.random.len != 32` -> `params.random.len < 32` (Tls13ServerHandshake: the comparison is its neighbour) | **SURVIVED** |
+| 15 | vlib/net/quic/tls13_server_handshake.v:61 | `params.random.len != 32` -> `params.random.len > 32` (Tls13ServerHandshake: the comparison is its neighbour) | KILLED by test_new_refuses_unusable_parameters |
+| 16 | vlib/net/quic/tls13_server_handshake.v:67 | `it.len > 255` -> `it.len >= 255` (Tls13ServerHandshake: the comparison is its neighbour) | KILLED by test_new_refuses_unusable_parameters |
+| 17 | vlib/net/quic/tls13_server_handshake.v:303 | `shares.len != 1` -> `shares.len < 1` (check_retried_key_share: the comparison is its neighbour) | KILLED by test_check_retried_key_share |
+| 18 | vlib/net/quic/tls13_server_handshake.v:303 | `shares.len != 1` -> `shares.len > 1` (check_retried_key_share: the comparison is its neighbour) | **SURVIVED** |
+| 19 | vlib/net/quic/tls13_server_messages.v:6 | `data.len > 0xffff` -> `data.len >= 0xffff` (with_u16_length: the comparison is its neighbour) | KILLED (the tests crashed: V panic: quic: # bytes do not fit a two-byte length) |
+| 20 | vlib/net/quic/tls13_server_messages.v:17 | `data.len > 0xff_ffff` -> `data.len >= 0xff_ffff` (with_u24_length: the comparison is its neighbour) | KILLED (the tests crashed: V panic: quic: # bytes do not fit a three-byte length) |
+| 21 | vlib/net/quic/tls13_server_messages.v:31 | `random.len != 32` -> `random.len < 32` (encode_server_hello_message: the comparison is its neighbour) | KILLED by test_server_message_encoders_refuse_what_does_not_fit |
+| 22 | vlib/net/quic/tls13_server_messages.v:31 | `random.len != 32` -> `random.len > 32` (encode_server_hello_message: the comparison is its neighbour) | KILLED by test_server_message_encoders_refuse_what_does_not_fit |
+7 survived. A survivor is a line no test checks; a mutant killed only by a test of something else is a gap too.
