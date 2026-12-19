@@ -639,7 +639,7 @@ fn (mut s Suite) runner_cases() {
 	s.smoke('${p}/no-arg-selects-changed-vsh', 1, r'target: tools/parse\.vsh', [])
 	s.smoke('${p}/vsh-target-is-scanned', 1, one_flagged, ['--only', 'lenient_parse', 'tools/parse.vsh'])
 	// Every detector not tied to a file name takes a script, as it takes a .v source.
-	s.smoke('${p}/vsh-target-gets-every-general-detector', 1, 'summary: 14 detector runs, ',
+	s.smoke('${p}/vsh-target-gets-every-general-detector', 1, 'summary: 15 detector runs, ',
 		['tools/parse.vsh'])
 	s.smoke('${p}/at-master-scans-old-docs', 0, docs_at_ok, ['--at', 'master', 'doc/docs.md'])
 	s.smoke('${p}/at-master-scans-every-target', 0, r'2 target file\(s\) @ master', [
@@ -927,8 +927,9 @@ fn (mut s Suite) runner_cases() {
 		['--only', 'unsafe_blocks', 'vlib/x/parse.v'])
 	s.smoke('${p}/every-unbuilt-detector-is-named', 2, ', 2 not built: detect_info_leak, detect_unsafe_blocks ===',
 		['vlib/x/parse.v'])
-	// Only a detector the run needs counts: neither of the two applies to a .md target.
-	s.smoke('${p}/unbuilt-detector-that-no-target-needs-does-not-count', 1, '${one_flagged} ===',
+	// Only a detector the run needs counts: neither of the two applies to a .md target,
+	// which two others take.
+	s.smoke('${p}/unbuilt-detector-that-no-target-needs-does-not-count', 1, 'summary: 2 detector runs, 1 flagged ===',
 		['doc/docs.md'])
 	// An unbuilt detector did match: the run must not say that none did.
 	unmatched := run(s.r, [rd_broken, '--only', 'info_leak', 'vlib/x/parse.v'], s.env_of(broken),

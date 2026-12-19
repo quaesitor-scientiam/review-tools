@@ -968,3 +968,113 @@ fn test_generate_mutants_names_the_first_function_that_is_not_there() {
 	assert res.exit_code == 2, res.output
 	assert res.output.contains('no function gone_one in'), res.output
 }
+
+// edits_of is what neighbour_edits plans for `line`, one `find|replace` each.
+fn edits_of(line string) []string {
+	return neighbour_edits(line).map('${it.find}|${it.replace}')
+}
+
+fn test_neighbour_edits_give_each_operator_its_neighbours() {
+	// vlang/v branch claude/quic-tls-server-handshake (adversarial round 2, 2026-12-19):
+	// `random.len != 32` passed every test as `random.len < 32` (rev 185).
+	assert edits_of('\tif a.len != 32 {') == ['a.len != 32|a.len < 32', 'a.len != 32|a.len > 32']
+	assert edits_of('\tif a == 0x1f {') == ['a == 0x1f|a <= 0x1f', 'a == 0x1f|a >= 0x1f']
+	assert edits_of('\tok := a < b.len') == ['a < b.len|a <= b.len']
+	assert edits_of('\tok := a <= 1_000') == ['a <= 1_000|a < 1_000']
+	assert edits_of('\treturn f(a, b).len > c') == ['b).len > c|b).len >= c']
+	assert edits_of('\treturn 5 >= a') == ['5 >= a|5 > a']
+	assert edits_of('\treturn (5 > a)') == ['(5 > a|(5 >= a']
+	// A number that is no length is compared with 0 as with any other.
+	assert edits_of('\tif rc != 0 {') == ['rc != 0|rc < 0', 'rc != 0|rc > 0']
+	assert edits_of('\tif 0 < n {') == ['0 < n|0 <= n']
+	// -1 % 4 is -1, so a remainder against 0 has neighbours that differ.
+	assert edits_of('\tif a % 4 != 0 {') == ['4 != 0|4 < 0', '4 != 0|4 > 0']
+	// A mask against another number, and `&&` in front of a comparison with 0, are no such case.
+	assert edits_of('\tif (a & 3) == 1 {') == ['3) == 1|3) <= 1', '3) == 1|3) >= 1']
+	assert edits_of('\tif a && b == 0 {') == ['b == 0|b <= 0', 'b == 0|b >= 0']
+	assert edits_of('5 > a') == ['5 > a|5 >= a']
+}
+
+fn test_neighbour_edits_take_each_clause_and_tell_equal_texts_apart() {
+	assert edits_of('\tif a > 1 && b.len < 2 || c {') == ['a > 1|a >= 1', 'b.len < 2|b.len <= 2']
+	// `a > 1` stands in `a > 12` too: the line up to its end occurs once.
+	assert edits_of('\tok := a > 1 || a > 12') == ['\tok := a > 1|\tok := a >= 1', 'a > 12|a >= 12']
+}
+
+fn test_neighbour_edits_move_a_bound_in_brackets_by_one() {
+	// The same round: `der[..der.len - 1]` passed every test as `der[..der.len - 2]` (rev 185).
+	assert edits_of('\tx := der[..der.len - 1].clone()') == [
+		'der[..der.len - 1|der[..der.len - 0',
+		'der[..der.len - 1|der[..der.len - 2',
+	]
+	assert edits_of('\tx := d[d.len - 10]') == ['d[d.len - 10|d[d.len - 9', 'd[d.len - 10|d[d.len - 11']
+	assert edits_of('\tx := d[d.len - 0]') == ['d[d.len - 0|d[d.len - 1']
+	assert edits_of('\tx := d[f(d.len - 1)]') == ['d[f(d.len - 1|d[f(d.len - 0',
+		'd[f(d.len - 1|d[f(d.len - 2']
+	assert edits_of('\tx := d[d.len - 1] + e[d.len - 1]') == ['d[d.len - 1|d[d.len - 0',
+		'd[d.len - 1|d[d.len - 2', 'e[d.len - 1|e[d.len - 0', 'e[d.len - 1|e[d.len - 2']
+}
+
+fn test_neighbour_edits_leave_everything_else_alone() {
+	for line in [
+		// A length against 0: no length is below 0, and other kinds plant the fixed answers.
+		'\tif a.len == 0 {',
+		'\tif a.len != 0 {',
+		'\tif a.len > 0 {',
+		'\tif 0 < a.len {',
+		'\tif (0 < a.len) {',
+		// A mask against 0.
+		'\tif (a & 0x80) == 0 {',
+		// A changed loop header can run without end.
+		'\tfor a.len < 32 {',
+		'\tfor i := 0; i < 32; i++ {',
+		'\touter: for i := 0; i < 32; i++ {',
+		// Comments, strings and runes.
+		'\t// if a.len != 32 {',
+		'\tx := 1 // a.len != 32, d[d.len - 1]',
+		"\tx := 'a.len != 32 [d.len - 1]'",
+		'\tx := "it\\" a.len != 32"',
+		"\tx := a == `'` || b == ` `",
+		// A negative number.
+		'\tif n != -1 {',
+		// No number and no length; a float; a shift; a bound out of brackets or by a name.
+		'\tif a != b || a == .member || a < 1.5 {',
+		'\tx := a << 3',
+		'\tx := d.len - 1',
+		'\tx := d[0] + f(d.len - 1)',
+		'\tx := d[d.len - n]',
+		'\tx := d[d.len - 1.5]',
+		'\tx := d[d.len - (n + 1)]',
+		'\tx := d[d.len + 1]',
+		'\tx := d[n - 1]',
+		// The other side stands on the next line.
+		'\tx := a.len == ',
+		'\tx := a.len ==',
+		'',
+	] {
+		assert edits_of(line) == [], line
+	}
+	// After a string and after a closed bracket the line is read on.
+	assert edits_of("\tif a == 'x]' && b.len != 3 {").len == 2
+	assert edits_of('\tx := a[1] + b[b.len - 1]').len == 2
+}
+
+fn test_generate_mutants_tries_the_neighbours_of_a_named_function() {
+	ms := gen_from('neighbour', 'fn f(a []u8) bool {\n\tif a.len != 32 {\n\t\treturn false\n\t}\n\treturn g(a[..a.len - 1])\n}\n\nfn other(a []u8) bool {\n\treturn a.len == 7\n}\n',
+		['f'])
+	got := ms.filter(it.note.contains('is its neighbour') || it.note.contains('is one off'))
+	assert got.map('${it.line}|${it.note}|${it.find}|${it.replace}') == [
+		'2|f: the comparison is its neighbour|a.len != 32|a.len < 32',
+		'2|f: the comparison is its neighbour|a.len != 32|a.len > 32',
+		'5|f: the bound is one off|g(a[..a.len - 1|g(a[..a.len - 0',
+		'5|f: the bound is one off|g(a[..a.len - 1|g(a[..a.len - 2',
+	]
+	assert got.all(it.file != '')
+}
+
+fn test_generate_mutants_ends_a_function_in_a_file_with_crlf_lines() {
+	ms := gen_from('crlf', 'fn f(a int) bool {\r\n\treturn a == 2\r\n}\r\n\r\nconst after = St{\r\n\tid: 1\r\n}\r\n',
+		['f'])
+	assert ms.len > 0
+	assert ms.all(it.line == 2), ms.map('${it.line} ${it.note}').str()
+}

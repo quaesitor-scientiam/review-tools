@@ -129,6 +129,10 @@
 //                statement that only stores a value in a field (`a.b = x`), with that statement
 //                dropped, and one per call that only respells a string (`.to_lower()`,
 //                `.trim_space()`, `.trim_left(cut)`), with that call left out.
+//                A comparison with an integer literal or a `.len` gives one per neighbouring
+//                operator (`!=` as `<` and `>`, `<` as `<=`), and `x.len - N` in brackets two, N
+//                one less and one more; a `for` header, and a `.len` or a mask against
+//                0, give none (rev 185).
 //                `--list` prints them unrun.
 //   changed_from mutate: the same file at the revision the last mutation run covered (the merge
 //                base for the first run). Every function whose text differs is added to
@@ -2630,6 +2634,133 @@ fn state_check_mutants(path string, line_no int, line string, current string, st
 	return out
 }
 
+// neighbour_operators names, for each comparison, the operators beside it: the equal case moved in or
+// out, or one side of the number added or dropped.
+const neighbour_operators = {
+	'==': ['<=', '>=']
+	'!=': ['<', '>']
+	'<':  ['<=']
+	'<=': ['<']
+	'>':  ['>=']
+	'>=': ['>']
+}
+
+// NeighbourEdit is one planted edit of a line: `find`, which occurs once on it, becomes `replace`.
+struct NeighbourEdit {
+	find    string
+	replace string
+	what    string
+}
+
+// neighbour_edits lists the edits of `line` that move a limit by one step: each comparison with an
+// integer literal or a `.len` with the operators beside its own, and each `x.len - N` inside
+// brackets with N one less and one more. A test that sends one wrong length, or one wrong end, passes
+// with these planted (vlang/v branch claude/quic-tls-server-handshake, adversarial round 2,
+// 2026-12-19, rev 185). Left alone: a `for` header, which can then run without end; a `.len`
+// or a mask (`x & 0x80`) against 0, where the edit changes nothing or gives one fixed answer, which
+// other kinds plant (a mask with the sign bit aside); a negative number (`n != -1`); comments and
+// quoted text (a raw string that ends in a backslash is read as if it went on); and operators
+// without a space on both sides, which vfmt does not write.
+fn neighbour_edits(line string) []NeighbourEdit {
+	code := line.trim_space()
+	if code.starts_with('for ') || code.contains(': for ') {
+		return []
+	}
+	mut out := []NeighbourEdit{}
+	mut quote := u8(0)
+	mut depth := 0
+	mut word := 0 // where the text since the last space or tab outside quotes starts
+	for i := 0; i < line.len; i++ {
+		ch := line[i]
+		if quote > 0 {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if line[i..].starts_with('//') {
+			break
+		}
+		match ch {
+			`'`, `"`, `\`` {
+				quote = ch
+			}
+			`[` {
+				depth++
+			}
+			`]` {
+				depth--
+			}
+			`\t` {
+				word = i + 1
+			}
+			` ` {
+				left := line[word..i]
+				op := line[i + 1..].all_before(' ')
+				start := i + op.len + 2
+				word_start := word
+				word = i + 1
+				if start >= line.len {
+					continue
+				}
+				mut end := start
+				for end < line.len && (is_ident_char(line[end]) || line[end] == `.`) {
+					end++
+				}
+				right := line[start..end]
+				if op == '-' && depth > 0 && left.ends_with('.len') && is_decimal(right) {
+					n := right.int()
+					for other in [n - 1, n + 1] {
+						if other >= 0 {
+							out << neighbour_edit(line, word_start, end, '${left} - ${other}',
+								'the bound is one off')
+						}
+					}
+				}
+				bare := left.trim_left('(!')
+				left_len := left.ends_with('.len')
+				right_len := right.ends_with('.len')
+				before := line[..word_start]
+				if right == '0' && before.ends_with(' & ') {
+					continue
+				}
+				if (left_len && right == '0') || (right_len && bare == '0') {
+					continue
+				}
+				if left_len || right_len || is_integer(bare) || is_integer(right) {
+					for other in neighbour_operators[op] {
+						out << neighbour_edit(line, word_start, end, '${left} ${other} ${right}',
+							'the comparison is its neighbour')
+					}
+				}
+			}
+			else {}
+		}
+	}
+	return out
+}
+
+// neighbour_edit replaces `line[from..to]` by `text`. When that part occurs twice on the line, the
+// edit takes the line up to `to`, which occurs once.
+fn neighbour_edit(line string, from int, to int, text string, what string) NeighbourEdit {
+	if line.count(line[from..to]) < 2 {
+		return NeighbourEdit{line[from..to], text, what}
+	}
+	return NeighbourEdit{line[..to], line[..from] + text, what}
+}
+
+// is_integer says whether `s` is an integer literal: a digit, then digits, letters and `_`.
+fn is_integer(s string) bool {
+	return s != '' && s[0].is_digit() && s.bytes().all(is_ident_char(it))
+}
+
+// is_decimal says whether `s` holds decimal digits only, and at least one.
+fn is_decimal(s string) bool {
+	return s != '' && s.bytes().all(it.is_digit())
+}
+
 // generate_mutants lists, for the named functions of `path`, one mutant per clause of every
 // condition and one per guard that returns early, so a predicate's checks are covered in full;
 // one per `if` guard, whatever its body, forced to always fire (not a smart cast or binding);
@@ -2640,7 +2771,8 @@ fn state_check_mutants(path string, line_no int, line string, current string, st
 // field per line, dropped so the field takes its default (rev 154); and for a comparison with a
 // member of an enum of the file that has three or more members, one per other member, so the
 // check is tried in each state (rev 163); and one per call that only respells a string
-// (`s.to_lower()`), with the string left as it came (rev 177).
+// (`s.to_lower()`), with the string left as it came (rev 177); and each comparison with a number or
+// a length as its neighbours, and each `x.len - N` in brackets with N one off (rev 185).
 fn generate_mutants(path string, names []string) []Mutant {
 	text := os.read_file(path) or {
 		fail('cannot read ${path}: ${err}')
@@ -2751,6 +2883,15 @@ fn generate_mutants(path string, names []string) []Mutant {
 				find:    drop.find
 				replace: drop.replace
 				note:    '${current}: ${drop.call} is left out'
+			}
+		}
+		for edit in neighbour_edits(line) {
+			out << Mutant{
+				file:    path
+				line:    i + 1
+				find:    edit.find
+				replace: edit.replace
+				note:    '${current}: ${edit.what}'
 			}
 		}
 		if drops.len == 0 {

@@ -816,9 +816,15 @@ recall-driven failure mode this skill has repeatedly found unreliable.
   (or "no changed line reads tokens")
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists,
   one per comment sentence the diff adds or edits about the project's own code, quoted (rev 181),
+  one per line `detect_cited_sections` lists, with the words copied from that section (rev 185),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
+      Since rev 185 also one row per changed line for the likely wrong value of the same type, and
+      one per limit for each neighbour `vprobe` plants or leaves to the hand
+- [ ] Chosen values (Angle J, rev 185): <per place that picks one entry: each list it is drawn from,
+      that list's first entry planted, the test that fails> (or "no changed line picks one entry out
+      of several")
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
 - [ ] Required checks (Angle J, rev 134): <per check the project's guide or CI requires for the changed area: command, where it ran, summary line; per failing file the test, assert and message on base and head; a check not run with its reason and the user's answer> (or "none required — the guide and CI files read")
 - [ ] Exclusions declared: <what and why> (or "none — full scope covered")
@@ -3045,6 +3051,22 @@ declared lock. Pay special attention to:
   nil case can't be exercised at runtime (panic aborts the V test binary) — reproduce it
   STATICALLY with the detector; a runtime test that passes a *valid* closer is a false
   guard for the nil bug (it works on the buggy commit too). See reference/code-review-misses.md.
+- **A pointer a constructor stores is checked by the constructor (rev 185).** The bullet above
+  holds for more than a closer. For each constructor and parameter struct the diff adds or changes,
+  list every pointer, interface and callback it stores and the later call that uses it first. Each
+  gets a run with nil and, where the type has a `free` or `close`, a run with the object already
+  released. A call that builds an object and gives no error, after which a later step crashes or
+  fails for a reason that names neither the parameter nor the caller, is a finding, also when only
+  the project's own code can pass the value: the constructor refuses nil, and a released object
+  where the type can tell (a flag, a handle set to nil). `@[required]` asks for the field to be
+  written, not for a value other than nil. Where nil is documented as "none", the row quotes that
+  sentence. An object released after the constructor has returned stays the caller's duty, and the
+  doc says so. A refusal that returns an error is tested at run time; the testing note above is for
+  a panic.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 2, 2026-12-19, 3
+  of 3 refuters): `Tls13ServerHandshake.new` checked the random, the ALPN names and two connection
+  IDs, and took nil credentials; the first valid ClientHello then ended the program with signal 11.
+  The bullet above was read as a rule about background readers.
 
 ### Angle G — Security
 For changes that touch TLS/crypto, `unsafe {}` blocks, or protocol parsing arithmetic, check the
@@ -3698,6 +3720,27 @@ changes:
   The ledger of both inline passes had one row, for a sentence about what valid V allows. A first
   blind pass with this bullet, which did not yet ask for quotes and a count, wrote "Test comments:
   match the code" over that sentence.
+- **A cited section is quoted, one row per citation (rev 185).** A comment, doc or error text that
+  names a section (an RFC, a manual page, another project's doc) gets one ledger row for each
+  section it names, and the row quotes the words of that section that say what the sentence says.
+  "Section read" is no evidence. The quote stands in quotation marks, copied from the document; a
+  paraphrase ("the field is required") is no quote. Beside it stands the part of the sentence it
+  carries: who acts, on what, and what decides. A row holds one section, never two. "True, but not
+  stated", "a policy" and "true in spirit" are the result "not in that section", which is a
+  finding. Two sections behind one sentence are two claims: each has to carry
+  the whole sentence, or the sentence is split so that each half names its own source. A section
+  that says something near it (that a field must be present, and not what it means) is a false
+  citation and a finding. The section is opened in this pass, in the document the project follows.
+  **The rows come from `detect_cited_sections`.** It is in the batch and numbers one line per
+  section of an RFC that a new or changed sentence names; name a changed `.h` or `.c` file to the
+  batch yourself, since it picks none. Copy its lines into the ledger before reading a section and
+  fill each one. The count under the ledger is the detector's count; a line without a quote is a row
+  that was not checked, and a pass with one is not finished. Sections of other documents are added
+  by hand.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 2, 2026-12-19, set
+  aside by a finder, settled by reading both): "RFC 9001 §8.1 and RFC 7301 §3.2: the server's
+  order decides". Only RFC 7301 says that. The ledger of the pass before had the row, with the
+  evidence "sections read".
 - **Every new comment that says what another tool does gets a probe (rev 101).** Run
   `detect_external_behavior_claims` (in the batch; it lists the comment lines the diff adds
   that name V, its parser or checker, the C backend, GCC, Clang, TCC or MSVC, or say the code
@@ -4634,6 +4677,40 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   error_code_notdir` lines of walk_list_with_name set to 424242 passed every test file. The
   three test rows that expect 267 got it from the failed open itself, which gives 267 for a
   file; the record had said the mapping was covered, by reading.
+  **The likely wrong value is planted too (rev 185).** A value nothing else gives is killed by any
+  assert on the result, so its kill says only that the result is looked at. For the same line,
+  plant also the nearest value of the same type that the code has at hand: the other list (all
+  candidates for the ones a filter left), the first entry for the chosen one, the request's
+  value for the configured one, the field of the previous step. Do the same where the result is
+  passed on (an argument, a field of a message). A survivor means that in every test the two values
+  are equal: add a test in which they differ. For a choice out of a list, that is a test whose
+  right answer is not the first entry of either list. Each place that picks one entry
+  (`x[0]`, `.first()`, `.last()`, a filter, a loop that returns on the first match) gets a row in
+  the "Chosen values" artifact with every list the choice is drawn from, and for each of those
+  lists, as it stands before any filter, its first entry planted in the place of the result.
+  Planting a change to how the filtered list is built (its order, its membership, its last entry)
+  is another row and does not stand in for this one. `vprobe` does not plant these, as it does not
+  know types.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 2, 2026-12-19, 3
+  of 3 refuters): `common[0]` as `alpn_protocols[0]`, the server's first protocol
+  whether or not the client offers it, passed all three new test files, and so did the same swap in
+  the message that carries the answer. Every test negotiated the server's first protocol.
+- **A limit is tested on both sides, one step away (rev 185).** For each comparison with a number
+  or a length the diff adds or changes, a test sends the value one below and one above; where one
+  value alone is right (a field of fixed length), both are refused. For each end of a slice and each
+  index counted from a length, a test fails when the end is one off: an input with exactly one byte
+  too many, not one with a whole second object behind it. Since rev 185 `vprobe mutate` plants
+  these: a comparison with an integer literal or a `.len` becomes its neighbours (`!=` becomes `<`
+  and `>`, `<` becomes `<=`), and `x.len - N` in brackets gets N one less and one more. It plants
+  none in a `for` header, for a comparison of two names (`n > max_size`; `data.len > max_size` is
+  planted), with a negative number, or written without spaces: plant those by hand. A length and a
+  mask against 0 give none, since no edit there tells two values apart. Another neighbour that
+  changes nothing (an unsigned value against 0) gets its `equivalent` row.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 2, 2026-12-19, one
+  3 of 3, one set aside by a finder): `random.len != 32` as `random.len < 32` and
+  `der[..der.len - 1]` as `der[..der.len - 2]` passed every test. The tests sent 31 bytes and a
+  whole second certificate. The generated list had no such mutant, and the rule on bounds (rev
+  145) is about limits the output does not show.
 - **Each system call is made to fail once (rev 135).** One hand mutant per OS or library call
   the diff adds, beside the constant mutants of rev 128: the call's result is replaced by its
   failure value (and, for a call that fills a buffer, the buffer left as it was). Run the
@@ -5909,6 +5986,11 @@ Negative evidence / skipped areas:
 Absence-search checklist:
 <requirement/check/path — present (file:line) or GAP — fixed/logged> (or "none applicable to this diff")
 
+Chosen values (Angle J, rev 185):
+<file:line — the expression that picks one entry — each list it is drawn from, before any filter —
+that list's first entry planted as the result, and where the result is passed on — the test that
+fails, or SURVIVED (= finding)> (or "no changed line picks one entry out of several")
+
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
 Ways out / Kinds / Panics (rev 172):
@@ -5950,6 +6032,9 @@ changed line reads tokens")
 Comment ledger (Angle I, rev 101):
 <file:line — claim — program and consumers run — result>
 <comment sentences in the diff: n; rows: n; each row quotes its sentence (rev 181)>
+<file:line — cited section — "the words copied from it" — who acts, on what, what decides, each
+found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
+<n>, rows: <n> (rev 185)
 (or "the diff adds or edits no comment")
 
 Acceptance-regression table (Angle K):
