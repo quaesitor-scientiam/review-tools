@@ -4741,6 +4741,18 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   the comment in `rm` says directory links are removed "even dangling ones", and no test made
   a dangling link; a missing path, a folder that denies DELETE, a trailing separator and a
   file symlink had no test either.
+  **A failure the change swallows is such a case, and its mutant is planted by hand (rev 184).**
+  For each `or {}`, `or { return }` and `or { continue }` the change adds, plant the version that
+  does not swallow (`or { panic(err) }`) and read which test fails. `vprobe mutate` does not
+  generate this mutant, so a log where all of its own are killed says nothing about the handler.
+  When no test fails, nothing makes the call fail: that is a missing test and a finding, and
+  "the handler is simple" is no reason to leave it out. Name who can make the call fail in use (a
+  second copy of the program that got there first, a folder without write permission, a file held
+  open) and make it fail that way on each platform the line runs on.
+  Missed on vlang branch `native-cli-test-stale-compilers` (adversarial round 1, 2026-12-18): a
+  doc comment promised that a file that cannot be removed is kept, and no test held such a file.
+  The finder planted the panic, saw it pass, and set it aside as "not a plausible regression";
+  two runs that clean up at the same moment reach it.
 - **Each bit of a mask argument is a mutant with its own killer (rev 167).** For a share mode,
   an access mask or a flags word the change passes, make one mutant per set bit with that bit
   cleared, and read which test kills each. A bit's test needs the party that bit lets in: for
@@ -4775,6 +4787,22 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   of 1048576, a container's usual state, both print a skip line and the file exits 0 with
   `return walk_is_dir_by_name(item.path)` changed to `return false`. Each skip had been
   named in its own row.
+  **An assert that runs and can no longer fail is a skip that prints nothing (rev 184).** The list
+  above holds tests that return early. A test can also run to its end in an environment where the
+  right and the wrong version give the same answer, because the system answers the test's input
+  another way there. For each clause whose killer rests on a refusal (no permission, access
+  denied, read-only, busy, a limit), write which accounts, platforms and settings get that
+  refusal and which do not: root, a container, an elevated account, a file system without
+  permissions. Run the mutant as root too, not only as yourself; where that cannot be done, the
+  row says so and stays open. When nothing kills the mutant in one of them, the clause has no test
+  there. That is a finding, also when the code is right and an ordinary account kills it. The fix
+  makes the test bring the refusal about itself: a child that gives up its rights first, an access
+  list it sets, a handle it holds.
+  Missed on vlang branch `native-cli-test-stale-compilers` (adversarial round 1, 2026-12-18, 2 of 3
+  refuters could not refute it): "a process counts as ended only when the signal call fails with
+  no such process" was pinned by one assert, on the init process, whose refusal only an ordinary
+  account gets. As root the call succeeds, and the version without the error check passed every
+  test. The mutation log said killed, from runs as an ordinary account only.
   **A skip at run time on a capability is a gate, also inside a fixture helper (rev 162).** The
   rev 101 per-platform rule and `detect_platform_gated_tests` see `$if` gates only. A test or a
   helper it calls that gives up when the machine lacks something (`os.symlink(...) or { return
