@@ -1,0 +1,5 @@
+OLD: 0 lines match in the dropped sentence
+OLD+ADD: 1 lines match in the dropped sentence
+control known-match: 1
+control known-nomatch (tested, not "not tested"): 0
+control known-match (new words): 1
