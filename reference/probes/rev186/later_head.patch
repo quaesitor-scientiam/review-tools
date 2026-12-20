@@ -1,0 +1,1212 @@
+diff --git a/vlib/v/gen/amd64/native_untyped_literal_width_test.v b/vlib/v/gen/amd64/native_untyped_literal_width_test.v
+index a8a46ed8..c0984542 100644
+--- a/vlib/v/gen/amd64/native_untyped_literal_width_test.v
++++ b/vlib/v/gen/amd64/native_untyped_literal_width_test.v
+@@ -16,8 +16,8 @@ fn exec_native(args []string) os.Result {
+ // Each check below compares a function's result with what the C backend gives for the same
+ // program, which is not a translated file. With a small untyped literal beside a 32-bit operand
+ // the operation wraps at 32 bits as in C: `x + 1` with x the u32 0xffff_ffff is 0 (check 6; on
+-// master -native gave 4294967296, so the program exited 6). Beside an 8- or 16-bit operand the
+-// literal gives a wider result, as in C: `x + 1` with x u8 255 is 256 (check 8). Literals past
++// master -native gave 4294967296, so the program exited 6). Beside an 8- or 16-bit operand
++// `+`, `-` and `*` wrap in that type, as with -b c: `x + 1` with x u8 255 is 0 (check 8). Literals past
+ // the 32-bit edges give the wider result C gives (`v - 0x100000000` in sub_2_32, check 14;
+ // `x + -0x8000_0000` beside a u32, check 51). The SSA test (vlib/v/ssa/native_literal_width_test.v)
+ // records the widths of these and of the @[translated] shapes.
+@@ -120,12 +120,12 @@ fn main() {
+     if sub_shift(5) != 0 { C.exit(4) }
+     if literal_lhs(2) != 1 { C.exit(5) }
+     if wrap_u32(0xffffffff) != 0 { C.exit(6) }
+-    if digit(47) != -1 { C.exit(7) }
+-    if widen_u8(255) != 256 { C.exit(8) }
++    if digit(47) != 255 { C.exit(7) }
++    if widen_u8(255) != 0 { C.exit(8) }
+     a := []int{len: 300, init: index}
+-    if index_u8(a, 255) != 256 { C.exit(9) }
+-    if widen_i8(-128) != -129 { C.exit(10) }
+-    if widen_u16(65535) != 131070 { C.exit(11) }
++    if index_u8(a, 255) != 0 { C.exit(9) }
++    if widen_i8(-128) != 127 { C.exit(10) }
++    if widen_u16(65535) != 65534 { C.exit(11) }
+     if promote(200, -3) != -600 { C.exit(12) }
+     big := i64(1) << 40
+     if (big - 1) >> 39 != 1 { C.exit(13) }
+diff --git a/vlib/v/gen/arm64/native_untyped_literal_width_test.v b/vlib/v/gen/arm64/native_untyped_literal_width_test.v
+index 8d142aa8..d36a295e 100644
+--- a/vlib/v/gen/arm64/native_untyped_literal_width_test.v
++++ b/vlib/v/gen/arm64/native_untyped_literal_width_test.v
+@@ -18,8 +18,8 @@ fn exec_native(args []string) os.Result {
+ // Each check below compares a function's result with what the C backend gives for the same
+ // program, which is not a translated file. With a small untyped literal beside a 32-bit operand
+ // the operation wraps at 32 bits as in C: `x + 1` with x the u32 0xffff_ffff is 0 (check 6; on
+-// master -native gave 4294967296, so the program exited 6). Beside an 8- or 16-bit operand the
+-// literal gives a wider result, as in C: `x + 1` with x u8 255 is 256 (check 8). Literals past
++// master -native gave 4294967296, so the program exited 6). Beside an 8- or 16-bit operand
++// `+`, `-` and `*` wrap in that type, as with -b c: `x + 1` with x u8 255 is 0 (check 8). Literals past
+ // the 32-bit edges give the wider result C gives (`v - 0x100000000` in sub_2_32, check 14;
+ // `x + -0x8000_0000` beside a u32, check 51). The SSA test (vlib/v/ssa/native_literal_width_test.v)
+ // records the widths of these and of the @[translated] shapes.
+@@ -122,12 +122,12 @@ fn main() {
+     if sub_shift(5) != 0 { C.exit(4) }
+     if literal_lhs(2) != 1 { C.exit(5) }
+     if wrap_u32(0xffffffff) != 0 { C.exit(6) }
+-    if digit(47) != -1 { C.exit(7) }
+-    if widen_u8(255) != 256 { C.exit(8) }
++    if digit(47) != 255 { C.exit(7) }
++    if widen_u8(255) != 0 { C.exit(8) }
+     a := []int{len: 300, init: index}
+-    if index_u8(a, 255) != 256 { C.exit(9) }
+-    if widen_i8(-128) != -129 { C.exit(10) }
+-    if widen_u16(65535) != 131070 { C.exit(11) }
++    if index_u8(a, 255) != 0 { C.exit(9) }
++    if widen_i8(-128) != 127 { C.exit(10) }
++    if widen_u16(65535) != 65534 { C.exit(11) }
+     if promote(200, -3) != -600 { C.exit(12) }
+     big := i64(1) << 40
+     if (big - 1) >> 39 != 1 { C.exit(13) }
+diff --git a/vlib/v/ssa/builder.v b/vlib/v/ssa/builder.v
+index 1b060d5c..d291bae6 100644
+--- a/vlib/v/ssa/builder.v
++++ b/vlib/v/ssa/builder.v
+@@ -14493,25 +14493,37 @@ fn (mut b Builder) build_infix(id flat.NodeId, node flat.Node) ValueID {
+ 				rhs = b.coerce_comparison_literal(rhs_id, rhs, b.value_type(lhs))
+ 			}
+ 			if b.is_int_type(b.value_type(lhs)) && b.is_int_type(b.value_type(rhs)) {
+-				if b.is_unsigned_type(b.value_type(lhs)) != b.is_unsigned_type(b.value_type(rhs)) {
+-					if types.is_custom_integer(b.tc.resolve_type(lhs_id))
+-						|| types.is_custom_integer(b.tc.resolve_type(rhs_id)) {
+-						return b.build_mixed_integer_comparison(node.op, lhs, rhs)
+-					}
+-					width := int_max(b.scalar_type_width(b.value_type(lhs)), b.scalar_type_width(b.value_type(rhs)))
++				// The C backend compares an integer such as an u40 by value, in a translated file too.
++				custom := types.is_custom_integer(b.tc.resolve_type(lhs_id))
++					|| types.is_custom_integer(b.tc.resolve_type(rhs_id))
++				if !custom && b.m.target.ptr_size == 8
++					&& (b.is_unsigned_64_bit_constant(lhs_id) || b.is_unsigned_64_bit_constant(rhs_id)) {
++					lhs = b.coerce_numeric_value(lhs, b.u64_type)
++					rhs = b.coerce_numeric_value(rhs, b.u64_type)
++				}
++				lhs_unsigned := b.is_unsigned_type(b.value_type(lhs))
++				rhs_unsigned := b.is_unsigned_type(b.value_type(rhs))
++				if !custom && (lhs_unsigned != rhs_unsigned
++					|| (b.m.target.ptr_size == 8 && !lhs_unsigned
++						&& (b.is_unsigned_in_v(lhs_id) || b.is_unsigned_in_v(rhs_id)))) {
+ 					if b.m.target.ptr_size == 8 {
+-						common_unsigned := b.m.type_store.get_uint(width)
+-						lhs = b.coerce_numeric_value(lhs, common_unsigned)
+-						rhs = b.coerce_numeric_value(rhs, common_unsigned)
+-					}
+-					lhs_value := b.m.values[lhs]
+-					rhs_value := b.m.values[rhs]
+-					if lhs_value.kind == .constant && !lhs_value.name.starts_with('-')
+-						&& !b.is_unsigned_type(b.value_type(lhs)) {
+-						lhs = b.coerce_numeric_value(lhs, b.m.type_store.get_uint(width))
+-					} else if rhs_value.kind == .constant && !rhs_value.name.starts_with('-')
+-						&& !b.is_unsigned_type(b.value_type(rhs)) {
+-						rhs = b.coerce_numeric_value(rhs, b.m.type_store.get_uint(width))
++						if c_lhs, c_rhs := b.convert_as_c(id, lhs_id, lhs, rhs_id, rhs) {
++							lhs = c_lhs
++							rhs = c_rhs
++						} else {
++							lhs, rhs = b.convert_as_checked(lhs_id, lhs, rhs_id, rhs)
++						}
++					} else {
++						width := int_max(b.scalar_type_width(b.value_type(lhs)), b.scalar_type_width(b.value_type(rhs)))
++						lhs_value := b.m.values[lhs]
++						rhs_value := b.m.values[rhs]
++						if lhs_value.kind == .constant && !lhs_value.name.starts_with('-')
++							&& !b.is_unsigned_type(b.value_type(lhs)) {
++							lhs = b.coerce_numeric_value(lhs, b.m.type_store.get_uint(width))
++						} else if rhs_value.kind == .constant && !rhs_value.name.starts_with('-')
++							&& !b.is_unsigned_type(b.value_type(rhs)) {
++							rhs = b.coerce_numeric_value(rhs, b.m.type_store.get_uint(width))
++						}
+ 					}
+ 				}
+ 				if b.is_unsigned_type(b.value_type(lhs)) != b.is_unsigned_type(b.value_type(rhs)) {
+@@ -14576,8 +14588,8 @@ fn (mut b Builder) build_infix(id flat.NodeId, node flat.Node) ValueID {
+ 					// An untyped integer literal beside a 32-bit operand does not widen
+ 					// + - * / % & | ^ when literal_is_32_bit_in_c lists it: `u32(x) - 1` stays
+ 					// u32 and wraps at 32 bits. Any other literal still widens it, as before this
+-					// rule (`x + 4294967296`, `x + -2147483648`), and so does any literal
+-					// beside an 8- or 16-bit operand: `x + 1` with x u8 255 is 256 in a wider slot.
++					// rule (`x + 4294967296`, `x + -2147483648`). Beside an 8- or 16-bit operand see
++					// narrow_operation_type; `/ % & | ^` give a wider result there.
+ 					// Beside a 64-bit operand the operation is 64 bits either way. In a @[translated]
+ 					// file the checker types a literal on the left of an i32 as `int`, so `1 - x`
+ 					// stays 64 bits there, as before. Shifts are left to the rule above, which takes
+@@ -14609,7 +14621,9 @@ fn (mut b Builder) build_infix(id flat.NodeId, node flat.Node) ValueID {
+ 						&& !b.literal_fits_32_bit_operand(rhs_id, b.is_unsigned_type(lhs_value_type)) {
+ 						result = lhs_value_type
+ 					}
+-					if width > b.scalar_type_width(result) {
++					if narrow := b.narrow_operation_type(id, node.op) {
++						result = narrow
++					} else if width > b.scalar_type_width(result) {
+ 						unsigned := b.is_unsigned_type(lhs_value_type)
+ 							&& (node.op in [.left_shift, .right_shift, .right_shift_unsigned]
+ 								|| b.is_unsigned_type(rhs_value_type))
+@@ -14720,6 +14734,192 @@ fn (mut b Builder) build_infix(id flat.NodeId, node flat.Node) ValueID {
+ 	return b.emit2(op, result_type, lhs, rhs)
+ }
+ 
++// CInteger is the type that C gives an integer expression after integer promotion. `untyped` is set
++// when the expression is made of literals and constants declared as such.
++struct CInteger {
++	width    int
++	unsigned bool
++	untyped  bool
++}
++
++// convert_as_c converts both operands of a comparison between a signed and an unsigned integer to
++// the type C compares them in, or returns none where they are compared by value. As in the C backend
++// (gen_mixed_sign_integer_comparison), C converts them in a @[translated] file, and in every file
++// where one of them is a char. Each operand first gets its own C type: the value of `a` - 100 is a
++// rune natively and a negative int in C.
++fn (mut b Builder) convert_as_c(id flat.NodeId, lhs_id flat.NodeId, lhs ValueID, rhs_id flat.NodeId, rhs ValueID) ?(ValueID, ValueID) {
++	if !b.is_char(lhs_id) && !b.is_char(rhs_id) && !types.node_is_in_translated_file(b.a, b.tc, id) {
++		return none
++	}
++	lhs_c := b.c_integer(lhs_id, 0) or { return none }
++	rhs_c := b.c_integer(rhs_id, 0) or { return none }
++	common := b.c_integer_type_id(common_c_integer(lhs_c, rhs_c))
++	own_lhs := b.coerce_numeric_value(lhs, b.c_integer_type_id(lhs_c))
++	own_rhs := b.coerce_numeric_value(rhs, b.c_integer_type_id(rhs_c))
++	return b.coerce_numeric_value(own_lhs, common), b.coerce_numeric_value(own_rhs, common)
++}
++
++// integer_type_in_v returns the type of an integer expression in V, or none where it is not an integer.
++// `sizeof` is an u32 in V and a 64-bit unsigned integer in the C that V generates, so `sizeof(u8) - 2`
++// is 0xffff_ffff_ffff_fffe.
++fn (mut b Builder) integer_type_in_v(id flat.NodeId) ?TypeID {
++	typ := types.unalias_type(b.tc.resolve_type(id))
++	if !typ.is_integer() { return none }
++	checked := b.ssa_type_from_checker_type(typ)
++	if !b.is_int_type(checked) { return none }
++	if b.is_unsigned_type(checked) {
++		c_type := b.c_integer(id, 0) or { return checked }
++		if c_type.unsigned && c_type.width == 64 { return b.u64_type }
++	}
++	return checked
++}
++
++// is_unsigned_in_v reports whether an integer expression has an unsigned type in V. On a 64-bit target
++// `u - c` with u u32 and a constant c is held as an i64.
++fn (mut b Builder) is_unsigned_in_v(id flat.NodeId) bool {
++	typ := b.integer_type_in_v(id) or { return false }
++	return b.is_unsigned_type(typ)
++}
++
++// convert_as_checked gives the operands of a comparison in a normal file their types in V, which may
++// differ from the types their values are held in. The C backend compares by value only where the types in
++// V differ in sign: `u + n` with u u32 and n int is an u32, though its value is computed as an i64.
++fn (mut b Builder) convert_as_checked(lhs_id flat.NodeId, lhs ValueID, rhs_id flat.NodeId, rhs ValueID) (ValueID, ValueID) {
++	lhs_checked := b.integer_type_in_v(lhs_id) or { return lhs, rhs }
++	rhs_checked := b.integer_type_in_v(rhs_id) or { return lhs, rhs }
++	return b.coerce_numeric_value(lhs, lhs_checked), b.coerce_numeric_value(rhs, rhs_checked)
++}
++
++fn (mut b Builder) c_integer_type_id(typ CInteger) TypeID {
++	return if typ.unsigned {
++		b.m.type_store.get_uint(typ.width)
++	} else {
++		b.m.type_store.get_int(typ.width)
++	}
++}
++
++// common_c_integer is C's usual arithmetic conversion of two promoted integer types.
++fn common_c_integer(x CInteger, y CInteger) CInteger {
++	width := int_max(x.width, y.width)
++	return CInteger{
++		width:    width
++		unsigned: (x.unsigned && x.width == width) || (y.unsigned && y.width == width)
++		untyped:  x.untyped && y.untyped
++	}
++}
++
++fn (b &Builder) is_char(id flat.NodeId) bool {
++	return types.unalias_type(b.tc.resolve_type(id)) is types.Char
++}
++
++// c_integer returns the type that C gives the expression, with C's 32-bit `int`, or none when it is
++// not an integer. Constants, sums, products and bitwise operators follow C's rules; any other
++// expression has its type in V.
++fn (b &Builder) c_integer(id flat.NodeId, depth int) ?CInteger {
++	if !b.valid_node_id(id) || depth > 64 { return none }
++	node := b.a.nodes[int(id)]
++	match node.kind {
++		.int_literal { return c_integer_literal(node.value_text()) }
++		.char_literal { return CInteger{ width: 32, untyped: true } }
++		.sizeof_expr, .offsetof_expr { return CInteger{ width: 64, unsigned: true } }
++		.paren { return b.c_integer(b.a.child(&node, 0), depth + 1) }
++		.prefix {
++			if node.op in [.plus, .minus, .bit_not] {
++				return b.c_integer(b.a.child(&node, 0), depth + 1)
++			}
++		}
++		.infix {
++			if node.op in [.plus, .minus, .mul] && b.is_literal_arithmetic(id, 0) {
++				rhs := b.c_integer(b.a.child(&node, 1), depth + 1)?
++				return common_c_integer(CInteger{ width: 64, untyped: true }, rhs)
++			}
++			if node.op in [.plus, .minus, .mul, .amp, .pipe, .xor] {
++				lhs := b.c_integer(b.a.child(&node, 0), depth + 1)?
++				rhs := b.c_integer(b.a.child(&node, 1), depth + 1)?
++				return common_c_integer(lhs, rhs)
++			}
++		}
++		.ident, .selector {
++			if node.kind != .ident || b.vars.get(node.value_text()) == none {
++				if value := b.global_constant_expr(node) {
++					return b.c_integer(value, depth + 1)
++				}
++			}
++		}
++		else {}
++	}
++	mut typ := *types.unalias_type(b.tc.resolve_type(id))
++	if typ is types.Enum {
++		typ = b.tc.enum_storage_type(typ)
++	}
++	if typ is types.Rune { return CInteger{ width: 32, unsigned: true } }
++	if typ is types.Char { return CInteger{ width: 32 } }
++	if typ is types.ISize { return CInteger{ width: 64 } }
++	if typ is types.USize { return CInteger{ width: 64, unsigned: true } }
++	if typ is types.Primitive && typ.props.has(.integer) {
++		width := if typ.size > 0 { int(typ.size) } else { 32 }
++		return CInteger{
++			width:    int_max(width, 32)
++			unsigned: width >= 32 && typ.props.has(.unsigned)
++		}
++	}
++	return none
++}
++
++// is_literal_arithmetic reports whether an expression of a normal file is built from integer literals
++// only. The C backend casts the left operand of a sum or product of them to i64, so
++// `0xffff_ffff_ffff_ffff - 1` is -2 there.
++fn (b &Builder) is_literal_arithmetic(id flat.NodeId, depth int) bool {
++	if !b.valid_node_id(id) || depth > 64 { return false }
++	node := b.a.nodes[int(id)]
++	if node.kind == .int_literal { return !types.node_is_in_translated_file(b.a, b.tc, id) }
++	if node.kind !in [.paren, .prefix, .infix] || node.children_count == 0 { return false }
++	for i in 0 .. node.children_count {
++		if !b.is_literal_arithmetic(b.a.child(&node, i), depth + 1) { return false }
++	}
++	return true
++}
++
++// c_integer_literal is the type of an integer literal in C: the first of int, unsigned int (not for a
++// decimal literal), long long and unsigned long long that holds it.
++fn c_integer_literal(source string) ?CInteger {
++	text := source.replace('_', '')
++	base := util.v_literal_parse_base(text)
++	value := strconv.parse_uint(text, base, 64) or { return none }
++	if value <= u64(max_i32) { return CInteger{ width: 32, untyped: true } }
++	if base != 10 && value <= u64(max_u32) {
++		return CInteger{ width: 32, unsigned: true, untyped: true }
++	}
++	return CInteger{ width: 64, unsigned: value > u64(max_i64), untyped: true }
++}
++
++// is_unsigned_64_bit_constant reports whether the operand is an untyped integer constant with a
++// literal above the i64 range. In a signed type its value reads as negative; in C it is unsigned.
++// A cast decides the type itself: `i64(0xffff_ffff_ffff_ffff)` is -1.
++fn (b &Builder) is_unsigned_64_bit_constant(id flat.NodeId) bool {
++	typ := b.c_integer(id, 0) or { return false }
++	return typ.untyped && typ.unsigned && typ.width == 64
++}
++
++// narrow_operation_type returns the type of a `+`, `-` or `*` that is an i8, u8, i16 or u16 in V. Its
++// result wraps in that type, as in the C backend (narrow_int_operation_c_type): `x + 1` with x u8 255
++// is 0, also in an i64 slot. In a @[translated] file the checker makes `x + 1` an int.
++fn (mut b Builder) narrow_operation_type(id flat.NodeId, op flat.Op) ?TypeID {
++	if op !in [.plus, .minus, .mul] { return none }
++	node := b.a.nodes[int(id)]
++	lhs := b.tc.resolve_type(b.a.child(&node, 0))
++	rhs := b.tc.resolve_type(b.a.child(&node, 1))
++	if types.infix_integer_promotion_type(lhs, rhs) == none {
++		// No type holds both, as with i8 and u32: the sum stays as wide as its wider operand.
++		return none
++	}
++	typ := b.tc.resolve_type(id)
++	if typ is types.Primitive && typ.props.has(.integer) && typ.size in [u16(8), 16] {
++		return b.ssa_type_from_checker_type(typ)
++	}
++	return none
++}
++
+ fn (mut b Builder) build_mixed_integer_comparison(op flat.Op, lhs ValueID, rhs ValueID) ValueID {
+ 	lhs_signed := !b.is_unsigned_type(b.value_type(lhs))
+ 	signed_value := if lhs_signed { lhs } else { rhs }
+@@ -15162,6 +15362,13 @@ fn (mut b Builder) build_cast_expr(node flat.Node) ValueID {
+ 		}
+ 	}
+ 	target_type := b.resolve_type(target_name_id)
++	if b.value_type(value) == b.i32_type {
++		source := types.unalias_type(b.tc.resolve_type(child_id))
++		if source is types.Enum && b.tc.enum_storage_type(source) == types.Type(types.u32_) {
++			// Enum values are held as i32. One stored `as u32` is not negative.
++			value = b.coerce_numeric_value(value, b.u32_type)
++		}
++	}
+ 	// A positive literal can occupy the unsigned half of i64 before a float cast.
+ 	if b.m.target.ptr_size == 4 && b.is_float_type(target_type) && child.kind == .int_literal {
+ 		value = b.m.get_or_add_const(b.u64_type, child.value_text())
+@@ -15657,7 +15864,7 @@ fn (mut b Builder) build_short_circuit(node flat.Node) ValueID {
+ 	return b.emit1(.load, b.i1_type, result_alloca)
+ }
+ 
+-fn (mut b Builder) build_prefix(node flat.Node, _id flat.NodeId) ValueID {
++fn (mut b Builder) build_prefix(node flat.Node, id flat.NodeId) ValueID {
+ 	if node.value == 'shared' {
+ 		return b.build_lvalue_addr(b.a.child(&node, 0))
+ 	}
+@@ -15702,13 +15909,20 @@ fn (mut b Builder) build_prefix(node flat.Node, _id flat.NodeId) ValueID {
+ 	if node.op == .amp && child.kind == .prefix && child.op == .mul {
+ 		return b.build_expr(b.a.child(&child, 0))
+ 	}
+-	val := b.build_expr(child_id)
++	mut val := b.build_expr(child_id)
+ 	if b.is_multi_type(b.value_type(val)) && node.op in [.minus, .plus, .bit_not] {
+ 		typ := b.value_type(val)
+ 		if node.op == .plus { return val }
+ 		if node.op == .bit_not { return b.multi_operation(.xor, val, b.multi_int(-1), typ) }
+ 		return b.multi_operation(.minus, b.multi_literal('0', typ), val, typ)
+ 	}
++	if node.op in [.minus, .bit_not] && b.is_int_type(b.value_type(val))
++		&& b.scalar_type_width(b.value_type(val)) in [8, 16]
++		&& !types.is_custom_integer(b.tc.resolve_type(child_id))
++		&& types.node_is_in_translated_file(b.a, b.tc, id) {
++		// C promotes the operand to int: `-x` with x u8 1 is -1.
++		val = b.coerce_numeric_value(val, b.i32_type)
++	}
+ 	if b.value_type(val) == b.wide_integer_type() && node.op !in [.amp, .mul] {
+ 		match node.op {
+ 			.minus {
+diff --git a/vlib/v/ssa/native_literal_width_test.v b/vlib/v/ssa/native_literal_width_test.v
+index d684cd43..aa873af4 100644
+--- a/vlib/v/ssa/native_literal_width_test.v
++++ b/vlib/v/ssa/native_literal_width_test.v
+@@ -47,11 +47,13 @@ fn widths_of(source string, names []string, ops []OpCode) map[string][]int {
+ 
+ // The asserts below record: `1` on the right of a u32 or i32 (sub_u32, sub_i32) and on the left
+ // of a u32 (lit_left_u32) gives a 32-bit operation, as the C backend computes it; `1` beside a u64 (sub_u64)
+-// and `1` or `2` beside a u8 or u16 (add_u8, lit_left_u16) give a 64-bit one: `x + 1` with x u8
+-// 255 is 256 in an i64 slot, as under the C backend. Two typed operands of different widths
++// gives a 64-bit one; `1` or `2` beside an 8- or 16-bit operand (add_u8, lit_left_u16, add_i16 and
++// add_alias) gives one of that width: `x + 1` with x u8 255 is 0 in an i64 slot, as under the C
++// backend, which does not wrap a char (add_char, 64 bits). Two typed operands of different widths
+ // (mul_*, add_u32_*) and two literals (both_literals) give 64 bits.
+ fn test_untyped_literal_width_follows_the_typed_operand_from_32_bits() {
+ 	widths := op_widths('module main
++type Small = u8
+ fn sub_u32(x u32) u32 {
+     return (x - 1) >> 31
+ }
+@@ -70,6 +72,15 @@ fn add_u8(x u8) i64 {
+ fn lit_left_u16(x u16) i64 {
+     return 2 * x
+ }
++fn add_i16(x i16) i64 {
++    return x + 1
++}
++fn add_alias(x Small) i64 {
++    return i64(x + 1)
++}
++fn add_char(x char) int {
++    return int(x + 1)
++}
+ fn mul_u8_i64(x u8, y i64) i64 {
+     return x * y
+ }
+@@ -94,14 +105,18 @@ fn both_literals() u32 {
+ }
+ fn main() {}
+ ',
+-		['sub_u32', 'lit_left_u32', 'sub_i32', 'sub_u64', 'add_u8', 'lit_left_u16', 'mul_u8_i64',
+-			'mul_i64_u8', 'mul_i32_i64', 'mul_i64_i32', 'add_u32_u64', 'add_u32_int', 'both_literals'])
++		['sub_u32', 'lit_left_u32', 'sub_i32', 'sub_u64', 'add_u8', 'lit_left_u16', 'add_i16',
++			'add_alias', 'add_char', 'mul_u8_i64', 'mul_i64_u8', 'mul_i32_i64', 'mul_i64_i32',
++			'add_u32_u64', 'add_u32_int', 'both_literals'])
+ 	assert widths['sub_u32'] == [32], widths.str()
+ 	assert widths['lit_left_u32'] == [32], widths.str()
+ 	assert widths['sub_i32'] == [32], widths.str()
+ 	assert widths['sub_u64'] == [64], widths.str()
+-	assert widths['add_u8'] == [64], widths.str()
+-	assert widths['lit_left_u16'] == [64], widths.str()
++	assert widths['add_u8'] == [8], widths.str()
++	assert widths['lit_left_u16'] == [16], widths.str()
++	assert widths['add_i16'] == [16], widths.str()
++	assert widths['add_alias'] == [8], widths.str()
++	assert widths['add_char'] == [64], widths.str()
+ 	assert widths['mul_u8_i64'] == [64], widths.str()
+ 	assert widths['mul_i64_u8'] == [64], widths.str()
+ 	assert widths['mul_i32_i64'] == [64], widths.str()
+@@ -111,11 +126,9 @@ fn main() {}
+ 	assert widths['both_literals'] == [64], widths.str()
+ }
+ 
+-// The assert records the current widths of sub_widened: `u64((x * 2) - y)` with x u16 and y u32
+-// multiplies and subtracts at 64 bits, where the C backend wraps the subtraction at 32 bits. It
+-// is there so that a change to these widths is a decision; making them 32 bits is left for a
+-// follow-up.
+-fn test_widened_sub_expression_still_widens_the_outer_operation() {
++// The assert records the widths of sub_widened: `u64((x * 2) - y)` with x u16 and y u32 multiplies
++// at 16 bits and subtracts at 32 bits, so both wrap as under the C backend.
++fn test_a_narrow_sub_expression_does_not_widen_the_outer_operation() {
+ 	widths := op_widths('module main
+ fn sub_widened(x u16, y u32) u64 {
+     return u64((x * 2) - y)
+@@ -123,7 +136,7 @@ fn sub_widened(x u16, y u32) u64 {
+ fn main() {}
+ ',
+ 		['sub_widened'])
+-	assert widths['sub_widened'] == [64, 64], widths.str()
++	assert widths['sub_widened'] == [16, 32], widths.str()
+ }
+ 
+ // The asserts below record, beside a u32 or i32 (and in the first list also a rune): the literals
+@@ -317,7 +330,7 @@ fn test_a_translated_unsigned_literal_stays_32_bits_under_a_minus() {
+ // literal's side and the kind of file, and of a literal on the left of a shift by each count
+ // type. Each row of `crossing_widths` is "<file> <operator> <type> <side>" ("count" for a shift):
+ // its digits are the widths of the operation for each literal of `crossing_literals` (of
+-// `crossing_shift_literals` for a shift) in order, 3 for 32 bits and 6 for 64. They were recorded
++// `crossing_shift_literals` for a shift) in order, 0 for 8 bits, 3 for 32 and 6 for 64. They were recorded
+ // from a run of this test. On master 3937500f without this change, every digit of the rows of
+ // the eight operators was 6 and the shift rows were as below (`build_infix` takes a shift's width
+ // from its left operand's checker type before the rule this test is for).
+@@ -349,24 +362,24 @@ const crossing_widths = {
+ 	'normal + i32 right':       '336366633363'
+ 	'normal + i64 left':        '666666666666'
+ 	'normal + i64 right':       '666666666666'
+-	'normal + u8 left':         '666666666666'
+-	'normal + u8 right':        '666666666666'
++	'normal + u8 left':         '066666600660'
++	'normal + u8 right':        '066666600660'
+ 	'normal - u32 left':        '336333633333'
+ 	'normal - u32 right':       '336333633333'
+ 	'normal - i32 left':        '336366633363'
+ 	'normal - i32 right':       '336366633363'
+ 	'normal - i64 left':        '666666666666'
+ 	'normal - i64 right':       '666666666666'
+-	'normal - u8 left':         '666666666666'
+-	'normal - u8 right':        '666666666666'
++	'normal - u8 left':         '066666600660'
++	'normal - u8 right':        '066666600660'
+ 	'normal * u32 left':        '336333633333'
+ 	'normal * u32 right':       '336333633333'
+ 	'normal * i32 left':        '336366633363'
+ 	'normal * i32 right':       '336366633363'
+ 	'normal * i64 left':        '666666666666'
+ 	'normal * i64 right':       '666666666666'
+-	'normal * u8 left':         '666666666666'
+-	'normal * u8 right':        '666666666666'
++	'normal * u8 left':         '066666600660'
++	'normal * u8 right':        '066666600660'
+ 	'normal / u32 left':        '336333633333'
+ 	'normal / u32 right':       '336333633333'
+ 	'normal / i32 left':        '336366633363'
+diff --git a/vlib/v/ssa/native_mixed_sign_comparison_test.v b/vlib/v/ssa/native_mixed_sign_comparison_test.v
+new file mode 100644
+index 00000000..773147b0
+--- /dev/null
++++ b/vlib/v/ssa/native_mixed_sign_comparison_test.v
+@@ -0,0 +1,621 @@
++module ssa
++
++import os
++import v.util.vtest.native_fixture
++
++// CompareValue is one value of an integer type: its source text, and its 64-bit two's complement.
++struct CompareValue {
++	text string
++	bits u64
++}
++
++struct CompareType {
++	name        string
++	width       int
++	is_unsigned bool
++	values      []CompareValue
++}
++
++const compare_types = [
++	CompareType{'i8', 8, false, signed_values(8)},
++	CompareType{'u8', 8, true, unsigned_values(8)},
++	CompareType{'i16', 16, false, signed_values(16)},
++	CompareType{'u16', 16, true, unsigned_values(16)},
++	CompareType{'i32', 32, false, signed_values(32)},
++	CompareType{'u32', 32, true, unsigned_values(32)},
++	// C's int has 32 bits, so the values stay in that range.
++	CompareType{'int', 64, false, signed_values(32)},
++	CompareType{'i64', 64, false, signed_values(64)},
++	CompareType{'u64', 64, true, unsigned_values(64)},
++	CompareType{'rune', 32, true, unsigned_values(32)},
++	CompareType{'uint', 64, true, unsigned_values(64)},
++	CompareType{'isize', 64, false, signed_values(64)},
++]
++
++const compare_operators = ['==', '!=', '<', '<=', '>', '>=']
++
++// unequal_pairs are the pairs of a signed and an unsigned type that V refuses to compare with == and !=.
++const unequal_pairs = ['i8 u16', 'i8 u32', 'i8 u64', 'i8 uint', 'i16 u32', 'i16 u64', 'i16 uint',
++	'i32 u64', 'i32 uint']
++
++fn signed_values(width int) []CompareValue {
++	high := (u64(1) << (width - 1)) - 1
++	// The lowest i64 has no literal of its own, so one above it stands for it.
++	low := if width == 64 { high } else { high + 1 }
++	return [CompareValue{'-${low}', 0 - low}, CompareValue{'-1', 0 - u64(1)}, CompareValue{'0', 0},
++		CompareValue{'1', 1}, CompareValue{high.str(), high}]
++}
++
++fn unsigned_values(width int) []CompareValue {
++	middle := u64(1) << (width - 1)
++	high := middle + (middle - 1)
++	return [CompareValue{'0', 0}, CompareValue{'1', 1}, CompareValue{middle.str(), middle},
++		CompareValue{high.str(), high}]
++}
++
++// c_width returns the width of the type after C's integer promotion; C's int has 32 bits.
++fn (t CompareType) c_width() int {
++	return if t.width < 32 || t.name == 'int' { 32 } else { t.width }
++}
++
++// compare_order returns -1, 0 or 1 for `left` against `right`: by value, or for a translated file
++// after both are converted to C's common type.
++fn compare_order(left_type CompareType, left u64, right_type CompareType, right u64, translated bool) int {
++	mut a := left
++	mut b := right
++	mut a_negative := !left_type.is_unsigned && a >> 63 == 1
++	mut b_negative := !right_type.is_unsigned && b >> 63 == 1
++	if translated {
++		width := int_max(left_type.c_width(), right_type.c_width())
++		if (left_type.is_unsigned && left_type.width == width)
++			|| (right_type.is_unsigned && right_type.width == width) {
++			a_negative = false
++			b_negative = false
++			if width == 32 {
++				a &= 0xffff_ffff
++				b &= 0xffff_ffff
++			}
++		}
++	}
++	if a_negative != b_negative {
++		return if a_negative { -1 } else { 1 }
++	}
++	return if a == b {
++		0
++	} else if a < b {
++		-1
++	} else {
++		1
++	}
++}
++
++fn compare_result(operator string, order int) bool {
++	return match operator {
++		'==' { order == 0 }
++		'!=' { order != 0 }
++		'<' { order < 0 }
++		'<=' { order <= 0 }
++		'>' { order > 0 }
++		else { order >= 0 }
++	}
++}
++
++// comparison_source returns a program that prints one line for each comparison with a wrong result
++// and then the number it made, and that number. It compares every value of every type with every
++// other, plain (`a < b`) and, unless `a` has its highest value, as a sum (`a + 1 < b`).
++fn comparison_source(translated bool) (string, int) {
++	mut out := if translated { '@[translated]\n' } else { '' }
++	out += 'module main\n\n'
++	out += 'fn check(text string, got bool, want bool) int {\n\tif got != want {\n\t\tprintln(text)\n\t}\n\treturn 1\n}\n\n'
++	mut body := ''
++	mut count := 0
++	for left_type in compare_types {
++		for right_type in compare_types {
++			mut lines := ''
++			pair := if left_type.is_unsigned {
++				'${right_type.name} ${left_type.name}'
++			} else {
++				'${left_type.name} ${right_type.name}'
++			}
++			for left in left_type.values {
++				for right in right_type.values {
++					lines += '\ta = ${left_type.name}(${left.text})\n\tb = ${right_type.name}(${right.text})\n'
++					for added in [u64(0), 1] {
++						if added == 1 && left.text == left_type.values.last().text {
++							continue
++						}
++						order := compare_order(left_type, left.bits + added, right_type, right.bits, translated)
++						sum := if added == 1 { ' + 1' } else { '' }
++						for operator in compare_operators {
++							if operator in ['==', '!='] && pair in unequal_pairs {
++								continue
++							}
++							label := '${left_type.name} ${left.text}${sum} ${operator} ${right_type.name} ${right.text}'
++							want := compare_result(operator, order)
++							lines += "\tn += check('${label}', a${sum} ${operator} b, ${want})\n"
++							count++
++						}
++					}
++				}
++			}
++			name := '${left_type.name}_${right_type.name}'
++			out += 'fn ${name}() int {\n\tmut n := 0\n\tmut a := ${left_type.name}(0)\n\tmut b := ${right_type.name}(0)\n${lines}\treturn n\n}\n\n'
++			body += '\tn += ${name}()\n'
++		}
++	}
++	out += 'fn main() {\n\tmut n := 0\n${body}\tprintln(n)\n}\n'
++	return out, count
++}
++
++fn native_backend() string {
++	$if linux && amd64 {
++		return 'amd64'
++	}
++	$if macos && arm64 {
++		return 'arm64'
++	}
++	return ''
++}
++
++fn run_natively(name string, source string) string {
++	base := os.join_path(os.vtmp_dir(), 'native_mixed_sign_${name}_${os.getpid()}')
++	compiler := '${base}_compiler'
++	defer {
++		os.rm('${base}.v') or {}
++		os.rm(base) or {}
++		os.rm(compiler) or {}
++	}
++	os.write_file('${base}.v', source) or { panic(err) }
++	// The outer VFLAGS must not reach this build: -prod refuses the program with i64(0xffff_ffff_ffff_ffff).
++	built := native_fixture.run(native_backend(), @VEXE, compiler, ['env', 'VFLAGS=', @VEXE, '-b',
++		native_backend(), '-nocache', '-o', base, '${base}.v'])
++	assert built.exit_code == 0, built.output
++	ran := os.exec([base])
++	assert ran.exit_code == 0, ran.output
++	return ran.output.trim_space()
++}
++
++fn test_native_comparison_of_every_integer_type_pair_is_by_value() {
++	if native_backend() == '' {
++		return
++	}
++	source, count := comparison_source(false)
++	assert run_natively('v', source) == count.str()
++}
++
++fn test_native_comparison_in_a_translated_file_converts_as_c_does() {
++	if native_backend() == '' {
++		return
++	}
++	source, count := comparison_source(true)
++	assert run_natively('c', source) == count.str()
++}
++
++// In C the constants and literals below are an int, except `low`, `i64_minus`, `one`, the
++// literal above the i64 range, and a sum with that literal or with `u`, which is unsigned.
++fn test_native_comparison_with_constants_in_a_translated_file_converts_as_c_does() {
++	if native_backend() == '' {
++		return
++	}
++	assert run_natively('constants', "@[translated]
++module main
++
++import viltrum.http2
++
++const minus = -1
++const low = -2147483648
++const sum = 1 - 2
++const group = (1 - 2)
++const copy = minus
++const i64_minus = i64(-1)
++const one = u32(1)
++
++type Number = int
++
++fn check(text string, got bool, want bool) {
++	if got != want {
++		println(text)
++	}
++}
++
++fn run(u u32, b u8, n int) {
++	check('u > minus', u > minus, false)
++	check('u > low', u > low, true)
++	check('u > sum', u > sum, false)
++	check('u > group', u > group, false)
++	check('u > copy', u > copy, false)
++	check('u > i64_minus', u > i64_minus, true)
++	check('u > -1', u > -1, false)
++	check('b > minus', b > minus, true)
++	check('n > one', n > one, true)
++	check('n > character', n > `a`, false)
++	check('u > alias', u > Number(n), false)
++	check('u > module constant', u > http2.hpack_bad, false)
++	check('n < big sum', i64(n) < 0xffff_ffff_ffff_ffff - 1, false)
++	check('one < big sum', i64(one) < 0xffff_ffff_ffff_ffff - 1, true)
++	check('one < sum with big', i64(one) < 1 + 0xffff_ffff_ffff_fff0, true)
++	check('n < sum with u', i32(n) < 1 + u, false)
++}
++
++fn run_named_like_a_constant(u u32, minus i64) {
++	check('u > parameter', u > minus, true)
++}
++
++fn main() {
++	run(1, 1, -1)
++	run_named_like_a_constant(1, -1)
++	println('done')
++}
++") == 'done'
++}
++
++// A literal above the i64 range is unsigned in C, which converts a negative operand to compare it.
++// The last line is `narrow - 1` with an i8 of -128: 127 in a normal file, -129 in a translated one.
++fn test_native_comparison_with_a_literal_above_i64_converts_as_c_does() {
++	if native_backend() == '' {
++		return
++	}
++	program := "module main
++
++const minus_one = i64(0xffff_ffff_ffff_ffff)
++const five = 5
++const translated = TRANSLATED
++
++enum Low {
++	neg = -1
++}
++
++struct Pair {
++	first  int
++	second int
++}
++
++fn check(text string, got bool, want bool) {
++	if got != want {
++		println(text)
++	}
++}
++
++fn run(wide i64, half i32, narrow i8, n int, u u32) {
++	positive := wide > 0
++	check('wide <', wide < 0xffff_ffff_ffff_ffff, positive)
++	check('wide ==', wide == 0xffff_ffff_ffff_ffff, !positive)
++	check('> wide', 18446744073709551615 > wide, positive)
++	check('wide < edge', wide < 0x8000_0000_0000_0000, positive)
++	check('wide < i64 max', wide < 0x7fff_ffff_ffff_ffff, true)
++	check('wide < cast', wide < i64(0xffff_ffff_ffff_ffff), false)
++	check('wide < constant', wide < minus_one, false)
++	check('u > cast', u > i64(0xffff_ffff_ffff_ffff), true)
++	check('constant < u', minus_one < u, true)
++	check('minus one < difference', i64(-1) < u - five, true)
++	check('difference > minus one', u - five > i64(-1), true)
++	check('minus one < size', i64(-1) < sizeof(u8) - 9, !translated)
++	check('u < offset', u32(0xffff_ffff) < __offsetof(Pair, first) - 1, true)
++	check('u < size', u32(0xffff_ffff) < sizeof(u8) - 2, true)
++	check('big == size', u64(0xffff_ffff_ffff_ffff) == sizeof(u8) - 2, true)
++	check('u > enum', u > i64(Low.neg), true)
++	check('half <', half < 0xffff_ffff_ffff_ffff, positive)
++	check('n <', n < (0xffff_ffff_ffff_ffff), positive)
++	check('narrow - 1 <', narrow - 1 < 0xffff_ffff_ffff_ffff, true)
++	check('wide < xor', wide < (0x8000_0000_0000_0000 ^ 1), positive)
++	check('wide < or', wide < (0x8000_0000_0000_0000 | 1), positive)
++	check('wide < and', wide < (0x8000_0000_0000_0000 & -2), positive)
++	check('wide < complement', wide < ~0x8000_0000_0000_0000, positive)
++}
++
++fn main() {
++	run(5, 5, 5, 5, 1)
++	run(-1, -1, -128, -1, 1)
++	println('done')
++}
++"
++	assert run_natively('above', program.replace('TRANSLATED', 'false')) == 'done'
++	assert run_natively('above_c', '@[translated]\n' + program.replace('TRANSLATED', 'true')) == 'done'
++}
++
++// An enum compares as the type after its `as`, or as C's int. The C backend leaves a char, which is
++// a signed 8-bit type here, to C's conversion in a normal file too.
++fn test_native_comparison_with_an_enum_or_a_char_converts_as_c_does() {
++	if native_backend() == '' {
++		return
++	}
++	enums := "@[translated]
++module main
++
++enum Plain {
++	neg = -1
++}
++
++enum Small as i8 {
++	neg = -1
++}
++
++enum Wide as i64 {
++	neg = -1
++}
++
++type Long = i64
++
++enum Aliased as Long {
++	neg = -1
++}
++
++enum High as u32 {
++	top = 0xffff_ffff
++}
++
++type WideAlias = Wide
++
++type Count = int
++
++struct Fields {
++	wide  WideAlias
++	count Count
++}
++
++fn check(text string, got bool, want bool) {
++	if got != want {
++		println(text)
++	}
++}
++
++fn run(u u32, b u8, plain Plain, small Small, wide Wide, aliased Aliased, high High, s Fields) {
++	check('u < plain', u < plain, true)
++	check('u < Plain.neg', u < Plain.neg, true)
++	check('u < small', u < small, true)
++	check('u < wide', u < wide, false)
++	check('u < aliased', u < aliased, false)
++	check('u < s.wide', u < s.wide, false)
++	check('u < s.count', u < s.count, true)
++	check('b < plain', b < plain, false)
++	check('b < small', b < small, false)
++	check('b < high', b < high, true)
++}
++
++fn main() {
++	run(1, 1, .neg, .neg, .neg, .neg, .top, Fields{WideAlias(Wide.neg), -1})
++	println('done')
++}
++"
++	assert run_natively('enums', enums) == 'done'
++	chars := "module main
++
++type Letter = char
++
++struct Text {
++	letter Letter
++}
++
++fn check(text string, got bool, want bool) {
++	if got != want {
++		println(text)
++	}
++}
++
++fn run(u u32, big u64, b u8, c char, s Text) {
++	check('u < c', u < c, true)
++	check('c > u', c > u, true)
++	check('u < s.letter', u < s.letter, true)
++	check('big < c', big < c, true)
++	check('b < c', b < c, false)
++}
++
++fn main() {
++	run(1, 1, 1, char(-1), Text{Letter(char(-1))})
++	println('done')
++}
++"
++	assert run_natively('chars', chars) == 'done'
++	assert run_natively('chars_c', '@[translated]\n' + chars) == 'done'
++	sums := '@[translated]
++module main
++
++fn run(c char, n int, u u32) {
++	println(c + 1 < u)
++	println(u > c - 1)
++	println(n + c < u)
++}
++
++fn main() {
++	run(char(-3), -1, 0)
++}
++'
++	assert run_natively('char_sums', sums) == 'false\nfalse\nfalse'
++}
++
++// Every row here gave the wrong result on a version of this rule that took C's type of an operand
++// from its type natively: there a constant has 64 bits, and a rune literal is unsigned.
++fn test_native_comparison_with_an_expression_of_constants_converts_as_c_does() {
++	if native_backend() == '' {
++		return
++	}
++	assert run_natively('expressions', "@[translated]
++module main
++
++const two = 2
++const negated = -two
++const shifted = 1 << 4
++const product = 2 * -1
++
++fn check(text string, got bool, want bool) {
++	if got != want {
++		println(text)
++	}
++}
++
++fn run(u u32, l i64, b u8, w u16) {
++	check('u > -two', u > -two, false)
++	check('u > ~two', u > ~two, false)
++	check('u > negated', u > negated, false)
++	check('u > product', u > product, false)
++	check('u > difference', u > shifted - 17, false)
++	check('u > quotient', u > shifted / -3, false)
++	check('u > rest', u > -two % 2 - 1, false)
++	check('u > and', u > (-two & -4), false)
++	check('u > or', u > (-two | 1), false)
++	check('u > xor', u > (two ^ -1), false)
++	check('u > shift', u > (-two >> 1), false)
++	check('-two < u', -two < u, false)
++	check('u > -0xffff_ffff', u > -0xffff_ffff, false)
++	check('l < rune sum', l < `a` - 100, false)
++	check('rune product < l', `a` * -2 < l, true)
++	letter := `a`
++	check('u < rune or', u < (letter | negated), true)
++	check('l < -b', l < -b, false)
++	check('l < ~b', l < ~b, false)
++	check('l < -w', l < -w, false)
++	check('-b == -1', -b == -1, true)
++	check('b + two', i64(b + two) == 3, true)
++}
++
++fn sums(b u8, w u16, s i8) {
++	check('b + two wraps', i64(b + two) == 257, true)
++	check('w * two', i64(w * two) == 131070, true)
++	check('b + b', i64(b + b) == 510, true)
++	check('w * b', i64(w * b) == 16711425, true)
++	check('s - b', i64(s - b) == -383, true)
++	check('-s', i64(-s) == 128, true)
++	check('~b', i64(~b) == -256, true)
++}
++
++fn main() {
++	run(1, -1, 1, 1)
++	sums(255, 65535, -128)
++	println('done')
++}
++") == 'done'
++}
++
++// A sum with a constant has the type that the checker gives the sum with the constant's value.
++fn test_native_sum_with_a_constant_wraps_as_in_the_c_backend() {
++	if native_backend() == '' {
++		return
++	}
++	assert run_natively('sums', "module main
++
++const three = 3
++const copy = three
++const sum = 1 + 2
++const large = 600
++const minus = -3
++const typed = u8(3)
++const wide = i64(3)
++
++enum High as u32 {
++	top = 0xffff_ffff
++}
++
++fn check(text string, got i64, want i64) {
++	if got != want {
++		println('\${text}: \${got}')
++	}
++}
++
++fn run(b u8, s i8, w u16, u u32, high High, l i64) {
++	check('b + three', b + three, 2)
++	check('three + b', three + b, 2)
++	check('copy + b', copy + b, 2)
++	check('sum + b', sum + b, 2)
++	check('b + typed', b + typed, 2)
++	check('typed + b', typed + b, 2)
++	check('wide + b', wide + b, 258)
++	check('-b', -b, 1)
++	check('~b', ~b, 0)
++	check('b + wide', b + wide, 258)
++	check('b + large', b + large, 855)
++	check('large + b', large + b, 855)
++	check('b - minus', b - minus, 258)
++	check('minus * s', minus * s, -44)
++	check('three * w', three * w, 65533)
++	check('nested', (three + b) + 1, 3)
++	check('nested large', three + (b + large), 858)
++	check('high', i64(high), 4294967295)
++	check('-1 < 32-bit literal', if l - 6 < 0xffff_ffff { 1 } else { 0 }, 1)
++	check('u > high', if u > i64(high) { 1 } else { 0 }, 0)
++	check('l < spaced', if l < 18_446_744_073_709_551_615 { 1 } else { 0 }, 1)
++	check('-1 < difference', if -l < 0xffff_ffff_ffff_ffff - 0x8000_0000_0000_0000 { 1 } else { 0 }, 0)
++}
++
++fn run_constants(z u8, b u8, s i8, t i8, u u32, h u8) {
++	check('z + (minus)', z + (minus), -3)
++	check('(minus) + z', (minus) + z, -3)
++	check('b - -three', b - -three, 258)
++	check('b + (three)', b + (three), 2)
++	check('minus * 2 + s', (minus * 2) + s, 122)
++	check('(t + u) | h', (t + u) | h, 128)
++	check('(t - u) & h', (t - u) & h, 128)
++	check('(t + u) ^ h', (t + u) ^ h, 128)
++}
++
++const all_bits = 0xffff_ffff
++const minus_one = i8(-1)
++const one_unit = 1
++
++fn run_sums(u u32, n int, r rune, i i32, m u64, big u64, one u32) {
++	check('u + n < big', if u + n < big { 1 } else { 0 }, 0)
++	check('r + n > big', if r + n > big { 1 } else { 0 }, 1)
++	check('n / r > u', if n / `\x01` > u { 1 } else { 0 }, 1)
++	check('i * m > big', if i * m > big { 1 } else { 0 }, 1)
++	check('big - rune < one', if big - `0` < one { 1 } else { 0 }, 0)
++	check('i32 wraps', if -i - 1 - (1 + 1) < u { 1 } else { 0 }, 0)
++	small := i8(one)
++	check('i8 < literals', if small < 0xffff_ffff_ffff_ffff - 1 { 1 } else { 0 }, 0)
++	check('i8 < quotient', if small < 0xffff_ffff_ffff_ffff / 1 { 1 } else { 0 }, 0)
++	check('i8 < literal', if small < 0xffff_ffff_ffff_ffff { 1 } else { 0 }, 1)
++	check('i8 < literal - const', if small < 0xffff_ffff_ffff_ffff - one_unit { 1 } else { 0 }, 1)
++	wide := u16(one + 65534)
++	check('1000 + (u16 & const)', if 1000 + (wide & all_bits) == 66535 { 1 } else { 0 }, 1)
++	byte_value := u8(one + 127)
++	check('const ^ u8 > u64', if minus_one ^ byte_value > big + 1 { 1 } else { 0 }, 1)
++}
++
++fn run_named_like_a_constant(b u8, three i64) {
++	check('b + shadowed', b + three, 258)
++}
++
++fn main() {
++	run_named_like_a_constant(255, 3)
++	run_constants(0, 255, -128, -1, 1, 128)
++	run_sums(0, -1, rune(0), 2147483647, 0xffff_ffff_ffff_fffe, 0, 1)
++	run(255, 100, 65535, 0xffff_ffff, .top, 5)
++	println('done')
++}
++") == 'done'
++}
++
++// The C backend compares an integer such as an i24 or an u40 by value in a translated file too.
++fn test_native_comparison_with_an_integer_of_another_width_is_by_value() {
++	if native_backend() == '' {
++		return
++	}
++	program := "module main
++
++const minus_three = -3
++const translated = TRANSLATED
++
++fn check(text string, got bool, want bool) {
++	if got != want {
++		println(text)
++	}
++}
++
++fn run(s i24, u u40, big u64, minus i64, tiny u12) {
++	check('s < big', s < big, true)
++	check('big > s', big > s, true)
++	check('u > minus', u > minus, true)
++	check('minus < u', minus < u, true)
++	check('u > constant', u > minus_three, true)
++	check('s < or', s < (0x8000_0000_0000_0000 | 1), translated)
++	check('or > s', (0x8000_0000_0000_0000 | 1) > s, translated)
++	check('-tiny < 0', -tiny < 0, false)
++	check('~tiny < 0', ~tiny < 0, false)
++}
++
++fn main() {
++	run(-5, 5, 0xffff_ffff_ffff_fffb, -1, 5)
++	println('done')
++}
++"
++	assert run_natively('width', program.replace('TRANSLATED', 'false')) == 'done'
++	assert run_natively('width_c', '@[translated]\n' + program.replace('TRANSLATED', 'true')) == 'done'
++}
+diff --git a/vlib/v/types/checker.v b/vlib/v/types/checker.v
+index cee3897b..8fde51f9 100644
+--- a/vlib/v/types/checker.v
++++ b/vlib/v/types/checker.v
+@@ -6950,6 +6950,13 @@ pub fn (tc &TypeChecker) bare_const_key_is_visible_in_module(key string, module_
+ 	return owner == 'builtin'
+ }
+ 
++// main_const_key returns the bare key of a const of `main` that a later stage names `main.name`.
++fn (tc &TypeChecker) main_const_key(name string) ?string {
++	if !name.starts_with('main.') || name in tc.const_types { return none }
++	key := name[5..]
++	return if key in tc.const_types { key } else { none }
++}
++
+ fn (tc &TypeChecker) const_key_for_name(name string) ?string {
+ 	// Every key below is `name`, or ends in `.` and the last segment of `name`;
+ 	// the filter over both tables settles most names without hashing them.
+@@ -19072,6 +19079,17 @@ fn (tc &TypeChecker) attribute_field_kind(type_id u32) AttributeFieldKind {
+ 	return .unsupported
+ }
+ 
++// enum_storage_type returns the type that stores the enum in C: the type after `as`, or int.
++pub fn (tc &TypeChecker) enum_storage_type(typ Enum) Type {
++	if index := tc.first_type_declaration_ids[typ.source_type_id()] {
++		decl := tc.a.nodes[index]
++		if decl.kind == .enum_decl && decl.enum_backing_type_id() != 0 {
++			return *unalias_type(tc.parse_type(decl.enum_backing_type_id()))
++		}
++	}
++	return Type(int_)
++}
++
+ // attribute_enum_decl finds the enum declaration for `type_id`, trying the
+ // spelling as written, then the current-module qualification, then the short
+ // name.
+diff --git a/vlib/v/types/checker_tail_stmt.v b/vlib/v/types/checker_tail_stmt.v
+index 8ec36bb0..a147d4b2 100644
+--- a/vlib/v/types/checker_tail_stmt.v
++++ b/vlib/v/types/checker_tail_stmt.v
+@@ -12043,6 +12043,9 @@ fn (tc &TypeChecker) const_uint_value_in_module(name string, module_name string,
+ 
+ // const_int_value_in_module supports const int value handling for a specific module.
+ pub fn (tc &TypeChecker) const_int_value_in_module(name string, module_name string, seen []string) ?int {
++	if key := tc.main_const_key(name) {
++		return tc.const_int_value_in_module(key, 'main', seen)
++	}
+ 	if name in seen {
+ 		return none
+ 	}
+@@ -20709,6 +20712,9 @@ fn (tc &TypeChecker) infer_unannotated_expr_type(id flat.NodeId, node &flat.Node
+ 					return typ
+ 				}
+ 			}
++			if key := tc.main_const_key(name) {
++				return tc.const_types[key] or { builtin_void_type }
++			}
+ 			// A `.vsh` script uses `os` constants such as `args` unqualified.
+ 			if key := tc.vsh_os_const_key(name) {
+ 				if typ := tc.const_types[key] {
+diff --git a/vlib/v/types/const_identifier_negative_test.v b/vlib/v/types/const_identifier_negative_test.v
+index c54f07a5..b7526fc8 100644
+--- a/vlib/v/types/const_identifier_negative_test.v
++++ b/vlib/v/types/const_identifier_negative_test.v
+@@ -34,6 +34,11 @@ fn test_const_identifier_filter_preserves_text_and_module_resolution() {
+ 		}
+ 	}
+ 	assert tc.const_int_value_in_module('_123', 'main', []string{})? == 123
++	// Later stages name a const of `main` with its module, whatever module was checked last.
++	for module_name in ['main', 'builtin', 'helper'] {
++		assert tc.const_int_value_in_module('main.known', module_name, []string{})? == 17
++		assert tc.const_int_value_in_module('main.missing', module_name, []string{}) == none
++	}
+ 	assert tc.const_int_value_in_module('known', 'main', ['known']) == none
+ }
+ 

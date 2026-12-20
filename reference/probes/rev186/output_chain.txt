@@ -1,0 +1,11 @@
+Recorded on 2026-12-19 while the limit was being fixed, Linux x86_64. Program: `const c0 = 1`, then
+`const c<i> = c<i-1> + 1` up to c<n>; with i i32 -1, u u32 1, h u64 4294967296, l i64 -1 it prints
+  i < u + c<n>    u + c<n> > h    l < u - c<n>    u - c<n> > h
+t: a @[translated] file, n: a normal file. C: V's C backend. The two versions in between are not kept.
+
+          C                           first fix (constants counted, limit 64)   second (limit moved to the name)   final (no limit)
+t63       false false true false      false false true false                   not kept                           false false true false
+t64       false false true false      true false true false                    false false true false             false false true false
+n64       true false true false       true false true false                    true false true true               true false true false
+t200      false false true false      true false true false                    false false true false             false false true false
+n200      true false true false       true false true false                    true false true true               true false true false

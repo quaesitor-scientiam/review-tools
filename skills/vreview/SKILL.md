@@ -1528,6 +1528,15 @@ then find where the new code re-establishes it. If you can't, that's a candidate
     across the counts, then with base. Output that was the same at every count and now is not is
     reported as a finding, also when only the order of lines differs: builds are no longer the same
     on two machines. "Same at every count" names how many of the tree's programs were built.
+  - **Each promise names the builds of the tool it holds for (rev 186).** A sentence such as "the
+    worker releases its memory after each batch" is true only where the mechanism exists. Find the
+    condition it rests on (`$if prealloc`, a flag, an allocator), list the flags and environment
+    values that turn that off, build the tool with each, and rerun the row and the new tests. What
+    does not hold there goes into the PR text, and a new test either runs there or says why not.
+  - **The cost is a row per size and shape, as a percentage (rev 186).** Beside the shape that
+    motivated the change, time and measure an ordinary program of the same kind at a small and at a
+    large size, alone on the machine, several runs each, and write what the moved input now pays.
+    A cost the text leaves the reader to work out from two numbers is reported as a finding.
 
   Missed on the follow-up to vlang/v PR 34233 (adversarial round of 2026-12-17). The change sent
   all programs except the compiler to the cloned workers. The order of some C declarations then
@@ -1536,6 +1545,10 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   stopped at the compiler's memory limit. No finder reported that: the reviewer met it while
   rerunning the round's findings. The pass had measured memory on real programs and on one
   generated shape, and had put the increase down as a cost.
+  Missed again on the same follow-up (adversarial round of 2026-12-19, 2 confirmed, 3 of 3 refuters
+  each): large ordinary programs took about a fifth more memory, which the text showed in one row
+  of a table and did not say; and the release of scratch memory, stated without a condition, does
+  nothing in a compiler built with `-no-prealloc`, where the new memory test fails.
 - **A writer that replaces a file another run reads lists the process stopping (rev 146).** When a
   change rewrites how a file is written (one write becomes a stream, a builder becomes chunks), list
   the failures of the old and the new writer side by side, and put the process stopping at each step
@@ -5277,6 +5290,86 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   and its test programs never compared a result with a signed value. `x + 1 > y` with `x` u32 1
   and `y` i64 -1 was true on base and in C and is false since, and a loop with that condition is
   skipped where it ran. The author had told the user that no row had got worse.
+  **An operand that is an expression of constants is a row of its own (rev 186).** A table of
+  variables and single literals never reaches the code that decides what such an operand is. For
+  both sides, and under arithmetic as well as comparison, cross the operand types with: a named
+  constant, untyped and typed, small and too large for the other operand's type; a constant defined
+  by another; a local or parameter with a constant's name; each unary and each binary operator of
+  the language over constants, taken from its grammar and not from the change's own list; those in
+  parentheses and nested; a rune literal; a literal in each base, decimal included, each with and
+  without underscores, on both sides of each range end; an enum of each storage type whose value
+  needs the top bit, compared and after a cast to each wider type; `sizeof` and any other operand
+  whose type in the language differs from its type in the generated code; a variable with a constant
+  (`u - c`), compared with each type of the other sign; and each operator over two variables of
+  different types, beside a third type. Where a value can be held in another type than the checker
+  gives it, add a row where the two differ. Every operator a list in the change names also gets the
+  mutant that drops it. The "Operand table" artifact has one line per axis of this list with its
+  spellings and number of rows, or "not run" and the reason: an axis the generator lacks is
+  otherwise dropped without a word. A line "not run" is a skipped step (hard rule 2), and a few
+  hand-written rows per axis replace it.
+  **The reference is chosen per kind of file (rev 186).** Where the language promises another
+  language's meaning, as a translated file does for C, the reference is that language's compiler on
+  the same expression, not the project's other backend: in such a file V's C backend is itself
+  wrong on a rune sum, and a table against it calls the right answer a regression.
+  **The project's own programs are the second table (rev 186).** Build every test, test input and
+  example in the tree that the changed backend accepts, on base and on head, and compare output
+  and exit status. Run each program that differs on the reference, and say for each whether it went
+  from right to wrong. The inputs other tests keep (`testdata`, `.vv`) count: they hold the shapes
+  a generator's author does not think of.
+  **Patches on an inferred type are a design question (rev 186).** When the changed code guesses a
+  source type from how the value is stored and then excepts shapes one by one (a constant, a
+  literal, a rune), ask before the first adversarial round whether one function can derive the type
+  from the expression. Each exception is a shape somebody noticed.
+  **An operand with two types is compared with a value between them (rev 186).** Where an operand
+  has one type in the language and another in the generated code, the code may use either, and which
+  one can depend on the other side. For each such operand (`sizeof`, a sum of two types, an
+  enum) write down both types and the range of each. Compare it with a variable of each sign that
+  holds a value inside one range and outside the other, and with a negative one: no other value
+  tells the two apart. The types of every table are the language's own list, copied into the
+  artifact, with the platform-sized ones (`int`, `isize`, `usize`); a type left out is an axis line
+  "not run".
+  **A limit inside the change is exceeded once (rev 186).** A recursion that gives up at a depth, a
+  loop that stops at a count, a table with a fixed size: build the input one past it by repeating
+  the shape (a sum of 70 terms for a depth of 64), and run it on base, on head and on the
+  reference. The answer the code falls back to is a result like any other, so a wrong one is a
+  finding, also when nobody writes such input by hand: generated code does. Where the limit only
+  guards against a cycle, build a cycle first: if the compiler stops before the code is
+  reached, the limit protects nothing and goes. Moving a limit, or counting fewer steps, moves the
+  wrong answer to another input. On this branch the first fix counted constants only, and a chain
+  of 64 constants, each defined by the one before, was still compared wrongly.
+  **A fix for one use of an operand is tried in its other uses (rev 186).** When the change corrects
+  how a kind of operand is cast, run that kind through every use the language has for it, on base,
+  head and the reference. This small table is written before the large ones: one row per kind the
+  change names (an enum of each storage type, `sizeof`, a rune, a narrow integer) and one column
+  per use: `==` and `!=` with a value of its own kind, `<`, `match`, arithmetic, a cast, an
+  argument, a field. For an enum the first columns are `e == .top`, the same with `!=`, and
+  `match e { .top {} }`, with `top` a value that needs the top bit: a cast to an integer tests none
+  of them. A use that stays wrong is fixed or named in the PR text; "enums are fixed" over one fixed
+  use is a false claim.
+  Missed on vlang branch `native-mixed-sign-comparison` (adversarial round 1, 2026-12-18, 8
+  confirmed, 3 of 3 refuters each, 4 of them regressions): the pass ran tables of every type pair,
+  with literals on either side, and no named constant or operator over constants. In a translated
+  file `u > -two` with `u` u32 1 turned from false to true. A fifth regression came out only when
+  the author ran V's own test inputs on both builds: `b + large` with `b` u8 120 and the constant
+  600 turned from 720 to 208. One test input in the tree, `literal_promotion.vv`, showed it. A blind
+  pass with the first wording of this rule then left three of its axes out of the table without
+  saying so, and by crossing two variables with a third found sums in normal files that neither the
+  round nor the author had: the line per axis and that axis come from it. A second blind pass had
+  every axis and missed two crossings inside one: the top enum value cast only to its own width, and
+  underscores only in hex literals. So the line for an axis lists its spellings, not only their
+  number. A third pass reported every finding, and its small programs held an operand no axis
+  named: `u < sizeof(u8) - 2`, right on base and wrong on head. Following it up showed
+  `i64(-1) < u - c` wrong on both, since both values were held as signed and the change looked
+  at the values.
+  Missed again on the same branch (adversarial round of 2026-12-19, 3 confirmed, 3 of 3 refuters
+  each), after three passes with the rules above. `l < sizeof(u8) - 2` with `l` i64 4294967296 was
+  false on base and in C, and true on head: the rows for `sizeof` compared it with -1 and with
+  unsigned values only. `i < u + 1 + 1` continued to 70 terms, in a translated file, turned from
+  false to true, since the walk over the sum gave up after 64. An enum stored as u32 was fixed
+  under a cast and stayed unequal to its own top value under `==`, which the text did not say.
+  While fixing them the author crossed every operator with all twelve integer types and found a
+  fourth: `u + n > h` with `u` u32 1, `n` int -3 and `h` u64 4294967296 was right on base and
+  wrong on head. The table for that axis had no `int` column, and no line said so.
 - **A rule in a layer several targets share is tested on each target (rev 164).** When the
   changed code is shared by targets the tests split up (an SSA builder that the amd64 and the
   arm64 backends both lower, a C emitter used for each OS), list the targets that reach the line
@@ -6044,9 +6137,13 @@ Acceptance-regression table (Angle K):
 Base-vs-head variation table (Angle J):
 <rule — shape — base result — head result — same / program justifying the change / finding> (or "N/A — reason")
 
-Operand table (Angle J, rev 164, rev 182):
+Operand table (Angle J, rev 164, rev 182, rev 186):
 <for a change to the type, width, sign or rounding a backend computes with: generator and its path
-— axes crossed (types, positions, uses, the other side's types, -1 and range ends) — rows run on
+— axes crossed (types, positions, uses, the other side's types, -1 and range ends, named constants
+and every operator over constants; one line per axis of rev 186 with its spellings and row count)
+— uses per operand kind the change names (`==` with its own kind, `match`, `<`, arithmetic, cast,
+argument, field), each cell a run or "not run" (rev 186)
+— programs of the tree whose output differs — rows run on
 base, head and the reference — rows where base is right and head is not, each a finding — axes
 left out and why> (or "N/A — the diff changes no computed type, width, sign or rounding")
 
