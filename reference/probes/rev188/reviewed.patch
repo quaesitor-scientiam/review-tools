@@ -1,0 +1,1102 @@
+diff --git a/doc/docs.md b/doc/docs.md
+index fdeb1ff4..7c3b7794 100644
+--- a/doc/docs.md
++++ b/doc/docs.md
+@@ -13781,6 +13781,29 @@ alignment and symbol directives `.align`, `.p2align`, `.balign`, `.globl`, `.glo
+ template, and so does a `{`, as in a `{att|intel}` alternative, or a `//` comment. Neither check
+ runs in a generic function in a normal build.
+ 
++In amd64 raw blocks of either syntax, the compiler also reports a block whose operands and
++clobbers need more registers at once than a class has: more than 4 of `rax`, `rbx`, `rcx` and
++`rdx`, which `Q` allows, more than 7 of those and `rsi`, `rdi` and `rbp`, which `R` allows, or more
++than 15 general-purpose registers, all but `rsp`. When the template ends, each output and each
++clobber holds a register of its own. When it starts, so do each early-clobber (`&`) and each in-out
++(`+`) output, each fixed register of an input, each clobber, and each distinct integer literal that
++an input binds, though a fixed input, or an in-out output that is not early-clobber, may hold the
++same value as one of the literals. A plain output may share a register with an input, so the two
++are counted apart: 15 outputs and 15 different literal inputs fit. Only an operand whose constraint
++holds nothing but the letters `r`, `q`, `Q`, `R`, `a`, `b`, `c`, `d`, `S` and `D`, with `=`, `+` and
++`&`, is counted, or one without a constraint. A constraint that also allows memory or a constant,
++such as `rm` or `g`, a match to an output, `A`, `U`, `l`, a braced register name, or a second
++alternative is not counted, nor is an input bound to a variable, as its value may equal another
++input's, nor a clobber given by number. So no report does not prove that a block builds: without
++optimization, or with a frame pointer, `rbp` is not free and only 14 fit. Some builds accept a block
++that this check reports: GCC and clang with `-mapxf -mapx-inline-asm-use-gpr32` let `r` use `r16`
++to `r31` as well, and tcc lets `R` use any register. A C compiler also accepts one that it drops
++before it assigns registers: a block under `if false`, or, with optimization, a block without
++`volatile` whose outputs are never read. clang accepts too many outputs of a constraint that lists
++several pinned registers, such as `=abcd`, but puts them all in one register, where they overwrite
++each other. Like the checks above, this one covers a function that is never called, but does not run
++in a generic function in a normal build.
++
+ For a loop over a V buffer, bind a pointer and a block count as read-write register operands, bump
+ the pointer inside the template, and decrement the count until it reaches zero:
+ 
+diff --git a/vlib/v/checker/tests/asm_raw_register_pressure_err.out b/vlib/v/checker/tests/asm_raw_register_pressure_err.out
+new file mode 100644
+index 00000000..08d01c14
+--- /dev/null
++++ b/vlib/v/checker/tests/asm_raw_register_pressure_err.out
+@@ -0,0 +1,147 @@
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:196:5: notice: condition is always false
++  194 | fn outputs_5_under_if_false() u64 {
++  195 |     mut o := [5]u64{}
++  196 |     if false {
++      |        ~~~~~
++  197 |         asm amd64 raw {
++  198 |             ""
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:6:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its outputs and clobbers, but there are only 15
++    4 | fn outputs_16_general() u64 {
++    5 |     mut o := [16]u64{}
++    6 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++    7 |         ""
++    8 |         ; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:18:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its outputs and clobbers, but there are only 15
++   16 | fn outputs_14_and_two_clobbers() u64 {
++   17 |     mut o := [14]u64{}
++   18 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   19 |         ""
++   20 |         ; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:33:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++   31 | fn outputs_5_in_q() u64 {
++   32 |     mut o := [5]u64{}
++   33 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   34 |         ""
++   35 |         ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:42:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++   40 | fn outputs_fixed_and_clobbers_in_q() u64 {
++   41 |     mut o := [3]u64{}
++   42 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   43 |         ""
++   44 |         ; [o0] "=a" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:54:2: error: this raw assembly block needs 8 registers from `rax`, `rbx`, `rcx`, `rdx`, `rsi`, `rdi` and `rbp` at once for its outputs and clobbers, but there are only 7
++   52 | fn outputs_8_in_r() u64 {
++   53 |     mut o := [8]u64{}
++   54 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   55 |         ""
++   56 |         ; [o0] "=R" (o[0]) [o1] "=R" (o[1]) [o2] "=R" (o[2]) [o3] "=R" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:64:2: error: this raw assembly block needs 8 registers from `rax`, `rbx`, `rcx`, `rdx`, `rsi`, `rdi` and `rbp` at once for its outputs and clobbers, but there are only 7
++   62 | fn outputs_mixed_in_r() u64 {
++   63 |     mut o := [7]u64{}
++   64 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   65 |         ""
++   66 |         ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:75:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its inputs, early-clobber and in-out outputs, and clobbers, but there are only 15
++   73 | 
++   74 | fn inputs_16_distinct_literals() {
++   75 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   76 |         ""
++   77 |         ;
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:87:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its inputs, early-clobber and in-out outputs, and clobbers, but there are only 15
++   85 | fn early_clobbers_and_literals() u64 {
++   86 |     mut o := [8]u64{}
++   87 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++   88 |         ""
++   89 |         ; [o0] "=&r" (o[0]) [o1] "=&r" (o[1]) [o2] "=&r" (o[2]) [o3] "=&r" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:99:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its inputs, early-clobber and in-out outputs, and clobbers, but there are only 4
++   97 | fn early_clobbers_fixed_input_and_clobber_in_q(x u64) u64 {
++   98 |     mut o := [3]u64{}
++   99 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  100 |         ""
++  101 |         ; [o0] "=&Q" (o[0]) [o1] "=&Q" (o[1]) [o2] "=&Q" (o[2])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:109:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its inputs, early-clobber and in-out outputs, and clobbers, but there are only 4
++  107 | 
++  108 | fn inputs_5_literals_in_q() {
++  109 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  110 |         ""
++  111 |         ;
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:118:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its outputs and clobbers, but there are only 15
++  116 | fn intel_outputs_16_general() u64 {
++  117 |     mut o := [16]u64{}
++  118 |     asm amd64 raw intel {
++      |     ~~~~~~~~~~~~~~~~~~~
++  119 |         ""
++  120 |         ; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:131:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its outputs and clobbers, but there are only 15
++  129 | fn outputs_16_without_constraints() u64 {
++  130 |     mut o := [16]u64{}
++  131 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  132 |         ""
++  133 |         ; (o[0]) (o[1]) (o[2]) (o[3]) (o[4]) (o[5]) (o[6]) (o[7])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:141:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its inputs, early-clobber and in-out outputs, and clobbers, but there are only 4
++  139 | // The literals come after a variable input, so each operand reads its own expression.
++  140 | fn inputs_5_literals_in_q_after_a_variable(v u64) {
++  141 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  142 |         ""
++  143 |         ;
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:151:2: error: this raw assembly block needs 16 general-purpose registers other than `rsp` at once for its inputs, early-clobber and in-out outputs, and clobbers, but there are only 15
++  149 | fn in_outs_and_a_fixed_input(x u64) u64 {
++  150 |     mut o := [15]u64{}
++  151 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  152 |         ""
++  153 |         ; [o0] "+r" (o[0]) [o1] "+r" (o[1]) [o2] "+r" (o[2]) [o3] "+r" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:165:2: error: this raw assembly block needs 8 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++  163 | fn outputs_8_in_q() u64 {
++  164 |     mut o := [8]u64{}
++  165 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  166 |         ""
++  167 |         ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:176:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++  174 | fn outputs_5_unquoted_in_q() u64 {
++  175 |     mut o := [5]u64{}
++  176 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  177 |         ""
++  178 |         ; [o0] =Q (o[0]) [o1] =Q (o[1]) [o2] =Q (o[2]) [o3] =Q (o[3]) [o4] =Q (o[4])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:186:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++  184 | const in_a_constant = fn () u64 {
++  185 |     mut o := [5]u64{}
++  186 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  187 |         ""
++  188 |         ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:197:3: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++  195 |     mut o := [5]u64{}
++  196 |     if false {
++  197 |         asm amd64 raw {
++      |         ~~~~~~~~~~~~~
++  198 |             ""
++  199 |             ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:208:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++  206 | fn outputs_5_never_read() {
++  207 |     mut o := [5]u64{}
++  208 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  209 |         ""
++  210 |         ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++vlib/v/checker/tests/asm_raw_register_pressure_err.vv:217:2: error: this raw assembly block needs 5 registers from `rax`, `rbx`, `rcx` and `rdx` at once for its outputs and clobbers, but there are only 4
++  215 | fn outputs_5_never_called() u64 {
++  216 |     mut o := [5]u64{}
++  217 |     asm amd64 raw {
++      |     ~~~~~~~~~~~~~
++  218 |         ""
++  219 |         ; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
+diff --git a/vlib/v/checker/tests/asm_raw_register_pressure_err.vv b/vlib/v/checker/tests/asm_raw_register_pressure_err.vv
+new file mode 100644
+index 00000000..5dc77520
+--- /dev/null
++++ b/vlib/v/checker/tests/asm_raw_register_pressure_err.vv
+@@ -0,0 +1,244 @@
++// Raw amd64 blocks whose operands and clobbers need more registers of a class than it has.
++// Each block is over a limit: 15 general-purpose registers, 7 in `R` (`rax`, `rbx`, `rcx`,
++// `rdx`, `rsi`, `rdi`, `rbp`) or 4 in `Q` (`rax`, `rbx`, `rcx`, `rdx`).
++fn outputs_16_general() u64 {
++	mut o := [16]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13]) [o14] "=r" (o[14]) [o15] "=q" (o[15])
++	}
++	return o[0]
++}
++
++fn outputs_14_and_two_clobbers() u64 {
++	mut o := [14]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13])
++		;
++		; rbx
++		  r12
++	}
++	return o[0]
++}
++
++fn outputs_5_in_q() u64 {
++	mut o := [5]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++	}
++	return o[0]
++}
++
++fn outputs_fixed_and_clobbers_in_q() u64 {
++	mut o := [3]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=a" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2])
++		;
++		; ebx
++		  cl
++	}
++	return o[0]
++}
++
++fn outputs_8_in_r() u64 {
++	mut o := [8]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=R" (o[0]) [o1] "=R" (o[1]) [o2] "=R" (o[2]) [o3] "=R" (o[3])
++		  [o4] "=R" (o[4]) [o5] "=R" (o[5]) [o6] "=R" (o[6]) [o7] "=R" (o[7])
++	}
++	return o[0]
++}
++
++fn outputs_mixed_in_r() u64 {
++	mut o := [7]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3])
++		  [o4] "=S" (o[4]) [o5] "=D" (o[5]) [o6] "=R" (o[6])
++		;
++		; rbp
++	}
++	return o[0]
++}
++
++fn inputs_16_distinct_literals() {
++	asm amd64 raw {
++		""
++		;
++		; [i0] "r" (100) [i1] "r" (101) [i2] "r" (102) [i3] "r" (103)
++		  [i4] "r" (104) [i5] "r" (105) [i6] "r" (106) [i7] "r" (107)
++		  [i8] "r" (108) [i9] "r" (109) [i10] "r" (110) [i11] "r" (111)
++		  [i12] "r" (112) [i13] "r" (113) [i14] "r" (114) [i15] "r" (0x73)
++	}
++}
++
++fn early_clobbers_and_literals() u64 {
++	mut o := [8]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=&r" (o[0]) [o1] "=&r" (o[1]) [o2] "=&r" (o[2]) [o3] "=&r" (o[3])
++		  [o4] "=&r" (o[4]) [o5] "=&r" (o[5]) [o6] "=&r" (o[6]) [o7] "=&r" (o[7])
++		; [i0] "r" (100) [i1] "r" (101) [i2] "r" (102) [i3] "r" (103)
++		  [i4] "r" (104) [i5] "r" (105) [i6] "r" (106) [i7] "r" (107)
++	}
++	return o[0]
++}
++
++fn early_clobbers_fixed_input_and_clobber_in_q(x u64) u64 {
++	mut o := [3]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=&Q" (o[0]) [o1] "=&Q" (o[1]) [o2] "=&Q" (o[2])
++		; [x] "a" (x)
++		; rbx
++	}
++	return o[0]
++}
++
++fn inputs_5_literals_in_q() {
++	asm amd64 raw {
++		""
++		;
++		; [i0] "Q" (1) [i1] "Q" (2) [i2] "Q" (3) [i3] "Q" (4) [i4] "Q" (5)
++	}
++}
++
++fn intel_outputs_16_general() u64 {
++	mut o := [16]u64{}
++	asm amd64 raw intel {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13]) [o14] "=r" (o[14]) [o15] "=r" (o[15])
++	}
++	return o[0]
++}
++
++// An operand without a constraint is emitted as `+r` (an output) or `r` (an input).
++fn outputs_16_without_constraints() u64 {
++	mut o := [16]u64{}
++	asm amd64 raw {
++		""
++		; (o[0]) (o[1]) (o[2]) (o[3]) (o[4]) (o[5]) (o[6]) (o[7])
++		  (o[8]) (o[9]) (o[10]) (o[11]) (o[12]) (o[13]) (o[14]) (o[15])
++	}
++	return o[0]
++}
++
++// The literals come after a variable input, so each operand reads its own expression.
++fn inputs_5_literals_in_q_after_a_variable(v u64) {
++	asm amd64 raw {
++		""
++		;
++		; [v] "r" (v) [i0] "Q" (1) [i1] "Q" (2) [i2] "Q" (3) [i3] "Q" (4) [i4] "Q" (5)
++	}
++}
++
++// 15 in-out outputs hold their registers when the template starts, beside the input in `rax`.
++fn in_outs_and_a_fixed_input(x u64) u64 {
++	mut o := [15]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "+r" (o[0]) [o1] "+r" (o[1]) [o2] "+r" (o[2]) [o3] "+r" (o[3])
++		  [o4] "+r" (o[4]) [o5] "+r" (o[5]) [o6] "+r" (o[6]) [o7] "+r" (o[7])
++		  [o8] "+r" (o[8]) [o9] "+r" (o[9]) [o10] "+r" (o[10]) [o11] "+r" (o[11])
++		  [o12] "+r" (o[12]) [o13] "+r" (o[13]) [o14] "+r" (o[14])
++		; [x] "a" (x)
++	}
++	return o[0]
++}
++
++// Over the `Q` and the `R` limits: the smaller class is named.
++fn outputs_8_in_q() u64 {
++	mut o := [8]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3])
++		  [o4] "=Q" (o[4]) [o5] "=Q" (o[5]) [o6] "=Q" (o[6]) [o7] "=Q" (o[7])
++	}
++	return o[0]
++}
++
++// A constraint may be written without quotes; V emits it quoted.
++fn outputs_5_unquoted_in_q() u64 {
++	mut o := [5]u64{}
++	asm amd64 raw {
++		""
++		; [o0] =Q (o[0]) [o1] =Q (o[1]) [o2] =Q (o[2]) [o3] =Q (o[3]) [o4] =Q (o[4])
++	}
++	return o[0]
++}
++
++// A function in a constant's initializer is checked too.
++const in_a_constant = fn () u64 {
++	mut o := [5]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++	}
++	return o[0]
++}
++
++// A C compiler drops this block, as it is never reached, but the check reports it all the same.
++fn outputs_5_under_if_false() u64 {
++	mut o := [5]u64{}
++	if false {
++		asm amd64 raw {
++			""
++			; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++		}
++	}
++	return o[0]
++}
++
++// An optimizing C compiler drops this block, as no output is read; it is reported too.
++fn outputs_5_never_read() {
++	mut o := [5]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++	}
++}
++
++// A function that is never called is checked as well.
++fn outputs_5_never_called() u64 {
++	mut o := [5]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++	}
++	return o[0]
++}
++
++fn main() {
++	println(outputs_16_general())
++	println(outputs_14_and_two_clobbers())
++	println(outputs_5_in_q())
++	println(outputs_fixed_and_clobbers_in_q())
++	println(outputs_8_in_r())
++	println(outputs_mixed_in_r())
++	inputs_16_distinct_literals()
++	println(early_clobbers_and_literals())
++	println(early_clobbers_fixed_input_and_clobber_in_q(1))
++	inputs_5_literals_in_q()
++	println(intel_outputs_16_general())
++	println(outputs_16_without_constraints())
++	inputs_5_literals_in_q_after_a_variable(1)
++	println(in_outs_and_a_fixed_input(1))
++	println(outputs_8_in_q())
++	println(outputs_5_unquoted_in_q())
++	println(in_a_constant())
++	println(outputs_5_under_if_false())
++	outputs_5_never_read()
++}
+diff --git a/vlib/v/checker/tests/asm_raw_register_pressure_ok.out b/vlib/v/checker/tests/asm_raw_register_pressure_ok.out
+new file mode 100644
+index 00000000..b4056c1d
+--- /dev/null
++++ b/vlib/v/checker/tests/asm_raw_register_pressure_ok.out
+@@ -0,0 +1,6 @@
++vlib/v/checker/tests/asm_raw_register_pressure_ok.vv:222:10: error: undefined ident: `undefined_total`
++  220 |     println(structured_block_is_not_checked())
++  221 |     println(i386_block_is_not_checked())
++  222 |     println(undefined_total)
++      |             ~~~~~~~~~~~~~~~
++  223 | }
+diff --git a/vlib/v/checker/tests/asm_raw_register_pressure_ok.vv b/vlib/v/checker/tests/asm_raw_register_pressure_ok.vv
+new file mode 100644
+index 00000000..d1e49706
+--- /dev/null
++++ b/vlib/v/checker/tests/asm_raw_register_pressure_ok.vv
+@@ -0,0 +1,223 @@
++// Raw amd64 blocks that the register-pressure check must not report: each is at a limit, or a
++// C compiler build gives some of its operands a shared register, unless its comment says otherwise.
++fn outputs_15_general() u64 {
++	mut o := [15]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13]) [o14] "=q" (o[14])
++	}
++	return o[0]
++}
++
++fn outputs_13_and_two_clobbers() u64 {
++	mut o := [13]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12])
++		;
++		; rbx
++		  ebx
++		  r12
++		  cc
++		  memory
++	}
++	return o[0]
++}
++
++fn outputs_4_in_q_and_clobbers_outside() u64 {
++	mut o := [4]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=a" (o[2]) [o3] "=Q" (o[3])
++		;
++		; rsi
++		  r8
++	}
++	return o[0]
++}
++
++fn outputs_7_in_r() u64 {
++	mut o := [7]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3])
++		  [o4] "=S" (o[4]) [o5] "=D" (o[5]) [o6] "=R" (o[6])
++	}
++	return o[0]
++}
++
++// Plain outputs may share registers with inputs: 15 outputs and 15 distinct literals fit.
++fn outputs_and_literals_share() u64 {
++	mut o := [15]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13]) [o14] "=r" (o[14])
++		; [i0] "r" (100) [i1] "r" (101) [i2] "r" (102) [i3] "r" (103)
++		  [i4] "r" (104) [i5] "r" (105) [i6] "r" (106) [i7] "r" (107)
++		  [i8] "r" (108) [i9] "r" (109) [i10] "r" (110) [i11] "r" (111)
++		  [i12] "r" (112) [i13] "r" (113) [i14] "r" (114)
++	}
++	return o[0]
++}
++
++// Equal literals may share one register; GCC gives them one, clang does not.
++fn equal_literals_in_q() {
++	asm amd64 raw {
++		""
++		;
++		; [i0] "Q" (5) [i1] "Q" (5) [i2] "Q" (0x5) [i3] "Q" (5) [i4] "Q" (5)
++	}
++}
++
++// Not reported, although GCC and clang both refuse it: a variable in a fixed register may hold the
++// value of one literal, so the check counts the literals one short. GCC does share a fixed literal
++// input with an equal literal (`"a" (100)` and `"r" (100)`).
++fn fixed_input_may_equal_a_literal() {
++	x := u64(100)
++	asm amd64 raw {
++		""
++		;
++		; [x] "a" (x) [i0] "r" (100) [i1] "r" (101) [i2] "r" (102) [i3] "r" (103)
++		  [i4] "r" (104) [i5] "r" (105) [i6] "r" (106) [i7] "r" (107)
++		  [i8] "r" (108) [i9] "r" (109) [i10] "r" (110) [i11] "r" (111)
++		  [i12] "r" (112) [i13] "r" (113) [i14] "r" (114)
++	}
++}
++
++// Not reported either, for the same reason: an in-out operand may hold the value of one literal.
++fn in_out_may_equal_a_literal() u64 {
++	mut y := u64(100)
++	asm amd64 raw {
++		""
++		; [y] "+r" (y)
++		; [i0] "r" (100) [i1] "r" (101) [i2] "r" (102) [i3] "r" (103)
++		  [i4] "r" (104) [i5] "r" (105) [i6] "r" (106) [i7] "r" (107)
++		  [i8] "r" (108) [i9] "r" (109) [i10] "r" (110) [i11] "r" (111)
++		  [i12] "r" (112) [i13] "r" (113) [i14] "r" (114)
++	}
++	return y
++}
++
++// Variable inputs are not counted: they may all hold one value.
++fn variable_inputs_may_share(x u64) {
++	asm amd64 raw {
++		""
++		;
++		; [i0] "r" (x) [i1] "r" (x) [i2] "r" (x) [i3] "r" (x) [i4] "r" (x) [i5] "r" (x)
++		  [i6] "r" (x) [i7] "r" (x) [i8] "r" (x) [i9] "r" (x) [i10] "r" (x) [i11] "r" (x)
++		  [i12] "r" (x) [i13] "r" (x) [i14] "r" (x) [i15] "r" (x)
++	}
++}
++
++// Constraints that allow memory or another alternative are not counted.
++fn outputs_that_may_be_memory() u64 {
++	mut o := [16]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=rm" (o[0]) [o1] "=rm" (o[1]) [o2] "=rm" (o[2]) [o3] "=rm" (o[3])
++		  [o4] "=rm" (o[4]) [o5] "=rm" (o[5]) [o6] "=rm" (o[6]) [o7] "=rm" (o[7])
++		  [o8] "=rm" (o[8]) [o9] "=rm" (o[9]) [o10] "=g" (o[10]) [o11] "=g" (o[11])
++		  [o12] "=m" (o[12]) [o13] "=m" (o[13]) [o14] "=m" (o[14]) [o15] "=m" (o[15])
++	}
++	return o[0]
++}
++
++// A matched input sits in its output's register.
++fn matched_inputs_share() u64 {
++	mut o := [4]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3])
++		; [i0] "0" (1) [i1] "1" (2) [i2] "2" (3) [i3] "[o3]" (4)
++	}
++	return o[0]
++}
++
++// Plain outputs take no register when the template starts, so the input in `rax` fits.
++fn plain_outputs_beside_a_fixed_input(x u64) u64 {
++	mut o := [15]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13]) [o14] "=r" (o[14])
++		; [x] "a" (x)
++	}
++	return o[0]
++}
++
++// An empty constraint is not V's default `+r`, and is not counted.
++fn empty_constraint_is_not_counted() u64 {
++	mut o := [16]u64{}
++	asm amd64 raw {
++		""
++		; [o0] "=r" (o[0]) [o1] "=r" (o[1]) [o2] "=r" (o[2]) [o3] "=r" (o[3])
++		  [o4] "=r" (o[4]) [o5] "=r" (o[5]) [o6] "=r" (o[6]) [o7] "=r" (o[7])
++		  [o8] "=r" (o[8]) [o9] "=r" (o[9]) [o10] "=r" (o[10]) [o11] "=r" (o[11])
++		  [o12] "=r" (o[12]) [o13] "=r" (o[13]) [o14] "=r" (o[14]) [o15] "" (o[15])
++	}
++	return o[0]
++}
++
++// Only an integer literal is read as a value; a rune is not counted.
++fn rune_input_is_not_counted() {
++	asm amd64 raw {
++		""
++		;
++		; [i0] "Q" (1) [i1] "Q" (2) [i2] "Q" (3) [i3] "Q" (4) [i4] "Q" (`5`)
++	}
++}
++
++// Only raw amd64 blocks are checked, not structured ones.
++fn structured_block_is_not_checked() u64 {
++	mut o := [5]u64{}
++	asm amd64 {
++		nop
++		; =Q (o[0])
++		  =Q (o[1])
++		  =Q (o[2])
++		  =Q (o[3])
++		  =Q (o[4])
++	}
++	return o[0]
++}
++
++// Only raw amd64 blocks are checked, not i386 ones.
++fn i386_block_is_not_checked() u32 {
++	mut o := [5]u32{}
++	asm i386 raw {
++		""
++		; [o0] "=Q" (o[0]) [o1] "=Q" (o[1]) [o2] "=Q" (o[2]) [o3] "=Q" (o[3]) [o4] "=Q" (o[4])
++	}
++	return o[0]
++}
++
++fn main() {
++	println(outputs_15_general())
++	println(outputs_13_and_two_clobbers())
++	println(outputs_4_in_q_and_clobbers_outside())
++	println(outputs_7_in_r())
++	println(outputs_and_literals_share())
++	equal_literals_in_q()
++	fixed_input_may_equal_a_literal()
++	println(in_out_may_equal_a_literal())
++	variable_inputs_may_share(1)
++	println(outputs_that_may_be_memory())
++	println(matched_inputs_share())
++	println(plain_outputs_beside_a_fixed_input(1))
++	println(empty_constraint_is_not_counted())
++	rune_input_is_not_counted()
++	println(structured_block_is_not_checked())
++	println(i386_block_is_not_checked())
++	println(undefined_total)
++}
+diff --git a/vlib/v/types/README.md b/vlib/v/types/README.md
+index 11f88fc0..7065f34a 100644
+--- a/vlib/v/types/README.md
++++ b/vlib/v/types/README.md
+@@ -368,3 +368,23 @@ and clang 19.1.7 did on x86-64 Linux; run them again before changing one.
+   `R` those and `rsi`, `rdi` and `rbp`, and `U` (GCC only) the call-clobbered registers.
+ * The two-letter names were enumerated with both compilers, each with integer, floating, vector,
+   mask and constant operands. Those in `inline_asm_raw_other_names` never held a general register.
++
++`checker_asm_raw_pressure.v` checks that a raw amd64 block's operands and clobbers fit in the
++registers of `Q`, `R` and all 15 general-purpose registers. Its limits rest on what GCC 16.2,
++clang 24 and tcc 0.9.28rc (x86-64) did, at `-O2` unless named:
++
++* `r`, `q` and `l` fit 15 operands, 14 at `-O0`; `Q` fits 4 and `R` 7. A pinned register or a
++  clobber counts in every class that holds it: `a` with 3 `Q` fits, with 4 it does not.
++* Plain outputs share registers with inputs: 15 `=r` outputs with 15 different literal `r`
++  inputs build, 16 such literals do not. `=&r` outputs do not share.
++* GCC gives equal literals one register, also beside a fixed input with the same value
++  (`"a" (100)` and `"r" (100)`); clang does not. Neither gave a literal the register of a
++  variable with the same value, in a fixed input or an in-out output; the check still lets each
++  such register stand for one literal.
++* With `-mapxf -mapx-inline-asm-use-gpr32`, `r`, `q` and `l` fit 30 operands (GCC refuses more
++  than 30 operands), and GCC's `U` 25; `Q` and `R` stay at 4 and 7.
++* tcc fits 14 `r` operands, and 14 `R`, as it lets `R` use any register; it refuses `Q` and `U`.
++* GCC and clang accept 16 `=r` outputs in a block they drop: under `if (0)`, also at `-O0`, or at
++  `-O2` without `volatile` when no output is read. With `volatile` both refuse it.
++* GCC spreads `=abcd` outputs over the four registers and refuses a fifth. clang puts all of them in
++  the first one listed, so it accepts any number, and two of them already overwrite each other.
+diff --git a/vlib/v/types/checker_asm.v b/vlib/v/types/checker_asm.v
+index 4e8e5e0a..eaa8ca91 100644
+--- a/vlib/v/types/checker_asm.v
++++ b/vlib/v/types/checker_asm.v
+@@ -80,7 +80,9 @@ const inline_asm_arm64_operand_keywords = ['lsl', 'lsr', 'asr', 'ror', 'msl', 'u
+ 
+ // check_inline_asm_block reports the assembly diagnostics that only need the block's
+ // preserved source: unsupported operand constraints in structured `intel` blocks, and
+-// register names that were probably misspelled.
++// register names that were probably misspelled. It also reports a raw amd64 block whose
++// operands and clobbers need more registers at once than there are, which reads the integer
++// literals among the block's input operands as well.
+ fn (mut tc TypeChecker) check_inline_asm_block(id flat.NodeId, node flat.Node, source string, start int, end int) {
+ 	if start >= end {
+ 		return
+@@ -137,6 +139,11 @@ fn (mut tc TypeChecker) check_inline_asm_block(id flat.NodeId, node flat.Node, s
+ 			tc.check_inline_asm_raw_clobbers(id, node, block, start, sections, header.arch, types)
+ 		}
+ 	}
++	// The register limits hold for amd64 operands of either syntax.
++	if header.is_raw && inline_asm_att_arch_bits(header.arch) == 64 {
++		tc.check_inline_asm_raw_register_pressure(id, node, block, start, block[..open].trim_right(' \t\r\n').len,
++			sections)
++	}
+ 	if registers.len == 0 {
+ 		// Without a register table for this instruction set every name looks unknown.
+ 		return
+diff --git a/vlib/v/types/checker_asm_raw_pressure.v b/vlib/v/types/checker_asm_raw_pressure.v
+new file mode 100644
+index 00000000..145ad319
+--- /dev/null
++++ b/vlib/v/types/checker_asm_raw_pressure.v
+@@ -0,0 +1,247 @@
++module types
++
++import v.flat
++import v.token
++
++// InlineAsmRawRegisterSet is a set of amd64 general-purpose registers with a limit that the
++// register-pressure check enforces: the registers that the `Q` and the `R` constraint letters
++// allow, and all 15 general-purpose registers that an operand can use (all but `rsp`).
++struct InlineAsmRawRegisterSet {
++	registers []string
++	shown     string
++}
++
++// inline_asm_raw_pressure_sets are the sets the register-pressure check counts, smallest first.
++// Each is nested in the next, so a block over two limits is reported for the smallest set.
++const inline_asm_raw_pressure_sets = [
++	InlineAsmRawRegisterSet{
++		registers: ['rax', 'rbx', 'rcx', 'rdx']
++		shown:     'registers from `rax`, `rbx`, `rcx` and `rdx`'
++	},
++	InlineAsmRawRegisterSet{
++		registers: ['rax', 'rbx', 'rcx', 'rdx', 'rsi', 'rdi', 'rbp']
++		shown:     'registers from `rax`, `rbx`, `rcx`, `rdx`, `rsi`, `rdi` and `rbp`'
++	},
++	InlineAsmRawRegisterSet{
++		registers: inline_asm_raw_gp_registers[..]
++		shown:     'general-purpose registers other than `rsp`'
++	},
++]
++
++// InlineAsmRawPressureOperand is one operand that the register-pressure check counts: an operand
++// whose constraint allows only general-purpose registers.
++struct InlineAsmRawPressureOperand {
++	registers []string // the register families its constraint allows
++	is_output bool
++	is_early  bool // an early-clobber output (`&`)
++	is_inout  bool // an output that is also read (`+`)
++	literal   ?u64 // the value of an input bound to an integer literal
++}
++
++// inline_asm_raw_letter_registers returns the amd64 register families that one register letter
++// of an operand constraint allows. `inline_asm_raw_gpr_constraint` accepts no other letter.
++fn inline_asm_raw_letter_registers(letter u8) []string {
++	return match letter {
++		`a` { ['rax'] }
++		`b` { ['rbx'] }
++		`c` { ['rcx'] }
++		`d` { ['rdx'] }
++		`S` { ['rsi'] }
++		`D` { ['rdi'] }
++		`Q` { inline_asm_raw_pressure_sets[0].registers }
++		`R` { inline_asm_raw_pressure_sets[1].registers }
++		`r`, `q` { inline_asm_raw_gp_registers[..] }
++		else { []string{} }
++	}
++}
++
++// inline_asm_raw_pressure_registers returns the register families that an amd64 operand
++// constraint allows, or none when it allows anything else too, such as memory, a constant, a
++// matched output or a second alternative.
++fn inline_asm_raw_pressure_registers(constraint string) []string {
++	if !inline_asm_raw_gpr_constraint(constraint) {
++		return []
++	}
++	mut registers := []string{}
++	for c in constraint {
++		for register in inline_asm_raw_letter_registers(c) {
++			if register !in registers {
++				registers << register
++			}
++		}
++	}
++	return registers
++}
++
++// inline_asm_raw_int_literal_value returns the value of a V integer literal such as `5`,
++// `1_000`, `0x7f`, `0o17` or `0b101`, or none for other text. A decimal literal with a leading
++// zero is none too, so that two spellings are never taken for different values by mistake.
++fn inline_asm_raw_int_literal_value(text string) ?u64 {
++	s := text.replace('_', '').to_lower_ascii()
++	mut base := u64(10)
++	mut digits := s
++	if s.starts_with('0x') {
++		base, digits = 16, s[2..]
++	} else if s.starts_with('0o') {
++		base, digits = 8, s[2..]
++	} else if s.starts_with('0b') {
++		base, digits = 2, s[2..]
++	} else if s.len > 1 && s[0] == `0` {
++		return none
++	}
++	if digits.len == 0 {
++		return none
++	}
++	mut value := u64(0)
++	for c in digits {
++		digit := if c.is_digit() {
++			u64(c - `0`)
++		} else if c >= `a` && c <= `f` {
++			u64(c - `a` + 10)
++		} else {
++			return none
++		}
++		if digit >= base || value > (max_u64 - digit) / base {
++			return none
++		}
++		value = value * base + digit
++	}
++	return value
++}
++
++// inline_asm_raw_pressure_operands returns the operands of a raw block that the register-pressure
++// check counts, outputs first. An input bound to an integer literal carries its value.
++fn (tc &TypeChecker) inline_asm_raw_pressure_operands(node flat.Node, block string, sections []InlineAsmRange) []InlineAsmRawPressureOperand {
++	mut operands := []InlineAsmRawPressureOperand{}
++	mut child_index := 0
++	for s in 1 .. 3 {
++		if s >= sections.len {
++			break
++		}
++		is_output := s == 1
++		for io in inline_asm_ios(block, sections[s]) {
++			index := child_index
++			child_index++
++			// `inline_asm_ios` gives an empty constraint for `"" (x)` and for `(x)`; only the
++			// second is emitted with V's default constraint, `+r` for an output, `r` for an input.
++			has_constraint := io.constraint.len > 0
++				|| block[io.start..io.end].all_before('(').contains_any('"\'')
++			effective := if has_constraint {
++				io.constraint
++			} else if is_output {
++				'+r'
++			} else {
++				'r'
++			}
++			registers := inline_asm_raw_pressure_registers(effective)
++			if registers.len == 0 {
++				continue
++			}
++			mut literal := ?u64(none)
++			if !is_output {
++				// `child` gives `empty_node`, which `checked_node` refuses, past the last child.
++				if child := tc.checked_node(tc.a.child(&node, index)) {
++					if child.kind == .int_literal {
++						literal = inline_asm_raw_int_literal_value(child.value)
++					}
++				}
++			}
++			operands << InlineAsmRawPressureOperand{
++				registers: registers
++				is_output: is_output
++				is_early:  is_output && effective.contains('&')
++				is_inout:  is_output && effective.contains('+')
++				literal:   literal
++			}
++		}
++	}
++	return operands
++}
++
++// inline_asm_raw_pressure_need returns how many registers of `set` a raw block needs at once, in
++// the larger of its two phases, and which phase that is. When the template ends, every output and
++// every clobber holds a register of its own. When it starts, so does every early-clobber output,
++// every in-out output and every fixed register of an input, and every distinct integer literal
++// that an input binds; a fixed register of an input, or a register an in-out output holds, may
++// hold the same value as one literal, so each of those may stand for one literal. A variable input
++// is not counted, as its value may equal any other's.
++// `clobbers` may repeat a register and may hold names outside `set`, such as `cc`.
++fn inline_asm_raw_pressure_need(operands []InlineAsmRawPressureOperand, clobbers []string, set []string) (int, bool) {
++	mut out_fixed := map[string]bool{}
++	mut in_fixed := map[string]bool{}
++	for register in clobbers {
++		if register in set {
++			out_fixed[register] = true
++			in_fixed[register] = true
++		}
++	}
++	mut out_class := 0
++	mut in_class := 0
++	mut sharers := 0
++	mut input_fixed := map[string]bool{}
++	mut literals := map[u64]bool{}
++	for operand in operands {
++		if !operand.registers.all(it in set) {
++			continue
++		}
++		fixed := operand.registers.len == 1
++		if operand.is_output {
++			if fixed {
++				out_fixed[operand.registers[0]] = true
++			} else {
++				out_class++
++			}
++			if operand.is_early || operand.is_inout {
++				if fixed {
++					in_fixed[operand.registers[0]] = true
++				} else {
++					in_class++
++				}
++				if !operand.is_early {
++					sharers++
++				}
++			}
++		} else if fixed {
++			in_fixed[operand.registers[0]] = true
++			input_fixed[operand.registers[0]] = true
++		} else if value := operand.literal {
++			literals[value] = true
++		}
++	}
++	sharers += input_fixed.len
++	out_need := out_fixed.len + out_class
++	in_need := in_fixed.len + in_class + if literals.len > sharers {
++		literals.len - sharers
++	} else {
++		0
++	}
++	return if in_need > out_need { in_need, false } else { out_need, true }
++}
++
++// check_inline_asm_raw_register_pressure reports a raw amd64 block whose operands and clobbers
++// need more registers of a set than it has: 4 that the `Q` constraint allows, 7 that `R` allows,
++// or 15 general-purpose registers. It counts only what no build of the block can share: see
++// inline_asm_raw_pressure_need. It is silent on an operand whose constraint also allows memory,
++// a constant or another alternative, and on `A`, `U`, `l` and braced register names. The report is
++// at the block's header, `span_end` bytes from its start.
++fn (mut tc TypeChecker) check_inline_asm_raw_register_pressure(id flat.NodeId, node flat.Node, block string, base int, span_end int, sections []InlineAsmRange) {
++	operands := tc.inline_asm_raw_pressure_operands(node, block, sections)
++	clobbers := if sections.len > 3 {
++		inline_asm_words(block, sections[3]).map(inline_asm_raw_x86_family(it.text))
++	} else {
++		[]string{}
++	}
++	for set in inline_asm_raw_pressure_sets {
++		need, at_end := inline_asm_raw_pressure_need(operands, clobbers, set.registers)
++		if need > set.registers.len {
++			what := if at_end {
++				'its outputs and clobbers'
++			} else {
++				'its inputs, early-clobber and in-out outputs, and clobbers'
++			}
++			tc.record_error_at(.compile_error, 'this raw assembly block needs ${need} ${set.shown} at once for ${what}, but there are only ${set.registers.len}',
++				id, token.new_span(node.pos.id, base, base + span_end))
++			return
++		}
++	}
++}
+diff --git a/vlib/v/types/checker_asm_raw_test.v b/vlib/v/types/checker_asm_raw_test.v
+index 78d54a8f..f487bf9f 100644
+--- a/vlib/v/types/checker_asm_raw_test.v
++++ b/vlib/v/types/checker_asm_raw_test.v
+@@ -1644,3 +1644,111 @@ fn test_lea_keeps_reads_the_address() {
+ 	assert !inline_asm_raw_lea_keeps('(si)', 'si', 16, 64)
+ 	assert inline_asm_raw_lea_keeps('(si)', 'si', 16, 32)
+ }
++
++fn test_pressure_int_literal_values() {
++	assert inline_asm_raw_int_literal_value('0') or { 1 } == 0
++	assert inline_asm_raw_int_literal_value('115') or { 0 } == 115
++	assert inline_asm_raw_int_literal_value('0x73') or { 0 } == 115
++	assert inline_asm_raw_int_literal_value('0X7_3') or { 0 } == 115
++	assert inline_asm_raw_int_literal_value('0o163') or { 0 } == 115
++	assert inline_asm_raw_int_literal_value('0b111_0011') or { 0 } == 115
++	assert inline_asm_raw_int_literal_value('1_000') or { 0 } == 1000
++	assert inline_asm_raw_int_literal_value('18446744073709551615') or { 0 } == max_u64
++	// A leading zero, a digit out of range, an empty body, an overflow or a character
++	// that is not a digit of the base is no value.
++	for text in ['010', '0x', '0b2', '0o8', '1a', '0xg', '0xZ', '0x`', '', '18446744073709551616',
++		'1.5', '-1'] {
++		assert inline_asm_raw_int_literal_value(text) == none, text
++	}
++}
++
++fn test_pressure_registers_of_constraints() {
++	assert inline_asm_raw_pressure_registers('=r').len == 15
++	assert inline_asm_raw_pressure_registers('+&q').len == 15
++	assert inline_asm_raw_pressure_registers('=Q') == ['rax', 'rbx', 'rcx', 'rdx']
++	assert inline_asm_raw_pressure_registers('R').len == 7
++	assert inline_asm_raw_pressure_registers('=a') == ['rax']
++	assert inline_asm_raw_pressure_registers('aS') == ['rax', 'rsi']
++	assert inline_asm_raw_pressure_registers('Qa') == ['rax', 'rbx', 'rcx', 'rdx']
++	// Memory, constants, matches, alternatives and the letters the check does not count.
++	for constraint in ['=rm', '=g', 'ri', '0', '[o]', '=r,m', '=A', 'U', 'l', '{rax}', '=x', '',
++		'='] {
++		assert inline_asm_raw_pressure_registers(constraint) == [], constraint
++	}
++}
++
++fn pressure_operand(constraint string, literal ?u64) InlineAsmRawPressureOperand {
++	return InlineAsmRawPressureOperand{
++		registers: inline_asm_raw_pressure_registers(constraint)
++		is_output: constraint.starts_with('=') || constraint.starts_with('+')
++		is_early:  constraint.contains('&')
++		is_inout:  constraint.starts_with('+')
++		literal:   literal
++	}
++}
++
++fn test_pressure_need_counts_each_phase() {
++	q := inline_asm_raw_pressure_sets[0].registers
++	all := inline_asm_raw_pressure_sets[2].registers
++	// Plain outputs and literal inputs share: the larger phase counts.
++	mut ops := []InlineAsmRawPressureOperand{}
++	for _ in 0 .. 3 {
++		ops << pressure_operand('=Q', none)
++	}
++	for i in 0 .. 4 {
++		ops << pressure_operand('Q', u64(i))
++	}
++	mut need, mut at_end := inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 4 && !at_end
++	// A clobber counts in both phases, once even when an output names the same register.
++	ops = [pressure_operand('=a', none), pressure_operand('=Q', none)]
++	need, at_end = inline_asm_raw_pressure_need(ops, ['rax', 'rbx'], q)
++	assert need == 3 && at_end
++	// A clobber holds its register while the inputs are read, and so does a fixed early-clobber
++	// output.
++	ops = [pressure_operand('Q', u64(1)), pressure_operand('Q', u64(2)), pressure_operand('Q',
++		u64(3))]
++	need, at_end = inline_asm_raw_pressure_need(ops, ['rax'], q)
++	assert need == 4 && !at_end
++	ops << pressure_operand('=&b', none)
++	need, at_end = inline_asm_raw_pressure_need(ops, ['rax'], q)
++	assert need == 5 && !at_end
++	// A clobber outside the set does not count.
++	ops = [pressure_operand('=a', none), pressure_operand('=Q', none)]
++	need, _ = inline_asm_raw_pressure_need(ops, ['r8'], q)
++	assert need == 2
++	// Nor does one that is no register, and a repeated one counts once.
++	need, _ = inline_asm_raw_pressure_need(ops, ['cc', 'rbx', 'memory', 'rbx'], q)
++	assert need == 3
++	// Equal literals are one value; a variable input is not counted.
++	ops = [pressure_operand('Q', u64(5)), pressure_operand('Q', u64(5)), pressure_operand('r',
++		u64(5)), pressure_operand('Q', none)]
++	need, _ = inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 1
++	// A value counts in a set when any input that carries it can only sit there.
++	ops = [pressure_operand('r', u64(6)), pressure_operand('Q', u64(6)), pressure_operand('r',
++		u64(7))]
++	need, _ = inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 1
++	// An early-clobber output stays apart from the inputs; a plain one does not.
++	ops = [pressure_operand('=&Q', none), pressure_operand('Q', u64(1)), pressure_operand('Q',
++		u64(2))]
++	need, at_end = inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 3 && !at_end
++	// A fixed input and an in-out output may each hold the value of one literal.
++	ops = [pressure_operand('a', none), pressure_operand('+Q', none), pressure_operand('Q', u64(1)),
++		pressure_operand('Q', u64(2)), pressure_operand('Q', u64(3))]
++	need, _ = inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 3
++	// An early-clobber in-out output holds no literal: it is written before the inputs are read.
++	ops = [pressure_operand('+&Q', none), pressure_operand('Q', u64(1)), pressure_operand('Q',
++		u64(2))]
++	need, _ = inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 3
++	// An operand that may sit outside the set does not count in it.
++	ops = [pressure_operand('=r', none), pressure_operand('=S', none)]
++	need, _ = inline_asm_raw_pressure_need(ops, [], q)
++	assert need == 0
++	need, _ = inline_asm_raw_pressure_need(ops, [], all)
++	assert need == 2
++}

@@ -50,5 +50,7 @@ Thumbs.db
 /reference/probes/rev183/bounded_wait
 /reference/probes/rev185/server_handshake_round2
 /reference/probes/rev186/run
+/reference/probes/rev188/mutants
+/reference/probes/rev188/sharing
 /hooks/check_scripts
 /tests/check_scripts/run
