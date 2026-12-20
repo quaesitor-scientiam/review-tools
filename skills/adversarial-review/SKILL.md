@@ -219,6 +219,11 @@ const LENSES = [
 ]
 
 const FINDINGS_SCHEMA = { type: 'object', properties: { findings: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'number' }, summary: { type: 'string' }, failure_scenario: { type: 'string' } }, required: ['file', 'summary', 'failure_scenario'] } }, set_aside: { type: 'array', items: { type: 'object', properties: { what: { type: 'string' }, why_dropped: { type: 'string' }, ran: { type: 'boolean' } }, required: ['what', 'why_dropped', 'ran'] } } }, required: ['findings', 'set_aside'] }
+const UNTRIED = { type: 'string', description: 'The exact input, state or case you did not ' +
+  'build or run, written so someone can build it without your reasoning; "none" when you ran ' +
+  'everything the suspicion needs' }
+FINDINGS_SCHEMA.properties.set_aside.items.properties.untried_input = UNTRIED
+FINDINGS_SCHEMA.properties.set_aside.items.required.push('untried_input')
 const VERDICT_SCHEMA = { type: 'object', properties: { refuted: { type: 'boolean' }, reasoning: { type: 'string' } }, required: ['refuted', 'reasoning'] }
 
 phase('Find')
@@ -271,7 +276,8 @@ refuter gets the full `CONTEXT`.
 
 1. **Find** — launch one subagent per lens from Step 2, each with that lens's `CONTEXT`,
    `SET_ASIDE` and instructions, and ask for the `FINDINGS_SCHEMA` fields as JSON
-   (`findings[]` with file, line, summary, failure_scenario, plus `set_aside[]`).
+   (`findings[]` with file, line, summary, failure_scenario,
+   plus `set_aside[]` with `untried_input`).
 2. **Verify** — for every candidate, launch `REFUTERS_PER_FINDING` subagents with the refuter
    prompt from the script, asking for `{ refuted, reasoning }`. A finding survives when at most
    half of the refuters **that returned a verdict** refuted it (`v.length > 0 &&
@@ -308,7 +314,12 @@ suspicions that no finder reported, with the reason each was dropped. They are n
 are not reported as such. Go through all of them: drop one only where the reason was run (`ran` is
 the finder's word for it, so read what it ran) or is shown by a line you open now; run the others
 on base and on head yourself, or put them to the user. Each ends in the "Written doubts" artifact
-of the next `/vreview` pass (its hard rule 5). Missed on vlang/v#31848 (maintainer review,
+of the next `/vreview` pass (its hard rule 5). Each entry has `untried_input` (rev 187):
+the input the finder did not build, or "none". Hand on the
+entry whole, never its last sentence: "I did not craft keys" has more than one reading, and a pass
+given the sentence alone ran the wrong one. A thin `untried_input` (no input a reader could build)
+is an open doubt and goes to the user.
+Missed on vlang/v#31848 (maintainer review,
 2026-11-25): two agents of round 8 (2026-11-14) had noticed that any lock error reads as "locked"
 and left it out of their output, one because "builds would fail on those filesystems anyway", one
 because it is "a rare case I can't easily test". The first reason is false, and a short

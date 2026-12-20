@@ -1,0 +1,2 @@
+node run of the schema lines of skills/adversarial-review/SKILL.md (lines 221-225): item schema of set_aside
+{"type":"object","properties":{"what":{"type":"string"},"why_dropped":{"type":"string"},"ran":{"type":"boolean"},"untried_input":{"type":"string","description":"The exact input, state or case you did not build or run, written so someone can build it without your reasoning; \"none\" when you ran everything the suspicion needs"}},"required":["what","why_dropped","ran","untried_input"]}

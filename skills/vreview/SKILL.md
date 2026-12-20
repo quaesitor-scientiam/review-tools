@@ -252,6 +252,18 @@ memory, because memory does not sync.
      The reason is a claim like any other: "not a regression" is settled by a run of base, "it
      fails there anyway" by a run of the thing said to fail, "can't be tested" by trying to force
      it. A dropped candidate whose reason was never run goes back on the list, whoever dropped it.
+     **A reason that names what was not tried is the doubt itself (rev 187).**
+     Each `set_aside` entry of an adversarial round has `untried_input`, the input the finder
+     did not build. Every one that is not "none" is built and run on base and on head, and the
+     result goes beside the entry, which is copied whole into the artifact.
+     One too thin to build from ("rare", "edge case") goes to the user as an open doubt. For notes
+     that have no such field, add
+     `|(did|does|was) not (craft|try|build|run|test|measure|check|force)` and
+     `|never (crafted|tried|tested|run|measured)` to the search above and run each line it lists.
+     Missed on vlang/v branch `claude/quic-linear-key-share-check` (adversarial round 1,
+     2026-12-19): a finder dropped a suspicion with "I did not craft keys", after a run with
+     ordinary inputs, and the search did not list it; building the input settled it
+     (`output_search_pattern.txt`). A blind pass given only that sentence built a different input.
      The artifact names the files read. Missed on vlang/v#31848 (maintainer review, 2026-11-25):
      the notes of a pass on 2026-11-15 said "any v_filelock_lock failure (ENOLCK too) reads as
      busy ... Builds on such a filesystem fail anyway. Not a regression; possible limit", which is
@@ -822,7 +834,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
       Since rev 185 also one row per changed line for the likely wrong value of the same type, and
       one per limit for each neighbour `vprobe` plants or leaves to the hand
-- [ ] Chosen values (Angle J, rev 185): <per place that picks one entry: each list it is drawn from,
+- [ ] Chosen values (Angle J, rev 185): <per place that picks one entry (a ranked `if` chain too):
+      each list it is drawn from,
       that list's first entry planted, the test that fails> (or "no changed line picks one entry out
       of several")
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
@@ -4710,6 +4723,16 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   of 3 refuters): `common[0]` as `alpn_protocols[0]`, the server's first protocol
   whether or not the client offers it, passed all three new test files, and so did the same swap in
   the message that carries the answer. Every test negotiated the server's first protocol.
+  **A choice by priority is a place that picks one entry (rev 187).** An `if` chain over ranked
+  candidates (a preferred group, the first version both sides support) picks one out of several as
+  much as a read of the first entry does, and none of the shapes above names it. Each such chain
+  gets a row in "Chosen values": the candidates in rank order, and the first two swapped in the
+  code. The test that fails offers both candidates and expects the first-ranked one;
+  a test that offers one candidate passes both orders. Missed on vlang/v branch
+  `claude/quic-linear-key-share-check` (adversarial round 1, 2026-12-19, 3 of 3 refuters): the
+  server preferred X25519 and fell back to secp256r1; swapping the two in the share choice and
+  in the group it asks for passed every test, because none offered both
+  (`output_priority_mutants.txt`).
 - **A limit is tested on both sides, one step away (rev 185).** For each comparison with a number
   or a length the diff adds or changes, a test sends the value one below and one above; where one
   value alone is right (a field of fixed length), both are refused. For each end of a slice and each

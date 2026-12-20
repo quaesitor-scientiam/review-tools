@@ -1,0 +1,4 @@
+none exit=0  
+swap-share-pref exit=0  
+swap-hrr-pref exit=0  
+known-fail exit=1  

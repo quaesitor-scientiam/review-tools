@@ -1,0 +1,1 @@
+|(did|does|was) not (craft|try|build|run|test|measure|check|force)|never (crafted|tried|tested|run|measured)
