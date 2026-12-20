@@ -16,7 +16,7 @@ WSL and macOS. Git is the sync mechanism; nothing is copied by hand.
 | `probes/` | `vprobe.v`, the executed probes `/vreview` hard rule 4 requires: `matrix` (base build against head build per place, kind of object and account), `race` (several copies of a command at once), `mutate` (one test run per one-line mutant, generated for the functions that changed; with `tree`, in several copies of the tree at once, with a journal a stopped run resumes from), `trace` (which inputs each caller of a function is tested with), `siblings` (which sites of one situation lack a call another site gained) and `faults` (one system call made to fail with each error code, per build, on Linux). The file's header describes the spec |
 | `hooks/` | `hooks.json` (plugin hook wiring), `require_code_review.v` (the commit gate; with `--mark` it records a review's marker), `require_trace.v` (blocks writing a scratchpad script that lacks a `trace:` or a `controls:` line), `check_reference.vsh` (the page and corpus check; the gate starts it for a commit in this repository, and the PR check runs it too), `build_trace.vsh` (builds those three into `bin/` at session start), `check_pr_rev.vsh` (the rev a PR takes; run by the PR check), `check_scripts.vsh` (no script in another language than V; run by the PR check), `check_powershell_parse.ps1`, `check_ps1_file_parse.ps1` (reference copies, wired globally) |
 | `reference/` | `code-review-reference.html` quick reference, its `code-review-misses-data.js` table data, and the `code-review-misses.md` narrative corpus |
-| `tools/` | `review_cost.v`: what `/vreview` and `/adversarial-review` runs cost, read from Claude Code session transcripts (see below). `install_answer_rules.vsh`: puts the answer rules of `global/` into a machine's `~/.claude/CLAUDE.md` (see below) |
+| `tools/` | `review_cost.v`: what `/vreview` and `/adversarial-review` runs cost, read from Claude Code session transcripts (see below). `install_answer_rules.vsh`: puts the answer rules of `global/` into a machine's `~/.claude/CLAUDE.md` (see below). `pr_comments.vsh`: runs the detectors on a GitHub pull request and posts what they find as comments on its lines (see below) |
 | `global/` | `answer-rules.md`, the standing rules for what follows a skeptical review ("a weakness you list is work to do") and for a script before it runs ("no assumed meanings", which `hooks/require_trace.v` enforces), and `answer-format.md`, the Answer Format block they belong under. `write-time-rules.md`, the section that tells a session to write a design brief before a change that adds behaviour and to load the V write-time sheet before editing a `.v` file. One copy here, installed per machine |
 
 ## The answer rules on every machine
@@ -94,6 +94,22 @@ never hold a copy of a skill's rules: that was the old setup the plugin replaced
 
 `/luna-respond` was removed on 2026-11-14: it was a placeholder for a review service that was
 never connected.
+
+## Comments on a GitHub pull request
+
+`v run tools/pr_comments.vsh [--post] <owner/repo#number | link>` runs the detectors on a pull
+request of any GitHub repository, with no AI. It needs `git`, and `gh` logged in. Without `--post`
+it prints the review and sends nothing. With it, it posts one review that neither approves nor asks
+for changes.
+
+Only one kind of row becomes a comment on a line: a doc comment that starts with another name than
+its function. On 200 pull requests of vlang/vls, v, ui and gui (2026-12-19) that gave 11 rows on 8
+of them, all of them mistakes; the other detectors' rows on added lines were mostly not, so the
+summary counts them. A pull request with no such comment gets no review. The header of the script
+says what else stops a post, and how a second run avoids posting a comment twice.
+
+A comment goes on a line only where GitHub shows the diff, so a file too big for that is left out
+and counted. Nothing of the pull request is run or checked out.
 
 ## What a review costs
 

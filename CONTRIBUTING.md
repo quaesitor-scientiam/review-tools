@@ -136,9 +136,10 @@ their own. `.github/workflows/check.yml` runs on every PR: the rev against `main
 (`hooks/check_pr_rev.vsh`), the scripts' language (`hooks/check_scripts.vsh`),
 `hooks/check_reference.vsh`, the test cases of the rev, script, reference and claims checks
 (`tests/check_pr_rev`, `tests/check_scripts`, `tests/check_reference`, `tests/check_claims`), the
-detector fixtures and the probe self-test (`tests/vprobe/run.vsh`, then its root mode as root) with
-a pinned V. It runs neither `hooks/check_claims.vsh` on the PR's rev, nor anything on Windows or
-macOS; run those by hand where they apply.
+cases of the pull request comments (`tests/pr_comments`), the detector fixtures and the probe
+self-test (`tests/vprobe/run.vsh`, then its root mode as root) with a pinned V. It runs neither
+`hooks/check_claims.vsh` on the PR's rev, nor anything on Windows or macOS; run those by hand where
+they apply.
 
 Merge one PR at a time, with a squash whose subject is the PR title. When `main` moved, rebase
 first (`git fetch origin && git rebase origin/main`), renumber if needed, and push with

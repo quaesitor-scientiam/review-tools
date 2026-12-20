@@ -153,6 +153,14 @@ folder of its own process at a scratch folder, so an installer started with no t
 reach the real file. Run as root on Linux it also covers a link that another account made. It
 needs only V and exits 1 when a check fails.
 
+## The pull request comments
+
+`v tests/pr_comments/run.vsh` builds `tools/pr_comments.vsh` and runs it on a made-up pull request.
+Nothing reaches GitHub: a small program named `gh`, first on `PATH`, answers from files and keeps
+the review it is sent, and git reads `https://github.com/` from a scratch folder. The detectors are
+the real ones. The cases cover the preview, the review that is posted, a second run, everything that
+must stop a post, odd file names, wrong arguments and the limit of 25 comments.
+
 ## The commit gate
 
 `v tests/require_code_review/run.vsh` runs the built gate (`bin/require_code_review.exe`, from
