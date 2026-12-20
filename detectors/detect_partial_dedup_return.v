@@ -50,9 +50,14 @@ fn main() {
 	mut found := 0
 	mut i := 0
 	for i < lines.len {
+		head := lines[i].trim_space()
+		// First, so that only a declaration is joined with the lines after it.
+		if !head.starts_with('fn ') && !head.starts_with('pub fn ') {
+			i++
+			continue
+		}
 		params := struct_params(signature_text(lines, i))
-		if params.len == 0 || !lines[i].trim_space().starts_with('fn ')
-			&& !lines[i].trim_space().starts_with('pub fn ') {
+		if params.len == 0 {
 			i++
 			continue
 		}
@@ -73,13 +78,14 @@ fn main() {
 // signature_text joins the line `start` with the lines after it until its
 // parentheses balance, so a signature vfmt wrapped is read whole.
 fn signature_text(lines []string, start int) string {
-	mut text := code_part(lines[start])
-	mut k := start + 1
-	for k < lines.len && text.count('(') > text.count(')') {
-		text += ' ' + code_part(lines[k]).trim_space()
-		k++
+	mut parts := [code_part(lines[start])]
+	mut open := parts[0].count('(') - parts[0].count(')')
+	for k := start + 1; k < lines.len && open > 0; k++ {
+		part := code_part(lines[k]).trim_space()
+		open += part.count('(') - part.count(')')
+		parts << part
 	}
-	return text
+	return parts.join(' ')
 }
 
 // struct_params returns the names of parameters whose type is a plain struct

@@ -106,10 +106,24 @@ fn is_word_byte(c u8) bool {
 	return c.is_letter() || c.is_digit() || c == `_`
 }
 
+// stands_at reports whether `part` stands at byte `at` of `text`. It compares in place: a slice
+// of `text` is a copy of its rest, and one for each byte of a long text takes minutes.
+fn stands_at(text string, at int, part string) bool {
+	if at + part.len > text.len {
+		return false
+	}
+	for i in 0 .. part.len {
+		if text[at + i] != part[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // word_at gives the position behind `word` (lower case) when it stands at `at` in `lower` and
 // no letter, digit or `_` stands before it.
 fn word_at(lower string, at int, word string) ?int {
-	if !lower[at..].starts_with(word) || (at > 0 && is_word_byte(lower[at - 1])) {
+	if !stands_at(lower, at, word) || (at > 0 && is_word_byte(lower[at - 1])) {
 		return none
 	}
 	return at + word.len
@@ -158,9 +172,12 @@ fn numbers_at(text string, from int, plural bool) ([]string, int) {
 			break
 		}
 		next = skip_any(text, end, ', -–')
-		word := text[next..].all_before(' ')
-		if word in ['and', 'or', 'to'] {
-			next = skip_any(text, next + word.len, ' ')
+		for word in ['and', 'or', 'to'] {
+			after := next + word.len
+			if stands_at(text, next, word) && (after == text.len || text[after] == ` `) {
+				next = skip_any(text, after, ' ')
+				break
+			}
 		}
 	}
 	return numbers, end
@@ -186,10 +203,10 @@ const section_words = ['sections', 'section', 'sec.', 'appendix']
 // empty when the sign or the word stands there without a number.
 fn sections_at(text string, lower string, at int) ?([]string, int) {
 	sign := '§'
-	if text[at..].starts_with(sign) {
+	if stands_at(text, at, sign) {
 		mut from := at
 		mut signs := 0
-		for text[from..].starts_with(sign) {
+		for stands_at(text, from, sign) {
 			from += sign.len
 			signs++
 		}
@@ -207,12 +224,12 @@ fn sections_at(text string, lower string, at int) ?([]string, int) {
 // document_behind gives the RFC of `of RFC 5246` or `in [RFC5246]` at `from`: an empty string
 // when `of` names something else there, none when there is no `of` or `in` with an RFC.
 fn document_behind(lower string, from int) ?string {
-	word := lower[from..].limit(4)
-	if word !in [' of ', ' in '] {
+	of_stands := stands_at(lower, from, ' of ')
+	if !of_stands && !stands_at(lower, from, ' in ') {
 		return none
 	}
-	name, _ := rfc_at(lower, skip_any(lower, from + word.len, '[')) or {
-		if word == ' of ' {
+	name, _ := rfc_at(lower, skip_any(lower, from + ' of '.len, '[')) or {
+		if of_stands {
 			return ''
 		}
 		return none
@@ -267,8 +284,13 @@ fn rows_of(lines []string, markdown bool, hash bool) []Row {
 	for unit in units_of(lines, markdown, hash) {
 		citations := citations_of(unit.text)
 		mut from := 0
+		mut next := 0
 		for end in sentence_ends(unit.text) {
-			inside := citations.filter(it.at >= from && it.at < end)
+			first := next
+			for next < citations.len && citations[next].at < end {
+				next++
+			}
+			inside := citations[first..next].clone()
 			sections := inside.filter(it.section != '')
 			for c in inside {
 				if c.section == '' && sections.any(it.document == c.document) {
@@ -318,13 +340,15 @@ fn main() {
 	}
 	markdown := file.ends_with('.md')
 	hash := ['.yml', '.yaml', '.sh'].any(file.ends_with(it))
-	mut old := []string{}
+	mut old := map[string]bool{}
 	if base != '' {
 		base_lines := os.read_lines(base) or {
 			eprintln('cannot read ${base}')
 			exit(2)
 		}
-		old = rows_of(base_lines, markdown, hash).map(it.key())
+		for row in rows_of(base_lines, markdown, hash) {
+			old[row.key()] = true
+		}
 	}
 	rows := rows_of(lines, markdown, hash).filter(it.key() !in old)
 	if rows.len == 0 {

@@ -48,33 +48,26 @@ fn main() {
 	m := new_matcher(pat)
 	println("=== sibling-arm scan: ${file}  pattern='${pat}' ===")
 
-	mut hit_lines := []int{}
+	mut hits := 0
+	// The `match` lines that are the last one before a hit, in file order: each once.
+	mut match_lines := []int{}
+	mut above := 0
 	for i, l in lines {
 		if m.is_match(l) {
-			hit_lines << i + 1
+			hits++
+			if above > 0 && (match_lines.len == 0 || match_lines.last() != above) {
+				match_lines << above
+			}
+		}
+		if is_match_line(l) {
+			above = i + 1
 		}
 	}
-	if hit_lines.len == 0 {
+	if hits == 0 {
 		println("(no lines matching '${pat}' found)")
 		exit(0)
 	}
-	mut processed := map[int]bool{}
-	for hit in hit_lines {
-		mut match_line := 0
-		for i := hit - 1; i >= 1; i-- {
-			if is_match_line(lines[i - 1]) {
-				match_line = i
-				break
-			}
-		}
-		if match_line == 0 {
-			continue
-		}
-		if match_line in processed {
-			continue
-		}
-		processed[match_line] = true
-
+	for match_line in match_lines {
 		match_sig := lines[match_line - 1].trim_left(ws)
 		println('')
 		println('Match block at line ${match_line} : ${match_sig}')
