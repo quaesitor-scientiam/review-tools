@@ -12,7 +12,7 @@
 //     detect_x <file> <base_copy_or_empty>
 //
 // Usage:
-//   v run detectors/run_detectors.v [--base <rev>] [--at <rev>] [file.v ...]
+//   v run detectors/run_detectors.v [--base <rev>] [--at <rev>] [--limit <n>] [file.v ...]
 //
 //   file.v ...   target files (repo-relative or absolute; Windows separators and
 //                CRLF-polluted args are normalised). With no files, the target
@@ -37,6 +37,8 @@
 //                (and cmd/tools/vtest-self.v) at <rev> into a temp tree that
 //                mirrors the repo layout, and scans there.
 //   --only <s>   run only detectors whose name contains <s> (debug aid).
+//   --limit <n>  seconds one detector may take on one target (default 60, at most 86400).
+//                One still running then is ended and gave no verdict.
 //
 // Environment: DETECT_V names the V compiler used for the detectors (default: `v` on
 // PATH, then the target repo's own ./v or v.exe). Run from inside the
@@ -47,13 +49,14 @@
 // Exit: 0 if no detector flagged; 1 if any detector exited 1 (candidates to
 // review — for enumerate-and-verify detectors that is not automatically a bug);
 // 2 on usage/environment errors, and when a detector the run needs could not be built
-// or ended with any other exit: the rest still run and print, and the summary line
-// names those that gave no verdict.
+// or ended with any other exit, or ran past the limit: the rest still run and print, and
+// the summary line names those that gave no verdict.
 module main
 
 import os
 import crypto.rand
 import crypto.sha256
+import time
 
 // Manifest: detector stem -> space-separated basename globs (one `*` each)
 // the detector applies to. A detector runs once per matching target file.
@@ -132,9 +135,29 @@ mut:
 	vexe      string
 	bins      map[string]string
 	unbuilt   []string
+	limit_s   int = 60
 }
 
+// Verdict is how one run of a detector ended. With `late` it was ended at the limit, and `code`
+// and `out` say nothing.
+struct Verdict {
+	code int
+	out  string
+	late bool
+}
+
+// start_one as the first argument, followed by a command, makes this program run that command
+// and end with its output and exit code. Only `run_detector` on Windows starts it so.
+const start_one = '--start-one'
+
 fn main() {
+	$if windows {
+		if os.args.len > 2 && os.args[1] == start_one {
+			res := os.exec(os.args[2..])
+			print(res.output)
+			exit(res.exit_code)
+		}
+	}
 	mut c := Ctx{}
 	mut args := []string{}
 	mut i := 1
@@ -153,6 +176,10 @@ fn main() {
 				i++
 				c.only = os.args[i] or { usage_error('--only needs a regex') }
 			}
+			'--limit' {
+				i++
+				c.limit_s = limit_of(os.args[i] or { '' })
+			}
 			'-h', '--help' {
 				println(usage_text())
 				exit(0)
@@ -164,6 +191,8 @@ fn main() {
 					c.at_rev = a['--at='.len..]
 				} else if a.starts_with('--only=') {
 					c.only = a['--only='.len..]
+				} else if a.starts_with('--limit=') {
+					c.limit_s = limit_of(a['--limit='.len..])
 				} else if a.starts_with('-') {
 					usage_error('unknown option ${a}')
 				} else {
@@ -310,6 +339,7 @@ fn main() {
 	mut flagged := 0
 	mut ran := 0
 	mut errored := []string{}
+	mut late := []string{}
 	mut skipped_all := true
 	suffix := if c.at_rev != '' { ' @ ${c.at_rev}' } else { '' }
 	mut base_label := if c.base_rev != '' { c.base_rev } else { 'none' }
@@ -335,9 +365,15 @@ fn main() {
 			bin := c.bins[det] or { continue }
 			skipped_all = false
 			base := c.base_copy[f] or { '' }
-			res := os.exec([bin, f, base])
+			res := run_detector([bin, f, base], c.limit_s * time.second)
 			ran++
-			out := res.output.trim_right('\r\n')
+			label := det + '.v'
+			if res.late {
+				println('  [LATE] ${label:-46} ended after ${c.limit_s} s, no verdict')
+				late << '${det} on ${f}'
+				continue
+			}
+			out := res.out.trim_right('\r\n')
 			mut last := ''
 			for l in out.split_into_lines().reverse() {
 				if l.trim_space() != '' {
@@ -345,8 +381,7 @@ fn main() {
 					break
 				}
 			}
-			label := det + '.v'
-			match res.exit_code {
+			match res.code {
 				0 {
 					println('  [ OK ] ${label:-46} ${last}')
 				}
@@ -358,7 +393,7 @@ fn main() {
 					flagged++
 				}
 				else {
-					println('  [ERR${res.exit_code}] ${label:-45} ${last}')
+					println('  [ERR${res.code}] ${label:-45} ${last}')
 					if det !in errored {
 						errored << det
 					}
@@ -375,6 +410,9 @@ fn main() {
 	}
 	if errored.len > 0 {
 		no_verdict += ', ${errored.len} ended in error: ${errored.join(', ')}'
+	}
+	if late.len > 0 {
+		no_verdict += ', ${late.len} ended at the ${c.limit_s} s limit: ${late.join(', ')}'
 	}
 	println('=== summary: ${ran} detector runs, ${flagged} flagged${no_verdict} ===')
 	if no_verdict != '' {
@@ -488,6 +526,92 @@ fn usage_text() string {
 fn usage_error(msg string) {
 	eprintln('run_detectors: ${msg}')
 	exit(2)
+}
+
+// limit_of reads the value of --limit: whole seconds, from 1 to 86400. Anything else is a
+// usage error.
+fn limit_of(text string) int {
+	n := if text != '' && text.len <= 5 && text.bytes().all(it.is_digit()) { text.int() } else { 0 }
+	if n < 1 || n > 86400 {
+		usage_error('--limit needs a number of seconds from 1 to 86400')
+	}
+	return n
+}
+
+// read_stderr reads the stderr of `p` to its end.
+fn read_stderr(mut p os.Process) string {
+	return p.stderr_slurp()
+}
+
+// read_all sends everything `p` prints to `done`, once `p` has closed its output: its stderr,
+// then its stdout, so that the last line is the detector's result when it has one.
+fn read_all(mut p os.Process, done chan string) {
+	errors := spawn read_stderr(mut p)
+	out := p.stdout_slurp()
+	done <- errors.wait() + out
+}
+
+// run_detector runs `cmd` and returns its exit code and its output, stderr included. If it
+// still runs, or its output is still open, after `limit`, the program is ended and the verdict
+// is `late`. On Windows the programs it started are ended too. Elsewhere only the detector is:
+// it stays in the process group of this run, so that whatever ends the run by its group
+// (`timeout`, Ctrl-C) still reaches the detector.
+// A program that cannot be started gives a code that is neither 0 nor 1. `os.Process` does not
+// say so itself: on Windows it ends the whole run with exit 1, so there this program starts a
+// second copy of itself, which starts `cmd` with `os.exec`; elsewhere the child prints V's
+// message and exits 1.
+fn run_detector(cmd []string, limit time.Duration) Verdict {
+	mut start := cmd.clone()
+	$if windows {
+		start.prepend([os.executable(), start_one])
+	}
+	mut p := os.new_process(start[0])
+	p.set_args(start[1..].clone())
+	$if windows {
+		p.use_pgroup = true
+	}
+	p.set_redirect_stdio()
+	watch := time.new_stopwatch()
+	p.run()
+	done := chan string{cap: 1}
+	spawn read_all(mut p, done)
+	mut out := ''
+	mut late := false
+	select {
+		out = <-done {
+		}
+		limit {
+			late = true
+		}
+	}
+	// A program can close its output and run on.
+	for !late && p.is_alive() {
+		late = watch.elapsed() >= limit
+		time.sleep(time.millisecond)
+	}
+	if late {
+		// `p` is not closed: its reader still runs when a program the detector started
+		// holds the output open.
+		$if windows {
+			p.signal_pgkill()
+		} $else {
+			p.signal_kill()
+		}
+		p.wait()
+		return Verdict{
+			late: true
+		}
+	}
+	p.wait()
+	mut code := p.code
+	p.close()
+	if code == 1 && out.starts_with('os: failed to execute "${cmd[0]}"') {
+		code = -1
+	}
+	return Verdict{
+		code: code
+		out:  out
+	}
 }
 
 // git runs git with the given arguments and returns trimmed stdout; a non-zero

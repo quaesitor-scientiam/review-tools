@@ -28,7 +28,8 @@
 //   No args: run every fixtured detector, fail for any detectors/detect_*.v that has neither
 //   a tests/ dir nor a row in tests/UNFIXTURED.md or that calls git, and run the smoke checks
 //   of detectors/run_detectors.v on throwaway repos. The smoke checks plant shell scripts and
-//   use links, a FIFO and file modes, so on Windows they are left out and the run says so.
+//   use links, a FIFO and file modes, so on Windows they are left out and the run says so; what
+//   the runner does there in its own way (windows_cases) is checked instead.
 //   FIXTURE_SMOKE_ONLY=1 with no args: skip the per-detector cases.
 //   VERBOSE=1 prints every case that passes; FIXTURE_TIMEOUT is the limit per case in
 //   seconds (60); FIXTURE_WORK names the scratch folder, which is removed at the end.
@@ -515,18 +516,24 @@ fn (s &Suite) path_without(name string, path string) string {
 // run cannot be rewritten in place. A plant that fails is a failure, never a silently real
 // build.
 fn (mut s Suite) plant(dir string, stem string, source string, line string) {
-	mut keyed := os.read_bytes(source) or {
+	f := s.cached_build(dir, stem, source) or {
 		s.bad('runner-smoke', 'could not plant: cannot read ${source}')
 		return
 	}
-	keyed << '\n${s.vid}'.bytes()
-	f := '${dir}/${stem}-${sha256.sum(keyed).hex()[..16]}'
 	os.rm(f) or {}
 	if !put(f, '#!/bin/sh\n${line}\n') {
 		s.bad('runner-smoke', 'could not plant ${f}')
 		return
 	}
 	os.chmod(f, 0o755) or { s.bad('runner-smoke', 'could not plant ${f}') }
+}
+
+// cached_build gives the path below `dir` that the runner gives its build of `source`, without
+// the `.exe` it has on Windows; none when `source` cannot be read.
+fn (s &Suite) cached_build(dir string, stem string, source string) ?string {
+	mut keyed := os.read_bytes(source) or { return none }
+	keyed << '\n${s.vid}'.bytes()
+	return '${dir}/${stem}-${sha256.sum(keyed).hex()[..16]}'
 }
 
 // count_of counts the entries of `dir` whose name starts with `prefix`.
@@ -966,6 +973,121 @@ fn (mut s Suite) runner_cases() {
 		'XDG_CACHE_HOME': '${w}/xf-${p}'
 	})
 	s.smoke('${p}/failed-detector-leaves-the-others-running', 2, flag_lp, only_le)
+	s.limit_cases(saved, lp, only_lp, only_le)
+}
+
+// limit_cases checks --limit: a detector still running at the limit is ended and named, the
+// others run, and neither its process nor a program that holds its output open keeps the run
+// waiting. It also checks what a detector that cannot be started gives.
+fn (mut s Suite) limit_cases(saved Runner, lp string, only_lp []string, only_le []string) {
+	p := 'v'
+	w := s.work
+	late_lp := '1 ended at the 1 s limit: detect_lenient_parse on vlib/x/parse.v ==='
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/xl-${p}'
+	})
+	bins := '${w}/xl-${p}/review-tools-bin'
+	// The script becomes the `sleep`, so the process id it wrote is the one to look for.
+	s.plant(bins, 'detect_lenient_parse', lp, 'echo $$ > "${w}/late-pid"\nexec sleep 300')
+	mut one := ['--limit', '1']
+	one << only_lp
+	s.smoke('${p}/late-detector-is-named-and-is-no-pass', 2, 'summary: 1 detector runs, 0 flagged, ${late_lp}',
+		one)
+	pid := (os.read_file('${w}/late-pid') or { '' }).trim_space()
+	s.check_eq('${p}/late-detector-wrote-its-id', (pid.int() > 1).str(), 'true')
+	s.check_eq('${p}/late-detector-is-ended', run(w, ['ps', '-p', pid], base_env(), s.limit).rc.str(),
+		'1')
+	mut eq := ['--limit=1']
+	eq << only_lp
+	s.smoke('${p}/limit-equals-form', 2, late_lp, eq)
+	// Each target it was late on is named.
+	s.smoke('${p}/late-on-two-targets-names-both', 2, ', 2 ended at the 1 s limit: detect_lenient_parse on vlib/x/parse.v, detect_lenient_parse on vlib/h2a/h2_a.v ===',
+		['--limit', '1', '--only', 'lenient_parse', 'vlib/x/parse.v', 'vlib/h2a/h2_a.v'])
+	// The late one runs first (the order is by name), so the other one's row comes after it.
+	s.plant('${w}/xm-${p}/review-tools-bin', 'detect_info_leak', '${root}/detectors/detect_info_leak.v',
+		'exec sleep 300')
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/xm-${p}'
+	})
+	mut others := ['--limit', '1']
+	others << only_le
+	s.smoke('${p}/late-detector-leaves-the-others-running', 2, flag_lp, others)
+	// The shell's `sleep` keeps the output open after the shell is ended.
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/xl-${p}'
+	})
+	s.plant(bins, 'detect_lenient_parse', lp, 'sleep 30\necho never')
+	watch := time.new_stopwatch()
+	s.smoke('${p}/late-detector-with-a-running-child', 2, late_lp, one)
+	s.check_eq('${p}/the-child-is-not-waited-for', (watch.elapsed() < 15 * time.second).str(),
+		'true')
+	// Without --limit a detector has more than a moment.
+	s.plant(bins, 'detect_lenient_parse', lp, 'sleep 3\nexit 1')
+	s.smoke('${p}/no-limit-given-leaves-time', 1, 'summary: 1 detector runs, 1 flagged ===',
+		only_lp)
+	// One that closes its output and runs on is late too.
+	s.plant(bins, 'detect_lenient_parse', lp, 'exec sleep 30 >&- 2>&-')
+	closed := time.new_stopwatch()
+	s.smoke('${p}/late-detector-that-closed-its-output', 2, late_lp, one)
+	s.check_eq('${p}/the-closed-one-is-not-waited-for', (closed.elapsed() < 15 * time.second).str(),
+		'true')
+	// One that cannot be started gave no verdict: exit 1 would say that it flagged.
+	for name in os.ls(bins) or { []string{} } {
+		put('${bins}/${name}', 'no program\n')
+	}
+	s.smoke('${p}/detector-that-cannot-start-is-no-flag', 2, 'summary: 1 detector runs, 0 flagged, 1 ended in error: detect_lenient_parse ===',
+		one)
+	// The section detector copied the rest of a paragraph at each of its bytes: minutes for one
+	// of this length, such as a long table.
+	long := '${s.r}/doc/long.md'
+	put(long, 'word '.repeat(130_000) + 'end. See RFC 9000 section 4.2.\n')
+	s.runner = saved
+	s.smoke('${p}/a-long-paragraph-is-read-in-time', 1, r'line 1: RFC 9000 §4\.2 \| See RFC', [
+		'--limit',
+		'20',
+		'--only',
+		'cited_sections',
+		'doc/long.md',
+	])
+	// It also went through every section of a paragraph again for each of its sentences.
+	put(long, 'The server sends it, see section 4.2 of RFC 9000.\n'.repeat(9000))
+	s.smoke('${p}/many-sections-in-one-paragraph-are-read-in-time', 1, r'RESULT: 9000 citation', [
+		'--limit',
+		'20',
+		'--only',
+		'cited_sections',
+		'doc/long.md',
+	])
+	os.rm(long) or {}
+	// The runner does not start the sibling-arms detector, which takes a pattern: it went back to
+	// the top of the file from each line that holds the pattern.
+	arms := s.bin_of('detect_sibling_arms')
+	s.check_eq('${p}/sibling-arms-is-built', s.build('${root}/detectors/detect_sibling_arms.v', arms).rc.str(),
+		'0')
+	hits := '${w}/hits.v'
+	put(hits, 'module x\n\n' + 'fn f(a int) int {\n\treturn a\n}\n\n'.repeat(12_000))
+	s.check_eq('${p}/sibling-arms-reads-many-hits-in-time', run(w, [arms, hits, 'a'], base_env(),
+		20 * time.second).rc.str(), '0')
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': '${w}/xl-${p}'
+	})
+	// One that ends in time keeps its exit code and its stderr.
+	s.plant(bins, 'detect_lenient_parse', lp, 'echo to-stdout\necho to-stderr >&2\nexit 1')
+	s.smoke('${p}/stderr-is-part-of-the-output', 1, r'\| to-stderr', one)
+	for bad in ['0', '-1', '5x', '86401', '99999999999999999999', ''] {
+		s.smoke('${p}/limit-refuses-"${bad}"', 2, '--limit needs a number of seconds', [
+			'--limit',
+			bad,
+			'vlib/x/parse.v',
+		])
+	}
+	s.smoke('${p}/limit-without-a-value', 2, '--limit needs a number of seconds', [
+		'vlib/x/parse.v',
+		'--limit',
+	])
+	mut most := ['--limit', '86400']
+	most << only_lp
+	s.smoke('${p}/limit-takes-a-day', 1, 'summary: 1 detector runs, 1 flagged ===', most)
 }
 
 // smoke_checks builds the repos and the runner and runs the smoke checks. With no compiler,
@@ -989,6 +1111,92 @@ fn (mut s Suite) smoke_checks() {
 		cmd: [bin]
 	}
 	s.runner_cases()
+}
+
+// windows_detector stands in for a detector in windows_cases: by DET_MODE it starts DET_CHILD and
+// runs on, runs on alone, or prints its arguments and flags.
+const windows_detector = r"import os
+import time
+
+fn main() {
+	mode := os.getenv('DET_MODE')
+	if mode == 'late' {
+		os.setenv('DET_MODE', 'alone', true)
+		mut p := os.new_process(os.getenv('DET_CHILD'))
+		p.run()
+	}
+	if mode != '' {
+		time.sleep(300 * time.second)
+	}
+	println('args ${os.args[1..]}')
+	eprintln('to-stderr')
+	exit(1)
+}
+"
+
+// windows_cases checks how the runner starts and ends a detector on Windows, where it goes
+// through a second copy of itself and a job object.
+fn (mut s Suite) windows_cases() {
+	bin := s.bin_of('run_detectors')
+	src := '${s.work}/stand_in.v'
+	stand_in := s.bin_of('stand_in')
+	child := s.bin_of('stand_in_child')
+	s.r = '${s.work}/windows'
+	if !put(src, windows_detector) || !put('${s.r}/a.v', 'module x\n') || !git(s.r, ['init', '-q'])
+		|| s.build('${root}/detectors/run_detectors.v', bin).rc != 0
+		|| s.build(src, stand_in).rc != 0 || !copy_to(stand_in, child) {
+		s.bad('runner-smoke/windows', 'could not build the repo, the runner or the stand-in')
+		return
+	}
+	stem := s.cached_build('${s.work}/xw/review-tools-bin', 'detect_lenient_parse', '${root}/detectors/detect_lenient_parse.v') or {
+		''
+	}
+	planted := stem + '.exe'
+	if !copy_to(stand_in, planted) {
+		s.bad('runner-smoke/windows', 'could not plant ${planted}')
+		return
+	}
+	args := ['--limit', '2', '--only', 'lenient_parse', 'a.v']
+	env := {
+		'XDG_CACHE_HOME': '${s.work}/xw'
+		'DET_CHILD':      child
+	}
+	s.runner = Runner{
+		cmd: [bin]
+		env: env
+	}
+	s.smoke('windows/arguments-and-exit-code-arrive', 1, r"\| args \['a\.v', ''\]", args)
+	s.smoke('windows/stderr-is-part-of-the-output', 1, r'\| to-stderr', args)
+	mut late := env.clone()
+	late['DET_MODE'] = 'late'
+	s.runner = Runner{
+		cmd: [bin]
+		env: late
+	}
+	s.smoke('windows/late-detector-is-named', 2, 'summary: 1 detector runs, 0 flagged, 1 ended at the 2 s limit: detect_lenient_parse on a.v ===',
+		args)
+	// Windows removes no program file that still runs.
+	s.check_eq('windows/late-detector-is-ended', removed(planted).str(), 'true')
+	s.check_eq('windows/the-program-it-started-is-ended', removed(child).str(), 'true')
+	put(planted, 'no program')
+	s.runner = Runner{
+		cmd: [bin]
+		env: env
+	}
+	s.smoke('windows/detector-that-cannot-start-is-no-flag', 2, 'summary: 1 detector runs, 0 flagged, 1 ended in error: detect_lenient_parse ===',
+		args)
+}
+
+// removed removes the file `path` and reports whether that worked within 5 seconds.
+fn removed(path string) bool {
+	for _ in 0 .. 50 {
+		os.rm(path) or {
+			time.sleep(100 * time.millisecond)
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // new_suite reads the settings from the environment and makes the scratch folder.
@@ -1051,6 +1259,7 @@ fn main_run(names []string) int {
 		if is_windows {
 			println('  [SKIP] runner-smoke: not run on Windows (the checks plant shell scripts and use links, a FIFO and file modes)')
 			s.skip++
+			s.windows_cases()
 		} else {
 			s.smoke_checks()
 		}

@@ -65,6 +65,11 @@ relative `DETECT_V` from a folder below the repo root, a PATH without `sha256sum
 `shasum` too), and a copy with a detector that
 does not compile and one whose source is gone: both are named and the run exits 2, as for a
 detector that ends in any way but exit 0 or 1.
+Since 2026-12-19 it also runs detectors that do not end, with `--limit 1`: each is ended and
+named, the others still run, and a program it started that holds the output open is not waited for.
+A detector that closes its output and runs on is ended too, and one that cannot be started counts as
+ended in error. `detect_cited_sections` must read a paragraph of 650 KB, and one with 9000 sections,
+within 20 seconds each, and `detect_sibling_arms` a file where 24000 lines hold its pattern.
 Since rev 132 it also runs with an empty `TMPDIR`, which must mean /tmp: on macOS the runner reads
 `TMPDIR` itself, since V's `os.temp_dir()` there is always /tmp. Two more cases start it from
 a subfolder with a relative `TMPDIR`, which is read from that subfolder. vprobe's self-test

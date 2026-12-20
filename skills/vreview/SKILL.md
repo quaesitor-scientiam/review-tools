@@ -868,7 +868,9 @@ rule goes unexecuted; the log is what makes that visible instead of assumed.
 nothing: fix the build, set `DETECT_V` or read the `[ERR]` row and rerun, or record each one in the
 log as not run with its error. Before rev 131 one that failed to compile was left out, one that
 crashed was counted as run, and the batch could exit 0. An empty or blank `.v` target ends 13 of
-the detectors this way: they take it as unreadable.
+the detectors this way: they take it as unreadable. `N ended at the 60 s limit: <name> on <file>`
+is the same, for a detector still running then: rerun that file with a larger `--limit`, or record
+the pair as not run.
 
 Work through every angle yourself. For each angle, surface up to 6 candidates
 (uncapped in High-risk/Regression mode — see Phase 0's Mode Selection) with
