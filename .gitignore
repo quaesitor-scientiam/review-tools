@@ -49,5 +49,6 @@ Thumbs.db
 /reference/probes/rev182/run
 /reference/probes/rev183/bounded_wait
 /reference/probes/rev185/server_handshake_round2
+/reference/probes/rev186/run
 /hooks/check_scripts
 /tests/check_scripts/run

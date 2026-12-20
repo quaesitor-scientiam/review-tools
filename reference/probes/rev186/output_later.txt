@@ -1,0 +1,43 @@
+--- C, cc
+short sum: false
+long sum: false
+--- later_translated, base c5e72cd7, C backend
+short sum: false
+long sum: false
+--- later_translated, base c5e72cd7, -native
+short sum: false
+long sum: false
+--- later_translated, head c5e72cd7, C backend
+short sum: false
+long sum: false
+--- later_translated, head c5e72cd7, -native
+short sum: false
+long sum: true
+--- later_normal, base c5e72cd7, C backend
+plain: true
+size above: false
+size below: true
+mixed sum: true
+enum equal: true
+enum cast: 4294967295
+--- later_normal, base c5e72cd7, -native
+plain: true
+size above: false
+size below: false
+mixed sum: true
+enum equal: false
+enum cast: 18446744073709551615
+--- later_normal, head c5e72cd7, C backend
+plain: true
+size above: false
+size below: true
+mixed sum: true
+enum equal: true
+enum cast: 4294967295
+--- later_normal, head c5e72cd7, -native
+plain: true
+size above: true
+size below: true
+mixed sum: false
+enum equal: false
+enum cast: 4294967295

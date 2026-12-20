@@ -1,0 +1,58 @@
+--- C, cc
+plain: false
+negated: false
+shifted: false
+rune sum: false
+narrow sum: 257
+--- translated_constants, base 53079381, C backend
+plain: false
+negated: false
+shifted: false
+rune sum: true
+narrow sum: 257
+--- translated_constants, base 53079381, -native
+plain: false
+negated: false
+shifted: false
+rune sum: true
+narrow sum: 257
+--- translated_constants, head 53079381, C backend
+plain: false
+negated: false
+shifted: false
+rune sum: true
+narrow sum: 257
+--- translated_constants, head 53079381, -native
+plain: false
+negated: true
+shifted: true
+rune sum: true
+narrow sum: 1
+--- named_constants, base 53079381, C backend
+literal: 2
+named: 720
+enum: false
+spaced: true
+difference: true
+size: true
+--- named_constants, base 53079381, -native
+literal: 258
+named: 720
+enum: false
+spaced: false
+difference: false
+size: true
+--- named_constants, head 53079381, C backend
+literal: 2
+named: 720
+enum: false
+spaced: true
+difference: true
+size: true
+--- named_constants, head 53079381, -native
+literal: 2
+named: 208
+enum: true
+spaced: false
+difference: false
+size: false
