@@ -1,0 +1,35 @@
+gcc: gcc (Debian 16.2.0-1) 16.2.0
+case                                  -O0   -O1   -O2   -O3   -Og   -Os   -Oz   
+four_outputs                          PASS  PASS  PASS  PASS  PASS  PASS  PASS  
+five_outputs                          FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_and_fixed_input_same_variable   FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+inout_and_fixed_input_other_variable  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_holding_5_and_literal_5         FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+inout_holding_5_and_int_literal_5     FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_holding_5_and_literal_6         FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_and_literal_both_2_to_the_32    FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+inout_2_to_the_32_and_next_literal    FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_of_unknown_value_and_literal_5  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+constant_then_two_equal_literals      FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+all_15_inouts                         FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+all_15_inouts_and_fixed_input_same    FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+same_variable_runs                    FAIL  RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT 
+same_variable_wrong                   FAIL  WRONG WRONG WRONG WRONG WRONG WRONG 
+clang: Ubuntu clang version 24.0.0 (++20260911085248+58c46bae2118-1~exp1~20260911085258.254)
+case                                  -O0   -O1   -O2   -O3   -Og   -Os   -Oz   
+four_outputs                          PASS  PASS  PASS  PASS  PASS  PASS  PASS  
+five_outputs                          FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_and_fixed_input_same_variable   FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+inout_and_fixed_input_other_variable  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_holding_5_and_literal_5         FAIL  FAIL  FAIL  FAIL  FAIL  PASS  PASS  
+inout_holding_5_and_int_literal_5     FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_holding_5_and_literal_6         FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_and_literal_both_2_to_the_32    FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+inout_2_to_the_32_and_next_literal    FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+inout_of_unknown_value_and_literal_5  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  FAIL  
+constant_then_two_equal_literals      FAIL  FAIL  FAIL  FAIL  FAIL  PASS  PASS  
+all_15_inouts                         FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+all_15_inouts_and_fixed_input_same    FAIL  PASS  PASS  PASS  PASS  PASS  PASS  
+same_variable_runs                    FAIL  RIGHT RIGHT RIGHT RIGHT RIGHT RIGHT 
+same_variable_wrong                   FAIL  WRONG WRONG WRONG WRONG WRONG WRONG 
+exit 0

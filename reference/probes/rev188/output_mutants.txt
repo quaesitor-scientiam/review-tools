@@ -1,0 +1,12 @@
+none                      SURVIVED                            accepts valid
+limit_off                 KILLED by err fixture               accepts valid
+index_of_the_kept_list    SURVIVED                            REFUSES valid
+index_never_advances      KILLED by err fixture               accepts valid
+output_default            SURVIVED                            accepts valid
+input_default             SURVIVED                            accepts valid
+fixed_inout_not_held      SURVIVED                            accepts valid
+one_name_of_the_target    SURVIVED                            accepts valid
+literal_before_fixed      SURVIVED                            accepts valid
+vprobe_drops_the_clause   KILLED by err fixture               accepts valid
+vprobe_drops_the_write    KILLED by checker_asm_raw_test.v    accepts valid
+exit 0

@@ -838,6 +838,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       each list it is drawn from,
       that list's first entry planted, the test that fails> (or "no changed line picks one entry out
       of several")
+- [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
+      out before Phase 1 and each row run in Phase 1
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
 - [ ] Required checks (Angle J, rev 134): <per check the project's guide or CI requires for the changed area: command, where it ran, summary line; per failing file the test, assert and message on base and head; a check not run with its reason and the user's answer> (or "none required — the guide and CI files read")
 - [ ] Exclusions declared: <what and why> (or "none — full scope covered")
@@ -3708,6 +3710,15 @@ changes:
   3 of 3 refuters): the PR text gave one exception for translated files, a literal on the left
   of an `i32`. An operand of type `int` there broke the sentence on either side; the table of
   differences had rows for that kind of file, and none for that type.
+- **A sentence is held against the rest of its paragraph (rev 188).** For each sentence that says a
+  kind of item is, or is not, treated some way (an input bound to a variable is not counted),
+  find every other sentence near it whose words also cover that item (each fixed register of an
+  input is counted). Where both cover one input, run it: one of the two is false for it, and
+  the general one gets its exception. Split each kind by the properties the code branches on before
+  you look, since both sentences are true of the input the author had in mind.
+  Missed on vlang/v PR 35178 (adversarial round 2, 2026-12-18): those two sentences stood in one
+  paragraph of the docs, and an input of constraint `"a"` bound to a variable is counted. The
+  rule above looks for a stated exception; here none was stated.
 - **Every error a changed dispatch returns is a row per kind of input (rev 163).** When the diff
   changes how input is sorted into handlers (a frame type, a message kind, a token), list every
   error the changed code returns, run one input of each kind on base and head, and write the code
@@ -3897,6 +3908,22 @@ changes:
   (`# %[x]` in the template). Missed on vlang/v PR 31407 (adversarial round 7, 2026-11-08):
   "GCC puts a narrow `A` input in `rax`" had been probed with an `rdx` clobber present; without
   it GCC used `%edx` at `-O2`.
+- **"No compiler does it" names the run that would have shown it (rev 188).** A sentence that
+  another tool does not do something (shares, merges, warns, reorders) rests on a probe that found
+  nothing, and a probe finds nothing also when it could not. Its ledger row holds three things: a
+  control in which the same probe does see the effect, or sees a close relative of it; every
+  optimization level, `-O0` to `-O3` and also `-Og`, `-Os` and `-Oz`; and the input in which the
+  tool can know what the effect needs: the two values written as one constant in the function,
+  not only passed in, once small and once too large for 32 bits, and both of one width (a C
+  literal `5` is an `int`: beside a 64-bit variable it shares in no build). Where one build does
+  it, the sentence names the build. A record that gives only the answer, without the program and
+  the levels, supports no sentence: run it again.
+  Missed on vlang/v PR 35178 (adversarial round 1, 2026-12-18): a README said that neither GCC nor
+  clang gave a literal the register of a variable with the same value. GCC does, for an in-out
+  output that starts as that constant, from `-O1` up; when the value comes from memory it does
+  not, at any level. clang does too: for 5 at `-Os` and `-Oz` only, for 2 to the 32 from `-O1` up.
+  The first record of this rev tried 5 up to `-O3` and said "clang at no level", the second
+  added the levels and said "for size only" (`output_sharing.txt`).
 - **A claim about what happens to an object later is traced through the rest of the run (rev
   107).** When a message, help line or doc sentence says what becomes of an object after the
   current step ("left for a later wipe", "kept from then on", "retried next time", "left as it
@@ -4733,6 +4760,30 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   server preferred X25519 and fell back to secp256r1; swapping the two in the share choice and
   in the group it asks for passed every test, because none offered both
   (`output_priority_mutants.txt`).
+- **The properties of one record are crossed (rev 188).** Where code reads several properties of
+  one item (its direction, fixed or not, bound to a literal or not), each pair of values that can
+  hold at once is a row with a test that sends that pair. A test of each property alone passes when
+  a branch looks at the wrong one first. For each `if`/`else if` whose conditions can both be true,
+  plant by hand the second test ahead of the first (`fixed && literal == none` for `fixed`); for
+  each branch nested in another, plant it open to one of the outer condition's cases only
+  (`is_early` where the outer one is `is_early || is_inout`). `vprobe` drops a clause or a write,
+  and a test of another case kills that; it plants neither of these.
+  Missed on vlang/v PR 35178 (adversarial rounds 1 and 2, 2026-12-18): no test had an in-out output
+  fixed to one register, nor a fixed input bound to a literal, and both planted bugs passed every
+  test (`output_mutants.txt`).
+- **A value the code fills in has a test that tells it from its neighbour (rev 188).** For each
+  default the change gives a missing part (no constraint, no name, no option), plant the nearest
+  value that is also valid (`=r` for `+r`, nothing for `r`). The test that fails leaves the part
+  out, and sits where the two give different answers: at the limit, not below it.
+  Missed in the same round 1: both defaults of an operand without a constraint passed every test
+  when changed, although the docs say that such an operand is counted.
+- **A helper that takes several names is swapped for one name at each new call (rev 188).** For
+  each function called in a condition the change adds, read which spellings it accepts. When a
+  new condition asks a helper that accepts synonyms (`amd64`, `x64`, `x86_64`), plant an equality
+  with the commonest name at that call. The test that fails uses another name. That the
+  other names work when you try them is no answer: the row asks for the test. The helper's own
+  tests do not count, and nor does another caller's: they pass with this call wrong.
+  Missed in the same round 1: no fixture row was spelled `x64` or `x86_64`.
 - **A limit is tested on both sides, one step away (rev 185).** For each comparison with a number
   or a length the diff adds or changes, a test sends the value one below and one above; where one
   value alone is right (a field of fixed length), both are refused. For each end of a slice and each
@@ -5499,6 +5550,15 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   scanner defect, and an inventory built from conditions never lists it, because it is not a
   condition. Missed on vlang/v PR 31981 (adversarial round 8, 2026-11-09): deleting the scan
   after a call's `)` passed every test; `@[foo(x): skip]` fails under that mutant.
+- **An index kept beside a filtered list is tested past a skipped item (rev 188).** When a loop
+  counts every item and keeps only some, the position of an item and its place among the kept ones
+  are two numbers that are equal until the first skip. Plant the one for the other wherever either
+  is used (`kept.len` for `index`), and write a test with a skipped item ahead of the one whose
+  looked-up value decides the result. Deleting the advance is the mutant above and does not stand
+  in for this one: it gives every item the first position, which ordinary tests notice.
+  Missed on vlang/v PR 35178 (adversarial round 1, 2026-12-18): operands whose constraint allows
+  memory or a constant are skipped, literals are looked up by position, and no test had a skipped
+  operand before a literal. The wrong index would have refused valid code.
 - **Build the mutation inventory from the diff, not from the function under review (rev
   104).** Generate the candidate list, then give every hit a row:
 
@@ -5864,6 +5924,27 @@ For every diff that adds or widens a rejection:
   variable named `dx`, and `rolb (rbx), 32` on i386, where `rbx` is a symbol. The blind pass of
   this rev found both.
 
+- **A count of things the tool must keep apart is tried for every pair (rev 188).** A check that
+  adds up what an input needs (registers, slots, descriptors) and refuses a total over the limit
+  claims, for each two kinds of item it adds, that they never share one. List the kinds the code
+  adds (each counter and each set it fills is one), write every pair, a kind with itself included,
+  and build for each pair a block that is one over the limit and fits only if the two share.
+  Give the two the same variable first, then two variables, then one constant, always of one
+  width. Two variables alone settle nothing: they hold different values. Fill the smallest class
+  the check knows, not the largest: with all 15 general registers in use GCC refuses a pair that
+  it lets share among the four of `Q` (`output_sharing.txt`). Run each with every
+  implementation of the tool and at every optimization level, `-O0` to `-O3`, `-Og`, `-Os` and
+  `-Oz`: the check may refuse only what all of them refuse. A pair that shares in one build and
+  that the code adds up is a false rejection. An allowance the code already has for one pair (a
+  literal may equal a fixed input) is a reason to run the others, not a sign that they were
+  considered. The rows go into the acceptance-regression table, one per pair.
+  Missed on vlang/v PR 35178 (adversarial round 1, 2026-12-18, reported by 3 finders): the
+  register check let a literal share with a fixed input and with an in-out output, and added the
+  last two to each other. GCC and clang give four `"+Q"` outputs and the input `"a" (a)` of the
+  first one's variable four registers from `-O1` up, so working code was refused
+  (`output_sharing.txt`). A fixture had that pair with another variable as the input, which both
+  compilers refuse, and so it looked settled.
+
 **Artifact: acceptance-regression table.** One row per vocabulary entry, never
 several entries in a row: `entry — where the old code accepts it (file:line) — valid
 program exercising it — old build result — new build result — disposition (pass /
@@ -6103,6 +6184,29 @@ Negative evidence / skipped areas:
 
 Absence-search checklist:
 <requirement/check/path — present (file:line) or GAP — fixed/logged> (or "none applicable to this diff")
+
+Rows by hand (Angles I, J and K, rev 188). All seven lines are required. Each starts with its
+list; "none" says what was searched. SURVIVED, GAP and "false" are findings:
+1. sentences: <each sentence that says a kind of item is or is not treated some way: n. Per pair
+   that covers one input: both sentences quoted — that input — its run — which one is false for it>
+2. "another tool does not": <every sentence of the diff that says so, one row each, quoted; a row
+   for one sentence does not cover the next one — the control that shows the effect — levels run —
+   a small and a large value, both sides of one width — result>
+3. pairs of properties: <each `if`/`else if` chain and nested `if` that reads them, its conditions
+   copied here — the properties — every pair that can hold at once — the test line that sends it, or
+   GAP — per chain, each later condition planted ahead of the one before it; per nested `if`, open
+   to one case — the test that failed, or SURVIVED>
+4. defaults: <each value filled in for a missing part — the neighbour planted — the test that
+   failed, or SURVIVED>
+5. several names: <every function called in a condition the diff adds or changes, its body read: the
+   spellings it accepts; per one that takes several: the test line that sends another name through
+   this call, or GAP — one name planted at the call: the test that failed, or SURVIVED>
+6. index beside a filtered list: <each position used for a lookup — the kept list's length planted —
+   the test that failed, or SURVIVED>
+7. pairs counted: <the kinds the check adds up — every pair, a kind with itself included — same
+   variable, two variables, one constant: shared in any build? — still added up (= finding)>. The
+   same-variable build is run for every pair that can be written so, in the smallest class. No
+   reason replaces it, "that kind is not counted" included: a pair without it is a GAP
 
 Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —

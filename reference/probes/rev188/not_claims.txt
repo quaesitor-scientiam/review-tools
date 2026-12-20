@@ -1,0 +1,5 @@
+x64	a name V accepts for amd64, not a value
+x86_64	a name V accepts for amd64, not a value
+reference/probes/rev188	the folder of these files
+fixed && literal == none	the text of a planted bug (literal_before_fixed)
+is_early || is_inout	the condition a planted bug changes (fixed_inout_not_held)
