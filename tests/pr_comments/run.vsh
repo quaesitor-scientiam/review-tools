@@ -277,6 +277,148 @@ blind := t.start('--post', 'o/r#7')
 t.check('when the comments left before cannot be read', blind.exit_code == 1 && t.posted() == none,
 	'exit ${blind.exit_code}: ${blind.output}')
 
+println('findings of /vreview')
+// findings_file writes a findings file for the pull request at `head` and gives its path.
+findings_file := fn [t] (name string, head string, rows []string) string {
+	path := t.work + '/' + name + '.json'
+	put(path, '{"repo":"o/r","number":7,"head":"${head}","findings":[${rows.join(',')}]}')
+	return path
+}
+// finding is one entry of a findings file.
+finding := fn (verdict string, path string, line string, summary string) string {
+	return '{"verdict":"${verdict}","path":${json2.encode(path)},"line":${line},"summary":${json2.encode(summary)},"scenario":"x is 0, then y"}'
+}
+// x.v of the pull request: line 1 is outside the diff, 3 is context, 7 and 11 are added.
+rows := [
+	finding('CONFIRMED', 'x.v', '11', 'the second frame is lost'),
+	finding('CONFIRMED', 'x.v', '3', 'old is called twice'),
+	finding('CONFIRMED', 'x.v', '1', 'outside the diff'),
+	finding('CONFIRMED', 'z.v', '4', 'in a file the pull request does not change'),
+	finding('CONFIRMED', 'x.v', '0', 'about no line'),
+	finding('PLAUSIBLE', 'x.v', '7', 'maybe read twice'),
+]
+mixed := findings_file('mixed', t.head, rows)
+t.answers([x_entry])
+with_findings := t.start('--post', '--findings', mixed, 'o/r#7')
+sent_f := t.posted() or { map[string]json2.Any{} }
+got := (sent_f['comments'] or { json2.Any([]json2.Any{}) }).as_array().map(it.as_map())
+t.check('confirmed findings on lines GitHub shows go first, then the detectors', with_findings.exit_code == 0
+	&& got.map(text_at(it, 'line')) == ['11', '3', '7', '11'], 'exit ${with_findings.exit_code}: ${got.map(text_at(it, 'line'))} ${with_findings.output}')
+f_body := if got.len > 0 { text_at(got[0], 'body') } else { '' }
+t.check('a finding comment has its verdict, place, summary and scenario', f_body.starts_with('**[CONFIRMED]** `x.v:11` — the second frame is lost\n> Scenario: x is 0, then y\n')
+	&& f_body.contains(marker), f_body)
+summary_f := text_at(sent_f, 'body')
+t.check('the other findings are listed in the summary', summary_f.contains('2 confirmed on lines, 3 confirmed elsewhere, 1 plausible')
+	&& summary_f.contains('**[CONFIRMED]** `x.v:1` — outside the diff')
+	&& summary_f.contains('**[CONFIRMED]** `z.v:4` — in a file')
+	&& summary_f.contains('**[CONFIRMED]** `x.v` — about no line')
+	&& summary_f.contains('**[PLAUSIBLE]** `x.v:7` — maybe read twice')
+	&& !summary_f.contains('the second frame is lost'), summary_f)
+// The second run: the summaries are worded otherwise, and both finding comments were left before.
+reworded := findings_file('reworded', t.head, [
+	finding('CONFIRMED', 'x.v', '11', 'frame two goes missing'),
+	finding('CONFIRMED', 'x.v', '3', 'old runs two times'),
+])
+t.answers([x_entry])
+t.answer('${pull}/comments?per_page=100&page=1', '[' + got[..2].map('{"user":{"login":"me"},"body":${json2.encode(text_at(it, 'body'))}}').join(',') + ']')
+re_run := t.start('--post', '--findings', reworded, 'o/r#7')
+re_sent := (t.posted() or { map[string]json2.Any{} })['comments'] or { json2.Any([]json2.Any{}) }
+t.check('a finding worded otherwise is not posted again', re_sent.as_array().map(text_at(it.as_map(), 'line')) == [
+	'7',
+	'11',
+]
+	&& re_run.output.contains('Already commented on earlier: 2'), '${re_sent} ${re_run.output}')
+// Text of a finding that GitHub would turn into a mention or a link stays inside code.
+loud := findings_file('loud', t.head, [
+	finding('CONFIRMED', 'x.v', '11', '@octocat breaks #12 and GH-3, see https://github.com/o/r/issues/1 and `kept @here` \u001b[31m'),
+])
+t.answers([x_entry])
+t.start('--post', '--findings', loud, 'o/r#7')
+loud_body := text_at(((t.posted() or { map[string]json2.Any{} })['comments'] or { json2.Any([]json2.Any{}) }).as_array()[0] or { json2.Any('') }.as_map(), 'body')
+t.check('mentions and references in a finding are put in code', loud_body.contains('`@octocat` breaks `#12` and `GH-3,` see `https://github.com/o/r/issues/1` and `kept @here` `?[31m`')
+	&& !loud_body.contains('\x1b'), loud_body)
+// Plain words stay text. Code spans stay, also with a word at their end, and what is glued to one
+// goes into code with it. A backtick that opens no code span must not pair with an added one.
+words := findings_file('words', t.head, [
+	finding('CONFIRMED', 'x.v', '11', 'see vlang/v/issues/1, www.a.b, (it\'s well-known) "12" — né: f() @a`b c`, `d`s.'),
+	finding('CONFIRMED', 'x.v', '7', 'an unclosed ` then @octocat'),
+	finding('CONFIRMED', 'x.v', '3', 'a ``b ```@octocat `'),
+])
+t.answers([x_entry])
+t.start('--post', '--findings', words, 'o/r#7')
+word_bodies := ((t.posted() or { map[string]json2.Any{} })['comments'] or { json2.Any([]json2.Any{}) }).as_array().map(text_at(it.as_map(), 'body'))
+t.check('only plain words of a finding are text', (word_bodies[0] or { '' }).contains(' — see `vlang/v/issues/1,` `www.a.b,` (it\'s well-known) "12" — né: `f()` ``@a`b c`,`` `d`s.\n'),
+	'${word_bodies}')
+t.check('a stray backtick is put in code', (word_bodies[1] or { '' }).contains(' — an unclosed `` ` `` then `@octocat`\n'),
+	'${word_bodies}')
+t.check('a longer run of backticks closes no code span', (word_bodies[2] or { '' }).contains(' — a ``` ``b ``` ```` ```@octocat ```` `` ` ``\n'),
+	'${word_bodies}')
+// GitHub links seven or more digits of a commit's hash, digits only and letters only included.
+hashes := findings_file('hashes', t.head, [
+	finding('CONFIRMED', 'x.v', '11', 'since 4404478, eeeeedb. and re-eeeeedb but 440447 facade of decade-faced'),
+])
+t.answers([x_entry])
+t.start('--post', '--findings', hashes, 'o/r#7')
+hash_body := text_at(((t.posted() or { map[string]json2.Any{} })['comments'] or { json2.Any([]json2.Any{}) }).as_array()[0] or { json2.Any('') }.as_map(), 'body')
+t.check('what may be the hash of a commit is put in code', hash_body.contains(' — since `4404478,` `eeeeedb.` and `re-eeeeedb` but 440447 facade of decade-faced\n'),
+	hash_body)
+// GitHub does not show a comment or a tag in prose, so `Array<T>` would lose its `<T>`.
+html := findings_file('html', t.head, [
+	finding('CONFIRMED', 'x.v', '11', 'first <!-- second --> Array<T> and `kept <i>` a > b'),
+])
+t.answers([x_entry])
+t.start('--post', '--findings', html, 'o/r#7')
+html_body := text_at(((t.posted() or { map[string]json2.Any{} })['comments'] or { json2.Any([]json2.Any{}) }).as_array()[0] or { json2.Any('') }.as_map(), 'body')
+t.check('HTML in a finding is put in code', html_body.contains(' — first `<!--` second `-->` `Array<T>` and `kept <i>` a `>` b\n'),
+	html_body)
+// A backtick after a backslash opens no code span on GitHub, and a file name may hold line breaks.
+escaped := findings_file('escaped', t.head, [
+	finding('CONFIRMED', 'x.v', '11', 'a \\`@octocat\\` b'),
+	finding('CONFIRMED', 'x\n\n@octocat.v', '1', 'odd name'),
+])
+t.answers([x_entry, file_entry('x\n\n@octocat.v', 'added', '@@ -0,0 +1 @@\n+a')])
+t.start('--post', '--findings', escaped, 'o/r#7')
+esc_sent := t.posted() or { map[string]json2.Any{} }
+esc_bodies := (esc_sent['comments'] or { json2.Any([]json2.Any{}) }).as_array().map(text_at(it.as_map(), 'body'))
+t.check('a mention between escaped backticks is put in code', (esc_bodies[0] or { '' }).contains('a `` \\`@octocat\\` `` b'),
+	'${esc_bodies}')
+t.check('a file name with line breaks stays on one line', (esc_bodies[1] or { '' }).starts_with('**[CONFIRMED]** `x??@octocat.v:1` — odd name'),
+	'${esc_bodies}')
+// A finding on a file the detectors do not read.
+c_file := findings_file('c', t.head, [finding('CONFIRMED', 'main.c', '1', 'b is wrong')])
+t.answers([file_entry('main.c', 'modified', '@@ -1 +1 @@\n-a\n+b')])
+c_run := t.start('--post', '--findings', c_file, 'o/r#7')
+c_sent := (t.posted() or { map[string]json2.Any{} })['comments'] or { json2.Any([]json2.Any{}) }
+t.check('a finding on a file the detectors do not read is posted, with no detector run', c_run.exit_code == 0
+	&& c_sent.as_array().map(text_at(it.as_map(), 'path')) == ['main.c'] && !c_run.output.contains('fetching'),
+	'exit ${c_run.exit_code}: ${c_run.output}')
+plausible_only := findings_file('plausible', t.head, [finding('PLAUSIBLE', 'main.c', '1', 'b may be wrong')])
+t.answers([file_entry('main.c', 'modified', '@@ -1 +1 @@\n-a\n+b')])
+p_run := t.start('--post', '--findings', plausible_only, 'o/r#7')
+t.check('plausible findings alone post nothing', p_run.exit_code == 0 && t.posted() == none
+	&& p_run.output.contains('**[PLAUSIBLE]** `main.c:1`'), 'exit ${p_run.exit_code}: ${p_run.output}')
+// Files that must stop the run before anything is posted.
+for name, bad_file in {
+	'for another commit':            findings_file('stale', t.base, rows[..1])
+	'for another pull':              mixed.replace('mixed', 'other_pull')
+	'with an unknown verdict':       findings_file('verdict', t.head, [finding('LIKELY', 'x.v', '11', 'a')])
+	'with no summary':               findings_file('empty', t.head, [finding('CONFIRMED', 'x.v', '11', ' ')])
+	'with a line that is no number': findings_file('line', t.head, [finding('CONFIRMED', 'x.v', '"11a"', 'a')])
+	'that is not there':             t.work + '/none.json'
+	'that is no JSON':               t.work + '/gh.v'
+} {
+	if name == 'for another pull' {
+		put(bad_file, os.read_file(mixed) or { '' }.replace('"number":7', '"number":8'))
+	}
+	t.answers([x_entry])
+	res := t.start('--post', '--findings', bad_file, 'o/r#7')
+	t.check('a findings file ${name} stops the run', res.exit_code == 1 && t.posted() == none,
+		'exit ${res.exit_code}: ${res.output}')
+}
+t.check('refused: --findings with no file', t.start('o/r#7', '--findings').exit_code == 2, '')
+t.check('refused: two findings files', t.start('--findings', mixed, '--findings', mixed, 'o/r#7').exit_code == 2,
+	'')
+
 println('files')
 t.answers([file_entry('x.v', 'modified', ''), file_entry('gone.v', 'removed', '@@ -1 +0,0 @@\n-a'),
 	file_entry('../x.v', 'added', '@@ -0,0 +1 @@\n+a'),
@@ -312,6 +454,25 @@ t.start('--post', 'o/r#7')
 lot := t.posted() or { map[string]json2.Any{} }
 t.check('at most 25 comments, and the rest is counted', (lot['comments'] or { json2.Any('') }).as_array().len == 25
 	&& text_at(lot, 'body').contains('over the limit of 25 comments: 5'), text_at(lot, 'body'))
+t.answers([file_entry('x.v', 'modified', '@@ -1,4 +1,92 @@\n module x\n \n-fn old() {\n-}\n' + many.join('\n'))])
+lot_findings := findings_file('lot', t.head, [finding('CONFIRMED', 'x.v', '4', 'a'),
+	finding('CONFIRMED', 'x.v', '92', 'b')])
+t.start('--post', '--findings', lot_findings, 'o/r#7')
+lot2 := t.posted() or { map[string]json2.Any{} }
+lines_sent := (lot2['comments'] or { json2.Any('') }).as_array().map(text_at(it.as_map(), 'line'))
+t.answers([file_entry('x.v', 'modified', '@@ -1,4 +1,92 @@\n module x\n \n-fn old() {\n-}\n' + many.join('\n'))])
+over := findings_file('over', t.head, []string{len: 26, init: finding('CONFIRMED', 'x.v', '${index + 3}', 'number ${index}')})
+t.start('--post', '--findings', over, 'o/r#7')
+over_sent := t.posted() or { map[string]json2.Any{} }
+t.check('a confirmed finding over the 25 is listed in the summary', text_at(over_sent, 'body').contains('**[CONFIRMED]** `x.v:28` — number 25')
+	&& text_at(over_sent, 'body').contains('25 confirmed on lines, 1 confirmed elsewhere')
+	&& !text_at(over_sent, 'body').contains('— number 24'), text_at(over_sent, 'body'))
+t.check('confirmed findings keep their place within the 25', lines_sent.len == 25 && lines_sent[..3] == [
+	'4',
+	'92',
+	'4',
+]
+	&& text_at(lot2, 'body').contains('over the limit of 25 comments: 7'), '${lines_sent} ${text_at(lot2, 'body')}')
 t.head = small
 
 println('text')
@@ -356,6 +517,20 @@ for top in ['module x\n', '// a note\nmodule x\n'] {
 t.check('the same line twice in a file gets two marks', found[0].len == 2 && found[0][0] != found[0][1],
 	'${found[0]}')
 t.check('a line that moved keeps its mark', found[0] == found[1], '${found}')
+// Two findings on lines of the same text, then the same two lines one further down.
+mut f_found := [][]string{}
+for top in ['', '+a\n'] {
+	first_line := if top == '' { 1 } else { 2 }
+	twin_file := findings_file('twin${first_line}', t.head, [
+		finding('CONFIRMED', 'main.c', '${first_line}', 'b is wrong'),
+		finding('CONFIRMED', 'main.c', '${first_line + 1}', 'b is wrong'),
+	])
+	t.answers([file_entry('main.c', 'added', '@@ -0,0 +1,${first_line + 1} @@\n${top}+b\n+b')])
+	f_found << marks_of(t.start('--findings', twin_file, 'o/r#7').output)
+}
+t.check('two findings on lines of the same text get two marks', f_found[0].len == 2
+	&& f_found[0][0] != f_found[0][1], '${f_found[0]}')
+t.check('a finding whose line moved keeps its mark', f_found[0] == f_found[1], '${f_found}')
 t.check('no private folder is left', leftovers() == 0, '${leftovers()} left in ${os.temp_dir()}')
 os.chdir(repo) or {}
 os.rmdir_all(t.work) or {}

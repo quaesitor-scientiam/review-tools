@@ -159,7 +159,9 @@ needs only V and exits 1 when a check fails.
 Nothing reaches GitHub: a small program named `gh`, first on `PATH`, answers from files and keeps
 the review it is sent, and git reads `https://github.com/` from a scratch folder. The detectors are
 the real ones. The cases cover the preview, the review that is posted, a second run, everything that
-must stop a post, odd file names, wrong arguments and the limit of 25 comments.
+must stop a post, odd file names, wrong arguments and the limit of 25 comments, and the findings
+files of `/vreview`: where each finding goes, a second run, text that would ping someone, and the
+files that must stop a run.
 
 ## The commit gate
 

@@ -2,8 +2,9 @@
 
 // pr_comments runs the detectors of detectors/ on a GitHub pull request and shows the review they
 // give: comments on lines the pull request added, and a summary. With --post it posts that review.
+// With --findings it adds the findings of a `/vreview` review of the pull request.
 //
-// Usage: v run tools/pr_comments.vsh [--post] <owner/repo#number | link to the pull request>
+// Usage: v run tools/pr_comments.vsh [--post] [--findings <file>] <owner/repo#number | link>
 //
 // Without --post nothing is sent: the review is printed. It needs `gh`, logged in, and `git`.
 //
@@ -14,8 +15,9 @@
 // Text of the pull request is always shown as code, so that a name in it pings nobody.
 //
 // Nothing is posted when
-//   - no detector of `inline` has a new row: the output still has the counts;
-//   - no changed file is one the detectors read;
+//   - there is no new comment for a line, from a detector of `inline` or from a confirmed finding:
+//     the output still has the summary;
+//   - no changed file is one the detectors read, and there are no findings;
 //   - the pull request is closed, or gets a new commit while the detectors run.
 // A comment this account already left on the pull request is not posted again: each one ends in a
 // hidden mark made of the detector, the file and the text of the line.
@@ -24,6 +26,16 @@
 // removed at the end. Nothing is checked out and nothing of the pull request is run: the runner
 // reads the files from the commits (its --at). The runner is built for each run, because on
 // Windows two runs of `v run detectors/run_detectors.v` at once write the same program file.
+//
+// The findings file is JSON that `/vreview` writes: `repo` (owner/name), `number`, `head` (the
+// commit it reviewed) and `findings`, a list of `verdict` (CONFIRMED or PLAUSIBLE), `path`, `line`
+// (0 for none), `summary` and `scenario`. A file for another pull request or another head commit,
+// or with an entry that is not so, stops the run. A confirmed finding on a line GitHub shows in the
+// diff (added, or unchanged around a change) becomes a comment there, ahead of the detectors'
+// comments; the others are listed in the summary. Of the text of a finding, plain words and numbers
+// are shown as text and all else as code, so that nothing in it is a mention, a link or HTML. The
+// hidden mark of a finding is made of its verdict, its file and the text of its line, so a rerun
+// that words it otherwise does not post it again.
 //
 // A run stopped with Ctrl-C leaves its private folder, pr_comments_*, in the temp folder.
 //
@@ -42,6 +54,8 @@ const detectors_dir = os.real_path(os.join_path(@DIR, '..', 'detectors'))
 const is_windows = os.user_os() == 'windows'
 const most_inline = 25
 const longest_row = 300
+const longest_prose = 1000
+const verdicts = ['CONFIRMED', 'PLAUSIBLE']
 const mark_start = '<!-- review-tools pr_comments '
 
 // inline: the detectors that comment on a line. The user chose the list from the rows that all
@@ -80,12 +94,23 @@ struct Row {
 	text     string
 }
 
-// Comment is one review comment; `mark` is what a later run knows it by.
+// Comment is one review comment; `mark` is what a later run knows it by. `finding` is the text of
+// the finding it comes from, '' for a detector's comment.
 struct Comment {
-	path string
-	line int
-	body string
-	mark string
+	path    string
+	line    int
+	body    string
+	mark    string
+	finding string
+}
+
+// Finding is one finding of a `/vreview` review; `line` is 0 when it names no line.
+struct Finding {
+	verdict  string
+	path     string
+	line     int
+	summary  string
+	scenario string
 }
 
 struct Ran {
@@ -223,17 +248,20 @@ fn (mut pr Pr) read() ! {
 	}
 }
 
-// add_lines puts the lines that `patch` adds to `file` into `added`: the text of each, under
-// `<file>:<line>`. GitHub takes a comment on such a line.
-fn add_lines(mut added map[string]string, file string, patch string) {
+// add_lines puts the lines that `patch` adds to `file` into `added`, and those it adds or shows
+// unchanged around a change into `shown`: the text of each, under `<file>:<line>`. GitHub takes a
+// comment on a line of `shown`; the detectors' comments go on lines of `added` only.
+fn add_lines(mut added map[string]string, mut shown map[string]string, file string, patch string) {
 	mut n := 0
 	for l in patch.split('\n') {
 		if l.starts_with('@@ ') {
 			n = l.all_after(' +').all_before(' ').all_before(',').int()
 		} else if l.starts_with('+') {
 			added['${file}:${n}'] = l[1..]
+			shown['${file}:${n}'] = l[1..]
 			n++
 		} else if l.starts_with(' ') {
+			shown['${file}:${n}'] = l[1..]
 			n++
 		}
 	}
@@ -369,8 +397,13 @@ fn rows_of(out string) ([]Row, string) {
 }
 
 // plain makes one line of `text` that is safe to print: bytes that are no UTF-8, control characters
-// and marks that turn the reading direction become `?`, and a long text is cut.
+// and marks that turn the reading direction become `?`, and a text longer than `longest_row` is cut.
 fn plain(text string) string {
+	return plain_cut(text, longest_row)
+}
+
+// plain_cut is `plain` with a limit of `most` characters.
+fn plain_cut(text string, most int) string {
 	mut clean := text.replace('\t', ' ').trim_space()
 	if !utf8.validate_str(clean) {
 		clean = clean.bytes().map(if it < 128 { it } else { `?` }).bytestr()
@@ -381,8 +414,8 @@ fn plain(text string) string {
 	} else {
 		it
 	})
-	if runes.len > longest_row {
-		runes = runes[..longest_row].clone()
+	if runes.len > most {
+		runes = runes[..most].clone()
 		runes << `…`
 	}
 	return runes.string()
@@ -396,6 +429,154 @@ fn as_code(text string) string {
 		fence += '`'
 	}
 	return '${fence}text\n${clean}\n${fence}'
+}
+
+// code_span shows `text` as inline code that no backtick in it can end.
+fn code_span(text string) string {
+	mut fence := '`'
+	for text.contains(fence) {
+		fence += '`'
+	}
+	pad := if text.starts_with('`') || text.ends_with('`') { ' ' } else { '' }
+	return '${fence}${pad}${text}${pad}${fence}'
+}
+
+// is_prose says whether `part` is a plain word or number, with the punctuation around one. It names
+// what is safe, not what GitHub makes a mention, a link or HTML of: that list has forms its
+// documentation does not name, such as `owner/repo/issues/1` (seen in its renderer, 2026-12-20).
+// Seven or more hexadecimal digits in a row are not prose: `4404478` and `eeeeedb` became links to
+// commits of vlang/v there, and six digits did not.
+fn is_prose(part string) bool {
+	core := part.trim_left('("\'').trim_right('.,;:!?)"\'')
+	mut hex := 0
+	for b in core.bytes() {
+		hex = if b.is_hex_digit() { hex + 1 } else { 0 }
+		if hex == 7 {
+			return false
+		}
+	}
+	return core.bytes().all(it.is_digit())
+		|| core.runes().all(it >= 0xa0 || it == `-` || it == `'` || (it < 128 && u8(it).is_letter()))
+}
+
+// quiet makes a line from `text` that mentions nobody, links nothing and holds no HTML. The text is
+// made plain and taken in pieces, which end at a space outside a code span. A piece stays as it is
+// when all of it outside its own code spans is prose; any other piece is put in code whole.
+fn quiet(text string) string {
+	clean := plain_cut(text, longest_prose)
+	mut out := []string{}
+	mut piece := ''
+	mut part := ''
+	mut ok := true
+	mut i := 0
+	for i < clean.len {
+		if clean[i] == ` ` {
+			out << if ok && is_prose(part) { piece } else { code_span(piece) }
+			piece = ''
+			part = ''
+			ok = true
+			i++
+			continue
+		}
+		mut j := i
+		for j < clean.len && clean[j] == `\`` {
+			j++
+		}
+		if j == i {
+			piece += clean[i..i + 1]
+			part += clean[i..i + 1]
+			i++
+			continue
+		}
+		fence := clean[i..j]
+		end := clean.index_after(fence, j) or { -1 }
+		// A run of backticks with no run of the same length after it opens no code span.
+		if end < 0 || (end + fence.len < clean.len && clean[end + fence.len] == `\``) {
+			piece += fence
+			part += fence
+			i = j
+			continue
+		}
+		ok = ok && is_prose(part)
+		part = ''
+		piece += clean[i..end + fence.len]
+		i = end + fence.len
+	}
+	out << if ok && is_prose(part) { piece } else { code_span(piece) }
+	return out.join(' ')
+}
+
+// findings_of reads the findings file `path` for `pr`, whose head is known. It refuses a file for
+// another pull request or another head, and one with an entry it cannot take as it is.
+fn findings_of(path string, pr Pr) ![]Finding {
+	text := os.read_file(path) or { return error('cannot read the findings file ${path}: ${err}') }
+	doc := json2.decode[json2.Any](text) or { return error('the findings file ${path} is no JSON') }
+	if at(doc, 'repo') != pr.repo || at(doc, 'number') != pr.number.str() {
+		return error('the findings file ${path} is for ${plain(at(doc, 'repo'))}#${plain(at(doc, 'number'))}, not ${pr.repo}#${pr.number}')
+	}
+	if at(doc, 'head') != pr.head {
+		return error('the findings file ${path} is for commit ${plain(at(doc, 'head'))}, and the head of the pull request is ${pr.head}: review it again')
+	}
+	list := (doc.as_map()['findings'] or { return error('the findings file ${path} has no findings list') }).as_array()
+	mut found := []Finding{}
+	for i, entry in list {
+		line := at(entry, 'line')
+		f := Finding{
+			verdict:  at(entry, 'verdict')
+			path:     at(entry, 'path')
+			line:     line.int()
+			summary:  at(entry, 'summary').trim_space()
+			scenario: at(entry, 'scenario').trim_space()
+		}
+		if f.verdict !in verdicts || f.path.trim_space() == '' || f.summary == ''
+			|| line.len !in [1, 2, 3, 4, 5, 6, 7] || !line.bytes().all(it.is_digit()) {
+			return error('entry ${i + 1} of the findings file ${path} needs a verdict of ${verdicts.join(' or ')}, a path, a line number and a summary')
+		}
+		found << f
+	}
+	return found
+}
+
+// place_of names the place of `f` as inline code: its file, and its line when it names one.
+fn place_of(f Finding) string {
+	// A file name may hold line breaks, which would end the code span.
+	return code_span(plain(if f.line > 0 { '${f.path}:${f.line}' } else { f.path }))
+}
+
+// finding_text is the text of `f` in a comment or in the summary.
+fn finding_text(f Finding) string {
+	mut b := '**[${f.verdict}]** ${place_of(f)} — ${quiet(f.summary)}'
+	if f.scenario != '' {
+		b += '\n> Scenario: ${quiet(f.scenario)}'
+	}
+	return b
+}
+
+// finding_comments makes the comments of the confirmed findings on lines GitHub shows, and gives
+// the other findings too.
+fn finding_comments(findings []Finding, shown map[string]string, head string) ([]Comment, []Finding) {
+	mut comments := []Comment{}
+	mut rest := []Finding{}
+	mut seen := map[string]int{}
+	for f in findings {
+		source := shown['${f.path}:${f.line}'] or { '' }
+		if f.verdict != 'CONFIRMED' || f.line == 0 || '${f.path}:${f.line}' !in shown {
+			rest << f
+			continue
+		}
+		// Not the summary: a second review words the same finding otherwise.
+		what := 'vreview\n${f.verdict}\n${f.path}\n${source.trim_space()}'
+		seen[what]++
+		mark := sha256.sum('${what}\n${seen[what]}'.bytes()).hex()[..24]
+		comments << Comment{
+			path:    f.path
+			line:    f.line
+			mark:    mark
+			finding: finding_text(f)
+			body:    '${finding_text(f)}\n\n<sub>From a `/vreview` review of `${head[..10]}` by an AI model: check it before acting on it.</sub>\n${mark_start}${mark} -->'
+		}
+	}
+	return comments, rest
 }
 
 // is_inline says whether the row `r` becomes a comment on its line.
@@ -447,13 +628,26 @@ fn marks_left(pr Pr) !map[string]bool {
 	return marks
 }
 
-// summary_of writes the text above the comments: what ran, and what is only counted.
-fn summary_of(pr Pr, posted int, left int, known int, rows []Row, added map[string]string, unread int, no_patch int, no_verdict []string) string {
-	mut b := [
-		'Pattern checks for V code ran on `${pr.head[..10]}`. They find places to look at, not proven defects.',
-		'',
-		'- Comments on lines: ${posted}',
-	]
+// Review is what the findings of `/vreview` add: all of them, how many became comments on lines,
+// and those the summary lists.
+struct Review {
+	findings []Finding
+	on_lines int
+	rest     []string
+}
+
+// summary_of writes the text above the comments: what ran, what is only counted, and the findings
+// of `/vreview` that are not comments on a line.
+fn summary_of(pr Pr, checked bool, rv Review, posted int, left int, known int, rows []Row, added map[string]string, unread int, no_patch int, no_verdict []string) string {
+	mut b := []string{}
+	if checked {
+		b << 'Pattern checks for V code ran on `${pr.head[..10]}`. They find places to look at, not proven defects.'
+	}
+	if rv.findings.len > 0 {
+		plausible := rv.findings.filter(it.verdict == 'PLAUSIBLE').len
+		b << 'A `/vreview` review of `${pr.head[..10]}` by an AI model: ${rv.on_lines} confirmed on lines, ${rv.findings.len - plausible - rv.on_lines} confirmed elsewhere, ${plausible} plausible. Check each before acting on it.'
+	}
+	b << ['', '- Comments on lines: ${posted}']
 	if left > 0 {
 		b << '- Not shown, over the limit of ${most_inline} comments: ${left}'
 	}
@@ -480,6 +674,10 @@ fn summary_of(pr Pr, posted int, left int, known int, rows []Row, added map[stri
 	for s in no_verdict {
 		b << '- Some checks gave no result:\n\n${as_code(s)}\n'
 	}
+	if rv.rest.len > 0 {
+		b << ['', 'Findings not on a line:', '']
+		b << rv.rest.map('- ' + it.replace('\n', '\n  '))
+	}
 	return b.join('\n')
 }
 
@@ -502,15 +700,18 @@ fn review_json(pr Pr, body string, comments []Comment) string {
 	})
 }
 
-// review does the whole run in the private folder `dir`.
-fn review(target Pr, post bool, dir string) ! {
+// review does the whole run in the private folder `dir`, with the findings of `findings_file` when
+// it is not ''.
+fn review(target Pr, post bool, findings_file string, dir string) ! {
 	mut pr := target
 	pr.read()!
 	println('${pr.repo}#${pr.number}: ${plain(pr.title)}')
 	if post && !pr.open {
 		return error('the pull request is not open, so nothing is posted')
 	}
+	findings := if findings_file == '' { []Finding{} } else { findings_of(findings_file, pr)! }
 	mut added := map[string]string{}
+	mut shown := map[string]string{}
 	mut files := []string{}
 	mut unread := 0
 	mut no_patch := 0
@@ -519,44 +720,60 @@ fn review(target Pr, post bool, dir string) ! {
 		if at(f, 'status') == 'removed' {
 			continue
 		}
-		if !is_read(name) {
-			unread++
-			continue
-		}
 		patch := at(f, 'patch')
-		if patch == '' {
+		read := is_read(name)
+		if !read {
+			unread++
+		} else if patch == '' && at(f, 'changes') != '0' {
 			// Only renamed, or too big for GitHub to show.
-			if at(f, 'changes') != '0' {
-				no_patch++
-			}
+			no_patch++
+		}
+		if patch == '' {
 			continue
 		}
-		add_lines(mut added, name, patch)
-		files << name
+		// The lines of a file the detectors do not read can still take a finding.
+		add_lines(mut added, mut shown, name, patch)
+		if read {
+			files << name
+		}
 	}
-	if files.len == 0 {
+	if files.len == 0 && findings.len == 0 {
 		println('nothing to check: no changed file is one the detectors read (${unread} of another kind, ${no_patch} without a diff)')
 		return
 	}
-	println('fetching two commits, then checking ${files.len} files')
-	repo := os.join_path(dir, 'repo')
-	os.mkdir(repo)!
-	fetch(repo, pr)!
-	exe := os.join_path(dir, 'run_detectors' + if is_windows { '.exe' } else { '' })
-	build_runner(exe)!
-	found := detect(exe, repo, pr, files)!
-	all := comments_of(found.rows, added)
+	mut found := Found{}
+	if files.len > 0 {
+		println('fetching two commits, then checking ${files.len} files')
+		repo := os.join_path(dir, 'repo')
+		os.mkdir(repo)!
+		fetch(repo, pr)!
+		exe := os.join_path(dir, 'run_detectors' + if is_windows { '.exe' } else { '' })
+		build_runner(exe)!
+		found = detect(exe, repo, pr, files)!
+	}
+	from_findings, rest := finding_comments(findings, shown, pr.head)
+	mut all := from_findings.clone()
+	all << comments_of(found.rows, added)
 	marks := marks_left(pr)!
 	fresh := all.filter(it.mark !in marks)
-	shown := fresh[..int_min(fresh.len, most_inline)].clone()
-	body := summary_of(pr, shown.len, fresh.len - shown.len, all.len - fresh.len, found.rows,
-		added, unread, no_patch, found.no_verdict)
+	chosen := fresh[..int_min(fresh.len, most_inline)].clone()
+	// A confirmed finding over the limit is listed with the others, not only counted.
+	mut listed := rest.map(finding_text(it))
+	over := fresh[chosen.len..].filter(it.finding != '').map(it.finding)
+	listed << over
+	rv := Review{
+		findings: findings
+		on_lines: from_findings.len - over.len
+		rest:     listed
+	}
+	body := summary_of(pr, files.len > 0, rv, chosen.len, fresh.len - chosen.len, all.len - fresh.len,
+		found.rows, added, unread, no_patch, found.no_verdict)
 	println('\n----- summary -----\n${body}')
-	for c in shown {
+	for c in chosen {
 		println('\n----- ${c.path}:${c.line} -----\n${c.body}')
 	}
 	println('')
-	if shown.len == 0 {
+	if chosen.len == 0 {
 		println('no new comment for a line, so there is nothing to post')
 		return
 	}
@@ -569,28 +786,38 @@ fn review(target Pr, post bool, dir string) ! {
 		return error('the pull request changed while the detectors ran, so nothing was posted: run it again')
 	}
 	request := os.join_path(dir, 'review.json')
-	os.write_file(request, review_json(pr, body, shown))!
+	os.write_file(request, review_json(pr, body, chosen))!
 	res := run(dir, ['gh', 'api', '-X', 'POST', 'repos/${pr.repo}/pulls/${pr.number}/reviews',
 		'--input', request], 2 * time.minute)
 	if res.code != 0 {
 		return error('GitHub did not take the review: ${res.out.trim_space()} ${res.err.trim_space()}')
 	}
 	posted := at(json2.decode[json2.Any](res.out) or { json2.Any('') }, 'html_url')
-	println('posted ${shown.len} comments: ${posted}')
+	println('posted ${chosen.len} comments: ${posted}')
 }
 
 mut post := false
+mut findings_file := ''
 mut targets := []string{}
-for a in os.args[1..] {
-	if a == '--post' {
+mut wrong := false
+args := os.args[1..]
+for i := 0; i < args.len; i++ {
+	if args[i] == '--post' {
 		post = true
+	} else if args[i] == '--findings' {
+		if i + 1 >= args.len || findings_file != '' {
+			wrong = true
+			break
+		}
+		i++
+		findings_file = args[i]
 	} else {
-		targets << a
+		targets << args[i]
 	}
 }
 pr := target_of(targets[0] or { '' }) or { Pr{} }
-if targets.len != 1 || pr.number == 0 {
-	eprintln('usage: v run tools/pr_comments.vsh [--post] <owner/repo#number | https://github.com/owner/repo/pull/number>')
+if wrong || targets.len != 1 || pr.number == 0 {
+	eprintln('usage: v run tools/pr_comments.vsh [--post] [--findings <file>] <owner/repo#number | https://github.com/owner/repo/pull/number>')
 	exit(2)
 }
 // These would point git at another repository than the private one.
@@ -604,7 +831,7 @@ work := private_folder() or {
 	exit(1)
 }
 mut failed := ''
-review(pr, post, work) or { failed = err.msg() }
+review(pr, post, findings_file, work) or { failed = err.msg() }
 remove_folder(work) or { eprintln('pr_comments: could not remove ${work}: ${err}') }
 if failed != '' {
 	eprintln('pr_comments: ${failed}')

@@ -12,6 +12,7 @@ description: >
   stays valid; run detectors all at once with
   `v run "${CLAUDE_PLUGIN_ROOT}"/detectors/run_detectors.v`.
   Usage: /vreview [PR#|branch|--fix|--comment] [low|medium|high|max]
+  (--comment posts the findings on the PR through tools/pr_comments.vsh)
   [lite|standard|high-risk|regression]
 disable-model-invocation: false
 ---
@@ -385,6 +386,18 @@ rest of the PR. Codex always reviews the full PR diff against base; you must too
    `master` (the repo's default; confirm with `git remote show origin` only if `master` does
    not exist). Fetch the base first and use the remote branch (`<remote>/<base>`), never a
    local copy. Find the merge base: `git merge-base <remote>/<base> HEAD`.
+   **A pull request from another repository is read, not run, unless the user allows it (rev
+   190).** With a PR number, or a branch checked out from someone else's PR, read
+   `gh pr view <N> --json isCrossRepository,headRepositoryOwner`.
+   When it is `true`, the PR's branch lives in another repository than the one it targets, and
+   its code is someone else's: build, run, test and probe none of it on this machine. That covers
+   the integration build below, the tests, the probes and planted bugs, and any script or build
+   file of the PR. Read its files (`gh pr diff`, `git show <head>:<file>`) and run the detectors
+   with `--at`; they read the files and start no program of the PR. Ask the user once, naming the
+   PR and the account its branch lives under, whether its code may run here; only a yes in chat
+   for that PR allows it. Without one, each row that needs a run says "not run: a pull request
+   from another repository, and its code was not allowed to run", and the pass is reported as a
+   read-only review, never as clean.
    **The pass builds HEAD merged into the base's tip (rev 161).** In a scratch worktree of
    the fetched `<remote>/<base>`, merge HEAD (with any uncommitted diff applied) and build
    with the command the maintainer or CI uses (in vlang `make`, never `./v self` on the
@@ -6340,8 +6353,26 @@ Phase 0 checklist — copy them forward rather than re-deriving them from
 memory here.
 
 If `--fix` was passed: apply CONFIRMED fixes after the finding list.
-If `--comment` was passed: post findings as inline PR comments via:
-`gh api repos/<owner>/<repo>/pulls/<N>/reviews -X POST`
+
+If `--comment` was passed, the findings go to the PR given, or to the branch's own PR (Phase 0
+step 1), through the posting command, never through a `gh api` call of your own (rev 190). With no
+PR there is nothing to post: say so.
+
+1. Write the findings to `<git-dir>/vreview_findings_<N>.json`, where `<git-dir>` is
+   `git rev-parse --absolute-git-dir`: `{"repo": "<owner>/<name>", "number": <N>, "head": "<the
+   40-character head commit reviewed>", "findings": [{"verdict": "CONFIRMED" or "PLAUSIBLE",
+   "path": "<file as GitHub names it>", "line": <line in the head, 0 for none>, "summary": "<the
+   one sentence>", "scenario": "<the scenario>"}]}`, one entry per finding of the list above, with
+   the same text.
+2. Run
+   `v run "${CLAUDE_PLUGIN_ROOT}/tools/pr_comments.vsh" --findings <that file> <owner>/<name>#<N>`
+   and show the user what it prints: the review it would post, nothing sent yet. Confirmed
+   findings on lines GitHub shows become comments there; plausible ones, and the others, are
+   listed in its summary, with the detectors' counts. With no new comment for a line nothing can
+   be posted, and the command says so: tell the user the findings stay here.
+3. Post only on the user's yes in chat for that review: the same command with `--post`. It
+   refuses a file for another head commit, so a PR that moved after the review gets a new review,
+   not old findings on new code.
 
 ---
 
