@@ -161,7 +161,7 @@ the review it is sent, and git reads `https://github.com/` from a scratch folder
 the real ones. The cases cover the preview, the review that is posted, a second run, everything that
 must stop a post, odd file names, wrong arguments and the limit of 25 comments, and the findings
 files of `/vreview`: where each finding goes, a second run, text that would ping someone, and the
-files that must stop a run.
+files that must stop a run. (throwaway)
 
 ## The commit gate
 
