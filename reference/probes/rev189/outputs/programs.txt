@@ -1,0 +1,37 @@
+== base, kept_array.v
+cached hash, call 1: true
+cached hash, call 2: true
+constant hash: 0707070707070707070707070707070707070707070707070707070707070707
+hash that returns b[1..]: key unchanged true
+== base, zero_value.v
+zero value: no crash
+== reviewed, kept_array.v
+cached hash, call 1: true
+cached hash, call 2: false
+constant hash: 0000000000000000000000000000000000000000000000000000000000000000
+hash that returns b[1..]: key unchanged true
+== reviewed, zero_value.v
+invalid memory access
+by sha256__Digest__free
+src.c:5391: by hmac__Hmac_ptr_sha256__Digest__free
+src.c:5565: by main
+== reviewed, padded_key_left.c.v
+sha1 64: 0
+sha224 64: 0
+sha256 64: 0
+sha256 32: 1
+sha384 128: 0
+sha512 128: 0
+sha512 64: 1
+md5 64: 0
+ripemd160 64: 11
+blake3 64: 11
+blake2b 128: 0
+blake2s 64: 0
+sha3 136: 0
+== reviewed, slice_field.v []
+d.x = x[..]: shares memory true
+== reviewed, slice_field.v [-gc none]
+d.x = x[..]: shares memory true
+== reviewed, slice_field.v [-autofree]
+d.x = x[..]: shares memory false
