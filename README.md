@@ -111,6 +111,13 @@ says what else stops a post, and how a second run avoids posting a comment twice
 A comment goes on a line only where GitHub shows the diff, so a file too big for that is left out
 and counted. Nothing of the pull request is run or checked out.
 
+With `--findings <file>` it also posts the findings of a `/vreview` review of the pull request, from
+the file that `/vreview --comment` writes. A confirmed finding becomes a comment on its line where
+GitHub shows that line in the diff; plausible findings and the others are listed in the summary.
+With no comment for a line, nothing is posted. A file for another commit than the pull request's
+head is refused. `/vreview` only reads the code of a pull request from another repository, unless
+you allow it to run it.
+
 ## What a review costs
 
 `v run tools/review_cost.v [projects-dir] [--since YYYY-MM-DD] [--list] [--selftest]` reads
