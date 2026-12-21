@@ -1,0 +1,42 @@
+== -autofree, the four new tests
+FAIL  [1/4] C: 1855.344 ms, R:     5.184 ms vlib/crypto/sha1/sha1_free_test.v
+FAIL  [2/4] C: 1907.853 ms, R:     4.905 ms vlib/crypto/sha256/sha256_free_test.v
+FAIL  [3/4] C: 1913.366 ms, R:     4.680 ms vlib/crypto/sha512/sha512_free_test.v
+FAIL  [4/4] C: 2372.851 ms, R:     2.725 ms vlib/crypto/hmac/hmac_key_wipe_test.c.v
+> assert found == 0, '${name}, ${key_len} byte key: found ${found:b}'
+Message: sha1, 16 byte key: found 111100
+> assert found_before_free == 0, '${name}, ${key_len} byte key: found ${found_before_free:b}'
+Message: sha1, 16 byte key: found 111100
+Summary for all V _test.v files: 4 failed, 4
+== control, all tests
+Summary for all V _test.v files: 6 passed, 6
+== if d.nx > 0 around the wipe
+sha256_free_test.v alone:
+Summary for all V _test.v files: 1 passed, 1
+all tests:
+FAIL  [1/6] C: 1626.854 ms, R:     6.020 ms vlib/crypto/hmac/hmac_key_wipe_test.c.v
+> assert found_before_free == 0, '${name}, ${key_len} byte key: found ${found_before_free:b}'
+Message: sha224, 100 byte key: found 11000000
+Summary for all V _test.v files: 1 failed, 5 passed, 6
+hash that returns b[1..]: key unchanged true
+== the wipe behind the release
+sha256_free_test.v alone:
+Summary for all V _test.v files: 1 passed, 1
+all tests:
+FAIL  [1/6] C: 1937.366 ms, R:    15.007 ms vlib/crypto/hmac/hmac_key_wipe_test.c.v
+> assert found_before_free == 0, '${name}, ${key_len} byte key: found ${found_before_free:b}'
+Message: sha224, 100 byte key: found 11000000
+Summary for all V _test.v files: 1 failed, 5 passed, 6
+hash that returns b[1..]: key unchanged true
+== the wipe behind $if prealloc { return }
+sha256_free_test.v alone:
+Summary for all V _test.v files: 1 passed, 1
+all tests:
+Summary for all V _test.v files: 6 passed, 6
+hash that returns b[1..]: key unchanged true
+== a.data != b.data in place of any_overlap
+sha256_free_test.v alone:
+Summary for all V _test.v files: 1 passed, 1
+all tests:
+Summary for all V _test.v files: 6 passed, 6
+hash that returns b[1..]: key unchanged false

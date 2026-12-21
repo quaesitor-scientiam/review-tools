@@ -3415,6 +3415,32 @@ wire-parsing code.
   correct because it clones. One finder wrote "Every constructor makes len == cap == 32 ... By
   reading" and set it aside; running that row showed the 32 bytes.
 
+- **G14 A new write goes only to memory the function owns (rev 189).** When the diff adds a write
+  to a buffer that the function did not allocate itself (a wipe, a sort, a reuse in place), write
+  one row per thing that can own the buffer. For one that a callback, a function value or a method
+  returned, the rows are: a fresh array, the whole input, a part of the input (front and tail), an
+  array that the callback keeps and returns again (a global, a cached result), and another
+  argument of the call. Run each on base and on head, twice in a row, and compare the result and
+  every array involved before and after. An overlap check against one argument answers one row. A
+  doc sentence that states the write ("the returned array is wiped too") does not settle the row:
+  say what a caller gets who returns a kept array. Missed on vlang/v branch
+  `claude/project-thread-iuvp05` (commit `2e91b86e49`, adversarial round 1, 2026-12-20, 3 of 3
+  refuters): `hmac.new` wiped the array `hash_func` returned for a long key. With a hash that
+  caches its results the second MAC was wrong, and with one kept array it was all zeros; base was
+  right. The clean pass had filed the row as documented.
+  **A new `free`, `close` or `reset` is run on a value nobody set up (rev 189).** Call it on the
+  zero value of its type, through each pointer field that is then nil, and twice on a real one; run
+  the zero value on base too, where a generated method may accept it. Missed on the same round:
+  the new `Hmac.free` crashed on `Hmac[D]{}`, and base accepted it.
+  **A sentence that promises a wipe is run in every memory mode (rev 189).** For each doc or
+  comment sentence such as "wipes its temporary copies", search memory for the secret under each
+  mode of the compiler (for V the default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`) and
+  for each parameter value the function accepts but the standard does not use (a block size smaller
+  than the one the hash has). A mode the search cannot see into is said so. The limits that the docs
+  list are a claim to be complete: each row with a copy left is in that list or is a finding.
+  Missed on the same round: `-autofree` clones a slice that a hash assigns to a local, and a small
+  block size makes the hash buffer the padded key; the README named neither.
+
 ### Angle H — Absence search (what MUST exist but doesn't)
 
 **A diff only shows what changed — it cannot show what should have changed
@@ -4208,6 +4234,29 @@ adds or changes:
   vlang/v PR 34233 (adversarial round of 2026-12-17): the table said "fails on master" for a test
   of four programs, and the one with sum type variants built there. After it was made larger, a
   second of the four turned out to pass on a newer master as well.
+- **A test of a memory change is run in every memory mode, and names the order it sees (rev
+  189).** Three points for each new test of a wipe, a release or a reuse.
+  *Mode:* run the test under each mode of the compiler (for V the default, `-gc none`, `-autofree`,
+  `-ownership`, `-prealloc`) and read the cause of each failure: the code, or the way the test is
+  built. `d.x = x[..]` shares memory in one mode and clones in another, so a test that looks
+  through such a slice looks at the wrong array there. Name the CI job that runs each mode the
+  change makes a promise for; a promise that no job runs is a GAP.
+  *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
+  after each early return (`$if prealloc { return }`). A test that hands in memory which the
+  release skips cannot see the first.
+  *Whole suite:* a planted bug survives only when every test that reaches the line passes, not the
+  one test file beside it. Run the tests of the callers too before the survivor is called a gap.
+  Missed on vlang/v commit `2e91b86e49` (adversarial round 1, 2026-12-20): the three `Digest.free`
+  tests failed under `-autofree` through their own slices, and every test passed with the wipe
+  behind `$if prealloc { return }`. The round also confirmed two survivors (the wipe behind the
+  release, and `if d.nx > 0` around it) that a test of `crypto.hmac` catches: all three refuters
+  had run the test file of the digest only.
+- **An overlap guard is tested with a part, not with the whole (rev 189).** A check that two
+  buffers share memory gets one row for each way to share: the same start, only the tail, only the
+  middle, and touching without sharing. Plant the comparison of the two start addresses; a test
+  must fail. Missed on the same round: the one test used a function that returns its whole input,
+  so `a.data != b.data` in place of `any_overlap` passed every test, and wiped the key of a caller
+  whose function returns `b[1..]`.
 - **A count by size counts every block of that size (rev 169).** A test that counts live blocks,
   handles or files of one size, name or kind sees every one the run makes, not only the one under
   test. List, from the code of every function the run reaches, each allocation and its size
