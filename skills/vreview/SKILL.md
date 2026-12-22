@@ -475,6 +475,12 @@ silent.
   PR at High-risk rigor even if individual files wouldn't otherwise
   qualify.
 
+**In High-risk and Regression modes, the re-entry table and the build-only branches table are
+written first, before Phase 1 (rev 192).** They are the two tables a pass under time pressure
+skipped: two blind passes on vlang branch `claude/project-thread-wxzyfa` (2026-12-22) left
+them out and missed the two findings they exist for. A pass that runs short of time says which
+rows it did not reach; it does not drop the table.
+
 **High-risk and Regression both disable the Phase 1 per-angle candidate cap
 (step "up to 6 candidates" becomes uncapped — surface every candidate an
 angle finds) and require every applicable matrix/artifact
@@ -3113,6 +3119,33 @@ declared lock. Pay special attention to:
   IDs, and took nil credentials; the first valid ClientHello then ended the program with signal 11.
   The bullet above was read as a rule about background readers.
 
+- **A guard against re-entry covers every wait and lock in the function it guards, not only the
+  action it was written for (rev 192).** When code can be entered again while it runs (a signal
+  handler, a callback, a destructor, a fork handler) and the diff adds a guard for that (a depth
+  counter, a flag), list every place on the re-entered path that waits (a safepoint, a lock, a
+  condition, a join). For each one, name the guard that keeps a re-entered caller from waiting
+  there while the outer call holds what the awaited party needs. Plant the guard's removal at
+  each wait, one at a time, and read which test fails. Missed on vlang branch
+  `claude/project-thread-wxzyfa` (adversarial round 1, 2026-12-22, finding 1 of 4): vgc's start
+  of a collection returned for a nested caller, and the safepoint a few lines later in the same
+  function did not. A signal handler that allocated inside a free waited for the collection
+  while holding a lock the sweep needed, and the program hung. Inline passes 3 to 5 had each
+  fixed one signal case at a time. The row counts only when the re-entering party is real: a
+  signal sent with `pthread_kill` or `raise` while the outer call holds the lock, a callback the
+  outer call really makes. Setting the depth counter by hand, or calling the inner function from a
+  test, shows what the code does with that state, not that the state is reached; such a row is
+  marked simulated, and the finding stays open until the real party is run. A blind pass found this
+  case with a simulation and filed it as plausible.
+- **Code that starts acting on a thread from outside lists the states the thread can be in (rev
+  192).** When a change stops, suspends, scans, signals or inspects other threads where base did
+  not, list where a thread can be when it is reached: on its own stack, on an alternate signal
+  stack, on a stack of its own (ucontext, a coroutine, a fiber), inside the code that acts on it,
+  exiting, not yet started, blocked in the kernel. Run each state the system offers, and compare
+  every backend of the change: a check that one system's path has (here, the stack pointer
+  against the stack's bounds on macOS and Windows) is a row for the others. Missed on the same
+  round (finding 2): on Linux the stop signal rejected only an alternate signal stack, so a
+  thread sleeping on a ucontext stack made the collection scan unmapped memory and crash. Base
+  had left such a thread alone unless it allocated.
 ### Angle G — Security
 For changes that touch TLS/crypto, `unsafe {}` blocks, or protocol parsing arithmetic, check the
 security-specific surface. Skip this angle for pure doc/test-only changes with no C interop and no
@@ -5308,7 +5341,11 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   in `.github/workflows/*.yml`, for example `-cc tcc -no-retry-compilation`, `-cc msvc`,
   `-cc gcc`, `-cc clang`). Build every new or changed test file once per flag set this machine
   has, with the fallback to another compiler switched off, and name the flag sets that were
-  not run. A local run that prints "falling back to" has not tested the first compiler. For
+  not run. The flags include every other one the CI test step passes, not only the compiler: in
+  vlang `-W` for `test-self`, which refuses a deprecated call that a plain run only warns about
+  (rev 192; missed on vlang branch `claude/project-thread-wxzyfa`, adversarial round 1, finding
+  4: the new `gc_two_copies_vgc_test.v` called the deprecated `os.execute`).
+  A local run that prints "falling back to" has not tested the first compiler. For
   each C function a test declares itself (`fn C.Name(...)`), search the other tests for the
   same name before writing it: a sibling that reaches it through `GetProcAddress` or inside a
   `$if` is written that way because some compiler's import library lacks the function. Missed
@@ -5676,6 +5713,21 @@ GAP row is a finding (a missing test) unless the user accepted it. Missed by a b
 2026-12-11: it ran break, continue and eleven value kinds as probes, saw them work, and reported
 no missing test, because the table had rows for conditions only.
 
+- **A branch that one build reaches has a test that fails when it is removed (rev 192).** A
+  redirect or `#if` branch that only some builds compile (an object file built with other
+  defines, a header included before or after another, a cached module) is planted away in each,
+  and a named test must fail. When the whole-program build reaches the same effect by another
+  route, the test calls through the route the branch serves. Missed on the same round as the
+  two Angle F bullets of rev 192 (finding 3): the vgc branch of `vlib/v/pthread_helper.h` is
+  reached only through the separate `pthread_helper.o`, since the program's own redirect comes
+  first; every test passed with the branch removed. The rows are listed from the diff, not from
+  memory. This command lists every added `#if`, `#ifdef`, `#else` and redirecting `#define` in a
+  C header or a file built on its own:
+  `git diff <base> -- '*.h' '*.c' | grep -nE '^\+\s*#\s*(if|ifdef|ifndef|elif|else|define)'`.
+  Each line it prints is one row, with the planted change and the name of the
+  test that failed. A digest, a
+  "unchanged" note or a line count of such a file is not a row. A blind pass that skipped this list
+  reported `pthread_helper.h` only by its digest and missed the finding.
 ### Angle K — Acceptance regression (what the old build accepted that this diff now rejects)
 
 **A diff that adds a diagnostic, a rejection or a validation gate fails in two
@@ -6279,6 +6331,12 @@ Matrix 3 (action sized under lock — committed under same protection?): <rows> 
 Matrix 3 read rows (rev 107): <read of shared state — what may change it before the action — what the action then does> (or "none")
 Matrix 3 parties (rev 108): <per read row, the writers of that object found by grep (command and hits), the program's own first; the pause run for each identity-taken-once and look-then-act row> (or "none")
 Race detector run (Angle F, rev 95): <command — where it ran — exit code — races reported> (or "N/A — no concurrent code in this diff", or "not run — reason")
+Re-entry table (Angle F, rev 192): <each entry point the diff adds or changes that the system
+  can run in the middle of other code (a signal handler, an atfork handler, a thread-exit
+  destructor, a callback) — every wait and lock reachable from it through its callees, with the
+  command that listed them — the guard that keeps a re-entered call from waiting there — the real
+  re-entering party run with that guard removed — the test that failed, or SURVIVED, or
+  "simulated" (= open finding)> (or "the diff adds no such entry point")
 
 Negative evidence / skipped areas:
 <what was excluded and why> (or "none — full scope covered")
@@ -6308,6 +6366,11 @@ list; "none" says what was searched. SURVIVED, GAP and "false" are findings:
    variable, two variables, one constant: shared in any build? — still added up (= finding)>. The
    same-variable build is run for every pair that can be written so, in the smallest class. No
    reason replaces it, "that kind is not counted" included: a pair without it is a GAP
+
+Build-only branches (Angle J, rev 192): <the output of
+  `git diff <base> -- '*.h' '*.c' | grep -nE '^\+\s*#\s*(if|ifdef|ifndef|elif|else|define)'`
+  pasted whole — per line: the builds that compile it — the change planted there — the test that
+  failed, or SURVIVED (= finding)> (or "the command printed nothing"). Not a digest, not a sample.
 
 Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —
