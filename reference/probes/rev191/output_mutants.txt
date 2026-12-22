@@ -1,0 +1,32 @@
+condition `$if x32`: test exit 0
+  OK main.test_timespec_fields_are_i64_only_on_64_bit_targets()
+  OK main.test_native_builds_store_timespec_fields_in_full()
+  linux rv32: cannot assign to `s`: expected `string`, not `int`
+  linux wasm32: cannot assign to `s`: expected `string`, not `int`
+  linux ppc: cannot assign to `s`: expected `string`, not `int`
+  freebsd i386: cannot assign to `s`: expected `string`, not `int`
+  macos i386: cannot assign to `s`: expected `string`, not `int`
+condition `$if i386`: test exit 1
+  FAIL main.test_timespec_fields_are_i64_only_on_64_bit_targets()
+  OK main.test_native_builds_store_timespec_fields_in_full()
+  linux rv32: cannot assign to `s`: expected `string`, not `i64`
+  linux wasm32: cannot assign to `s`: expected `string`, not `i64`
+  linux ppc: cannot assign to `s`: expected `string`, not `i64`
+  freebsd i386: cannot assign to `s`: expected `string`, not `int`
+  macos i386: cannot assign to `s`: expected `string`, not `int`
+condition `$if i386 || arm32`: test exit 0
+  OK main.test_timespec_fields_are_i64_only_on_64_bit_targets()
+  OK main.test_native_builds_store_timespec_fields_in_full()
+  linux rv32: cannot assign to `s`: expected `string`, not `i64`
+  linux wasm32: cannot assign to `s`: expected `string`, not `i64`
+  linux ppc: cannot assign to `s`: expected `string`, not `i64`
+  freebsd i386: cannot assign to `s`: expected `string`, not `int`
+  macos i386: cannot assign to `s`: expected `string`, not `int`
+condition `$if x32 && linux`: test exit 0
+  OK main.test_timespec_fields_are_i64_only_on_64_bit_targets()
+  OK main.test_native_builds_store_timespec_fields_in_full()
+  linux rv32: cannot assign to `s`: expected `string`, not `int`
+  linux wasm32: cannot assign to `s`: expected `string`, not `int`
+  linux ppc: cannot assign to `s`: expected `string`, not `int`
+  freebsd i386: cannot assign to `s`: expected `string`, not `i64`
+  macos i386: cannot assign to `s`: expected `string`, not `i64`

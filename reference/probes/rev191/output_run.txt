@@ -1,0 +1,30 @@
+ctl_pass
+  base: ok, exit 0: int 5
+  head: ok, exit 0: int 5
+ctl_fail
+  base: FAIL invalid array element: expected `int`, not `string`
+  head: FAIL invalid array element: expected `int`, not `string`
+sum_arg
+  base: ok, exit 0: int 5 | end
+  head: ok, exit 0: end
+sum_ret
+  base: ok, exit 0: Sm(0)
+  head: FAIL returning 'long' from a function with incompatible result type 'Sm' (aka 'struct Sm')
+sum_append
+  base: ok, exit 0: 1
+  head: FAIL initializing 'Sm' (aka 'struct Sm') with an expression of incompatible type 'long'
+sum_cast
+  base: ok, exit 0: Sm(0)
+  head: FAIL cannot cast `i64` to `Sm`
+dispatch
+  base: ok, exit 0: true | match int | T int | field int | field int | u32
+  head: ok, exit 0: false | match i64 | T i64 | field other | field other | i64
+arr
+  base: ok, exit 0: 1
+  head: ok, exit 0: 1
+arr_var
+  base: ok, exit 0: []int | 1
+  head: FAIL cannot use `[]i64` as `[]int` in argument 1 to `take`
+mapa
+  base: ok, exit 0: 2
+  head: FAIL cannot use `[]i64` as `[]int` in argument 1 to `take`
