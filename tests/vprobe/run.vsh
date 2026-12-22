@@ -458,8 +458,8 @@ fn (mut t T) mutate_cases() {
 // gap_cases runs the cases written for the planted bugs the cases above let through: what the
 // digest counts, the paths of the tree and its files spelled another way, the checks before any
 // copy is made, the null mutant of each file, unmutated runs that fail, the verdicts a mutant's
-// tests can give, the unmutated run every fourth mutant, the journal giving the same report, the
-// progress line, and the work folder.
+// tests can give, the unmutated run every fourth mutant (or as `control_every` says), the journal
+// giving the same report, the progress line, and the work folder.
 fn (mut t T) gap_cases() {
 	m := t.tmp + '/gm'
 	vars := {
@@ -685,6 +685,28 @@ fn (mut t T) gap_cases() {
 	r = t.spec('mutate', m + '/six.json', '{"tree": "${mc}", "jobs": 1, "test": "${plain}", "mutants": [${six}]}')
 	t.expect_exit('every fourth, six', 1, r)
 	t.has('every fourth, six', r.out, r'the unmutated tests ran 3 times')
+	t.lacks('every fourth, six', r.out, 'a control after every')
+	t.lacks('every fourth, six', r.out, 'no control between')
+	// control_every sets that cadence: 2 runs a control after the second and the fourth of six
+	// mutants (the last has none after it), 1 after each but the last, -1 none, and -2 is refused
+	// before any test runs. Only a value other than 4 is named in the summary.
+	// trace: six mutants, one job, two runs before the mutants: control_every 2 gives 2 + 2 = 4
+	// controls: the unchanged six above ran 3 times, no note; -2 must exit 2 and run nothing
+	for ce, want in {
+		'2':  'ran 4 times.*; a control after every 2 mutants'
+		'1':  'ran 7 times.*; a control after every 1 mutants'
+		'-1': 'ran 2 times.*; no control between mutants'
+	} {
+		r = t.spec('mutate', '${m}/six_ce${ce}.json',
+			'{"tree": "${mc}", "jobs": 1, "control_every": ${ce}, "test": "${plain}", "mutants": [${six}]}')
+		t.expect_exit('control_every ${ce}', 1, r)
+		t.has('control_every ${ce}', r.out, want)
+	}
+	r = t.spec('mutate', '${m}/six_ce-2.json',
+		'{"tree": "${mc}", "jobs": 1, "control_every": -2, "test": "${plain}", "mutants": [${six}]}')
+	t.expect_exit('control_every -2', 2, r)
+	t.has('control_every -2', r.out, '"control_every" is -2')
+	t.lacks('control_every -2', r.out, 'the unmutated tests ran')
 	// With no test unstable under a mutant, neither line about unstable tests is printed.
 	t.lacks('quietline', r.out, '^Failed in one')
 	t.lacks('quietline', r.out, 'UNSTABLE')
