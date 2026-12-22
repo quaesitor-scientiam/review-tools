@@ -35,10 +35,11 @@
 // mutate: applies each one-line mutant, runs `test`, restores the file, and prints KILLED or
 //   SURVIVED. A killed mutant names the tests that newly fail, so "killed only by a test of
 //   something else" is visible. Its own controls: the unmutated tests run twice first and again
-//   after every fourth mutant, a null mutant (a comment appended) runs once per file, and every
-//   killed mutant runs a second time. A test that fails without a mutant or under the null mutant
-//   is named and shows no kill; one that fails in only one of a mutant's two runs is named and
-//   shows no kill of that mutant only, which reads UNSTABLE when no other test killed it.
+//   after every fourth mutant (`control_every` changes that), a null mutant (a comment appended)
+//   runs once per file, and every killed mutant runs a second time. A test that fails without a
+//   mutant or under the null mutant is named and shows no kill; one that fails in only one of a
+//   mutant's two runs is named and shows no kill of that mutant only, which reads UNSTABLE when
+//   no other test killed it.
 //   FLAKY names the tests that differ between unmutated runs.
 //   Each finished mutant prints a progress line on stderr (`[n/N] key file:line outcome (secs,
 //   folder k)`, with `tree` the copy `copy_<k>` it ran in; the verdict comes at the end) and
@@ -114,7 +115,7 @@
 //   edits [{file, line, find, replace}], build, in_pause   race with a held-open window: `replace`
 //                is `find` with `{pause}` in front; `head` names the program `build` produces
 //   test, build, mutants [{file, line, find, replace, note}], fail_regex, control_may_fail,
-//                tree, tree_skip, jobs, confirm, work   mutate
+//                tree, tree_skip, jobs, confirm, control_every, work   mutate
 //   source, functions   mutate: also generate the mutants of these functions of `source`, one per
 //                clause of each `&&`/`||` condition and of each bracketed group in it, one per
 //                early-return guard (it never fires), one per `if` guard of any body (it always
@@ -163,6 +164,12 @@
 //                mutant is confirmed by it when every name fails again; otherwise (a helper's name,
 //                which the filter does not select, or a test that fails only after another) the
 //                whole `test` runs a second time, as without it.
+//   control_every mutate: how many mutants a copy (or the one folder) applies between two runs of
+//                the unmutated tests. Left out or 0: 4. -1: none between mutants (the runs before
+//                the mutants and the null mutants stay). Any other negative number is refused.
+//                A rerun may change it: the journal does not depend on it. Each control costs a
+//                rebuild and a full run of `test`, so a larger number or -1 finishes sooner and
+//                notices a test that went flaky or a build that stuck later.
 //   source, functions, test, test_file      trace
 //   source, changed_from, markers, functions, window   siblings
 //   dispositions mutate: a file of `id<TAB>key<TAB>kind<TAB>reason` rows, one per survivor (kind
@@ -287,6 +294,7 @@ mut:
 	tree_skip          []string
 	jobs               int
 	confirm            string
+	control_every      int
 	changed_lines_only bool
 	assemblers         []Assembler
 	sequences          []string
@@ -3371,13 +3379,36 @@ fn (w MutateWorker) apply(spec Spec, pattern string, m Mutant) (MutantRun, []str
 	return run, unstable, true
 }
 
+// control_every_of turns the spec's `control_every` into the number of applied mutants between two
+// controls: 4 when it is 0 or left out, the number itself when it is positive, and 0 (never) for
+// -1. Any other negative number is an error. It never returns a negative number.
+fn control_every_of(raw int) !int {
+	if raw == 0 {
+		return 4
+	}
+	if raw == -1 {
+		return 0
+	}
+	if raw < 0 {
+		return error('"control_every" is ${raw}: use a positive number, -1 for no control between mutants, or leave it out for 4')
+	}
+	return raw
+}
+
+// control_due says whether a worker that has applied `tested` (at least 1) mutants runs a control
+// now: `every` is positive, `tested` is a multiple of it, and jobs are left (`more`).
+fn control_due(tested int, every int, more bool) bool {
+	return every > 0 && tested % every == 0 && more
+}
+
 // mutate_worker takes jobs from `queue` until it is closed and empty, and sends each outcome to
 // `out`: an index from 0 is a mutant, -1 - i the null mutant of `files[i]`. With `first_control`
-// it first builds and runs the unmutated tests once. After every fourth mutant it applied, when
-// jobs are left, it rebuilds the restored source and runs the unmutated tests again. It ends by
-// sending `done`. After every other event it waits for `ack`, so that it never changes a file
+// it first builds and runs the unmutated tests once. After every `every`th mutant it applied (4
+// unless `control_every` says otherwise; never when `every` is 0), when jobs are left, it
+// rebuilds the restored source and runs the unmutated tests again. It ends by sending `done`.
+// After every other event it waits for `ack`, so that it never changes a file
 // while vprobe handles that event: when the handling stops the run, the worker's file is restored.
-fn mutate_worker(w MutateWorker, spec Spec, pattern string, files []string, first_control bool, queue chan int, out chan MutateEvent, ack chan bool) {
+fn mutate_worker(w MutateWorker, spec Spec, pattern string, files []string, first_control bool, every int, queue chan int, out chan MutateEvent, ack chan bool) {
 	if first_control {
 		report(out, ack, w.control(spec, pattern))
 	}
@@ -3401,7 +3432,7 @@ fn mutate_worker(w MutateWorker, spec Spec, pattern string, files []string, firs
 		if applied {
 			tested++
 		}
-		if applied && tested % 4 == 0 && queue.len > 0 {
+		if applied && control_due(tested, every, queue.len > 0) {
 			// The source is restored, but the built program is still the mutant's: `control`
 			// rebuilds it, or this control would test the last mutant and count its kills as
 			// failing controls.
@@ -3659,9 +3690,13 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	for i, m in spec.mutants {
 		index_of[m.key] = i
 	}
-	// The unmutated tests run before the mutants and once more after every fourth one in each
-	// folder, and the mutants are judged at the end: a test that fails in any unmutated run shows
-	// no kill.
+	// The unmutated tests run before the mutants and once more after every `every`th one in each
+	// folder (4 unless `control_every` says otherwise), and the mutants are judged at the end: a
+	// test that fails in any unmutated run shows no kill.
+	every := control_every_of(spec.control_every) or {
+		fail(err.msg())
+		0
+	}
 	mut ctl := Controls{}
 	// The names that failed in only one of the two runs of each mutant: set aside for that mutant
 	// only.
@@ -3762,7 +3797,7 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	for w in workers {
 		ack := chan bool{cap: 1}
 		acks[w.id] = ack
-		threads << spawn mutate_worker(w, spec, pattern, files, tree != '', queue, out, ack)
+		threads << spawn mutate_worker(w, spec, pattern, files, tree != '', every, queue, out, ack)
 	}
 	if tree != '' {
 		mut in_copy := []string{}
@@ -3873,7 +3908,12 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 			flaky << name
 		}
 	}
-	println('# mutants: ${spec.mutants.len}; the unmutated tests ran ${control_exits.len} times, exits ${control_exits}')
+	cadence := match every {
+		4 { '' }
+		0 { '; no control between mutants' }
+		else { '; a control after every ${every} mutants' }
+	}
+	println('# mutants: ${spec.mutants.len}; the unmutated tests ran ${control_exits.len} times, exits ${control_exits}${cadence}')
 	// rev 119: when the unmutated tests reach the time limit, the limit says nothing about a mutant:
 	// a mutant that reaches it too was slow like the code, not stopped by what it changed.
 	control_timed_out := control_exits.any(it in [124, 137])
