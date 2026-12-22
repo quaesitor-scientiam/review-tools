@@ -833,6 +833,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Written doubts (hard rule 5, rev 113, rev 137): <each sentence of yours in this session, of an earlier pass on this branch or set aside by a reviewing agent that calls a case untested, a limit, "only costs X", "not run" or not worth following: the command run for it and its result on base and head, or the question asked; the notes and artifact files of earlier passes that were read> (or "none written"; or "first pass on the branch")
 - [ ] Model ledger (Angle K): <one row per function that models another tool: rounds with confirmed findings, added/removed clauses; two in a row means ask the allow-list question before fixing> (or "no model of another tool in this diff")
 - [ ] Accepted-vocabulary inventory (Angle K): <n entries, from which old-code lists; since rev 152 also every kind of input that writes a line the diff moves, reorders, rewrites or drops, with its base and head build> (or "no new or widened rejection, and no generated output moved, in this diff")
+- [ ] Changed declared types (Angle K, rev 191): <one row per public name whose type changed and
+  per context: what base and head printed or refused> (or "no public declared type changed")
 - [ ] Reference-grammar trace (Angle K, rev 101): <reference function and its full line range, one row per consuming branch with adjacency and nesting probe results, plus the caller's line range and a leftover row per token class (rev 104)> (or "no model of another tool's grammar in this diff")
 - [ ] Token readers (Angle A, rev 174): <the lexer's added tokens with the file:line of each place
   that makes one; per changed line that counts, compares or looks ahead over tokens, or carries a
@@ -5606,6 +5608,17 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   (adversarial round 1, 2026-12-06, 1 of 7 findings): `bf_rename`'s result set to 0 passed the
   default run and failed only under `-syscalls`, which no job builds; the pass logged it as
   "killed under `-syscalls`" and stopped there.
+- **A test of a compile-time condition covers the compiler's lists, not the targets at hand (rev
+  191).** When the diff picks a declaration or code by `$if`, the targets its test tries are a claim
+  that they stand for every value the condition can take. Take the architectures and systems from
+  the compiler's own lists (vlang: `known_arch_names` in `vlib/v/pref/os_targets.v`, and the
+  names `directive_target_os` accepts in `pref.v`), give each truth value of the condition a
+  row for every kind that differs (each 32-bit architecture, each system beside the one the test
+  names), where `-check` reaches them. Then plant near misses that agree with the condition on
+  every target the test lists, a list of those architectures in place of the pointer-size flag
+  and the flag narrowed to the tested system, and run the test on each. A survivor is a GAP.
+  Missed on a vlang branch (adversarial round 1, 2026-12-22): the test tried four architectures
+  on one system.
 - **Every input advance is a mutant (rev 104).** In code that scans or parses, delete each
   statement the diff adds that moves the input on (`tok = scan.scan()`, `p.next()`, a
   `lookahead.scan()` whose result is kept), one mutant each. A dropped advance is the commonest
@@ -5693,6 +5706,32 @@ it with base and with head. Missed on vlang/v PR 33063 (adversarial round 3, 202
 7, with two shapes): moving `#preinclude` lines ahead of the other includes broke a preinclude that needs a type
 from an earlier `#include`, and moved it ahead of the `#define` a `#flag -D` writes; the angle
 was not run because the diff added no rejection.
+
+**A changed declared type gets one program per way V reads the type (rev 191).** When the diff
+changes the declared type of a `pub` field, parameter, return value, constant or type alias, in one
+branch of a `$if` too, the type is accepted input: a program that builds on base may stop building,
+or build and behave otherwise, with no new diagnostic anywhere. **This runs also when the diff adds
+no rejection.** For each public name whose type changed, write one program per context below, have
+each print which branch ran or the type V gives it, and build and run it with base and with head.
+"It builds on head" is not a pass: compare the output. A literal written straight into a call takes
+the expected type, so it shows nothing about an inferred container.
+
+- the value passed, returned, appended and assigned where a sum type with a variant of the old type
+  is wanted, and cast to that sum type. Each context gets its own row: one can lose the value
+  without a word while another fails in the C compiler or in the checker;
+- `is` and `match` on a sum type that holds both the old and the new type, built from the value;
+- `$if T is <old type>` in a generic function, and `$if f.typ is <old type>` over the fields of
+  the struct;
+- inferred containers bound to a variable first (an array literal, a map value) and `.map`, then
+  passed where a container of the old type is wanted;
+- the value given to a parameter, a struct field and a `&` reference of the old type;
+- the result type of arithmetic with an unsigned and with a narrower operand (`typeof`);
+- what the program prints for the type and the value.
+
+A context that behaves differently with no diagnostic is a finding of its own, and so is one that
+fails in the C compiler. The list is a start: add the other ways the changed type is read. Missed
+on a vlang branch that widened public fields (adversarial round 1, 2026-12-22): the inline passes
+reported none of the shapes the round confirmed.
 
 For every diff that adds or widens a rejection:
 
