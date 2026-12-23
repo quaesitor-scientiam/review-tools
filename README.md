@@ -109,7 +109,15 @@ summary counts them. A pull request with no such comment gets no review. The hea
 says what else stops a post, and how a second run avoids posting a comment twice.
 
 A comment goes on a line only where GitHub shows the diff, so a file too big for that is left out
-and counted. Nothing of the pull request is run or checked out.
+and counted. Nothing of the pull request is run or checked out, except with `--declarations`.
+
+With `--declarations <folder>` the summary also lists the declarations the pull request adds,
+removes or changes. It runs `graphify pr <number>` in `<folder>`, which must be a clone of that
+repository with a graph in graphify's store. This is the one option that does check the pull
+request out: graphify fetches its head into a ref of the clone and makes two worktrees under
+graphify's cache folder; it runs none of the pull request's code. The list is shown as code. When
+it cannot be made (no graphify, a folder of another repository, a failure, a report of another
+commit), the review still goes out and says so. A list alone does not make a review worth posting.
 
 With `--findings <file>` it also posts the findings of a `/vreview` review of the pull request, from
 the file that `/vreview --comment` writes. A confirmed finding becomes a comment on its line where

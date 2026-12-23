@@ -3,8 +3,19 @@
 // pr_comments runs the detectors of detectors/ on a GitHub pull request and shows the review they
 // give: comments on lines the pull request added, and a summary. With --post it posts that review.
 // With --findings it adds the findings of a `/vreview` review of the pull request.
+// With --declarations <folder> it adds to the summary the declarations the pull request adds,
+// changes and removes, with the direct callers of the changed and removed ones, as `graphify pr`
+// lists them (V files only). The folder must be a clone of the pull request's repository that
+// graphify has a graph of, and `graphify` must be on PATH. This is the one part of a run that
+// checks the pull request out: `graphify pr` fetches it into that clone as a ref, makes two detached
+// worktrees of it in graphify's cache folder (no hook runs; a link is checked out as a plain file)
+// and reads their .v files, which it parses and does not run. When the section cannot be made, the
+// summary says why in words of this tool (never graphify's own, which hold paths of this machine)
+// and the review goes on. The section alone is no reason to post: a review is posted only when it
+// has a comment on a line.
 //
-// Usage: v run tools/pr_comments.vsh [--post] [--findings <file>] <owner/repo#number | link>
+// Usage: v run tools/pr_comments.vsh [--post] [--findings <file>] [--declarations <folder>]
+//        <owner/repo#number | link>
 //
 // Without --post nothing is sent: the review is printed. It needs `gh`, logged in, and `git`.
 //
@@ -57,6 +68,9 @@ const longest_row = 300
 const longest_prose = 1000
 const verdicts = ['CONFIRMED', 'PLAUSIBLE']
 const mark_start = '<!-- review-tools pr_comments '
+const graphify_limit = 10 * time.minute
+const most_report_lines = 60
+const most_indent = 8
 
 // inline: the detectors that comment on a line. The user chose the list from the rows that all
 // detectors gave on 200 pull requests of four V repositories (2026-12-19): the 11 rows of this
@@ -638,7 +652,9 @@ struct Review {
 
 // summary_of writes the text above the comments: what ran, what is only counted, and the findings
 // of `/vreview` that are not comments on a line.
-fn summary_of(pr Pr, checked bool, rv Review, posted int, left int, known int, rows []Row, added map[string]string, unread int, no_patch int, no_verdict []string) string {
+// `declarations` is the section of `graphify pr`, or the line saying it was not made; '' when it
+// was not asked for.
+fn summary_of(pr Pr, checked bool, rv Review, posted int, left int, known int, rows []Row, added map[string]string, unread int, no_patch int, no_verdict []string, declarations string) string {
 	mut b := []string{}
 	if checked {
 		b << 'Pattern checks for V code ran on `${pr.head[..10]}`. They find places to look at, not proven defects.'
@@ -678,7 +694,112 @@ fn summary_of(pr Pr, checked bool, rv Review, posted int, left int, known int, r
 		b << ['', 'Findings not on a line:', '']
 		b << rv.rest.map('- ' + it.replace('\n', '\n  '))
 	}
+	if declarations != '' {
+		b << ['', declarations]
+	}
 	return b.join('\n')
+}
+
+// repo_of_remote reads the address of a GitHub remote in the forms git writes it (`https://`,
+// `ssh://git@` and `git@github.com:`, with or without `.git`) and gives `owner/name`; none for any
+// other address, one with a user name in an https address included.
+fn repo_of_remote(url string) ?string {
+	mut rest := ''
+	for start in ['https://github.com/', 'http://github.com/', 'ssh://git@github.com/',
+		'git@github.com:'] {
+		if url.starts_with(start) {
+			rest = url[start.len..].trim_right('/')
+			break
+		}
+	}
+	if rest.ends_with('.git') {
+		rest = rest[..rest.len - 4]
+	}
+	names := rest.split('/')
+	if names.len != 2 || !names.all(is_name(it)) {
+		return none
+	}
+	return rest
+}
+
+// report_of takes the report out of the output of `graphify pr` for `pr`: the lines after the
+// first blank line, which follow the line naming the pull request and its two commits and the two
+// folders of the machine. The error is the reason, in words of this tool, that there is no report:
+// the output is of another pull request or of another commit than the head reviewed, or is not in
+// the shape read.
+fn report_of(out string, pr Pr) ![]string {
+	unread := error("graphify's report could not be read")
+	lines := out.split_into_lines()
+	if lines.len == 0 || !lines[0].starts_with('pull request ') {
+		return unread
+	}
+	number := lines[0]['pull request '.len..].all_before(': ')
+	commits := lines[0].all_after(': ').split('..')
+	if commits.len != 2 || commits[1].len != 10 || !commits[1].bytes().all(it.is_hex_digit())
+		|| number == '' || !number.bytes().all(it.is_digit()) {
+		return unread
+	}
+	if number != pr.number.str() || !pr.head.starts_with(commits[1]) {
+		return error("graphify's report is not of this pull request at this commit")
+	}
+	blank := lines.index('')
+	if blank < 1 {
+		return unread
+	}
+	mut report := lines[blank + 1..].clone()
+	for report.len > 0 && report.last().trim_space() == '' {
+		report.delete_last()
+	}
+	if report.len == 0 {
+		return unread
+	}
+	return report
+}
+
+// declarations_block shows the lines of a report as one code block that no line of them can end,
+// each line made plain with its indentation (at most `most_indent` spaces) kept, and the lines
+// after the first `most_report_lines` counted.
+fn declarations_block(report []string) string {
+	shown := report[..int_min(report.len, most_report_lines)]
+	body := shown.map(' '.repeat(int_min(it.len - it.trim_left(' ').len, most_indent)) + plain(it)).join('\n')
+	mut fence := '```'
+	for body.contains(fence) {
+		fence += '`'
+	}
+	more := if report.len > shown.len {
+		'\n\n… and ${report.len - shown.len} more lines'
+	} else {
+		''
+	}
+	return '${fence}text\n${body}\n${fence}${more}'
+}
+
+// declarations_of asks `graphify pr` for what pull request `pr` changes, in `folder`. It gives the
+// section's code block, or '' and the reason it was not made: graphify is not on PATH, the folder
+// is no clone of the pull request's repository, graphify fails or runs too long, or its report is
+// not of this pull request at the head reviewed. A reason never holds a path or a word of graphify's
+// own; what it said goes to stderr, for the person at this terminal.
+fn declarations_of(pr Pr, folder string) (string, string) {
+	not_clone := 'the folder named is not a clone of ${pr.repo}'
+	if !os.is_dir(folder) {
+		return '', not_clone
+	}
+	asked := run(folder, ['git', 'config', '--get', 'remote.origin.url'], time.minute)
+	named := repo_of_remote(asked.out.trim_space()) or { '' }
+	if named.to_lower() != pr.repo.to_lower() {
+		return '', not_clone
+	}
+	os.find_abs_path_of_executable('graphify') or { return '', 'graphify is not on the PATH' }
+	res := run(folder, ['graphify', 'pr', '${pr.number}'], graphify_limit)
+	if res.code == 124 {
+		return '', 'graphify ended after 10 minutes'
+	}
+	if res.code != 0 {
+		eprintln('graphify said: ${plain(res.err)} ${plain(res.out)}')
+		return '', 'graphify failed (exit ${res.code})'
+	}
+	report := report_of(res.out, pr) or { return '', err.msg() }
+	return declarations_block(report), ''
 }
 
 // review_json is the request body for GitHub.
@@ -701,8 +822,9 @@ fn review_json(pr Pr, body string, comments []Comment) string {
 }
 
 // review does the whole run in the private folder `dir`, with the findings of `findings_file` when
-// it is not ''.
-fn review(target Pr, post bool, findings_file string, dir string) ! {
+// it is not '', and the declarations of `graphify pr` from the clone `declarations_folder` when
+// that is not ''.
+fn review(target Pr, post bool, findings_file string, declarations_folder string, dir string) ! {
 	mut pr := target
 	pr.read()!
 	println('${pr.repo}#${pr.number}: ${plain(pr.title)}')
@@ -766,8 +888,18 @@ fn review(target Pr, post bool, findings_file string, dir string) ! {
 		on_lines: from_findings.len - over.len
 		rest:     listed
 	}
+	mut declarations := ''
+	if declarations_folder != '' {
+		println('asking graphify what the pull request changes')
+		section, why := declarations_of(pr, declarations_folder)
+		declarations = if why == '' {
+			'Declarations the pull request changes, as `graphify pr` lists them from a graph of its head and of its branch point (V files only; a declaration is listed when its own text differs):\n\n${section}'
+		} else {
+			'Declarations: not produced: ${why}.'
+		}
+	}
 	body := summary_of(pr, files.len > 0, rv, chosen.len, fresh.len - chosen.len, all.len - fresh.len,
-		found.rows, added, unread, no_patch, found.no_verdict)
+		found.rows, added, unread, no_patch, found.no_verdict, declarations)
 	println('\n----- summary -----\n${body}')
 	for c in chosen {
 		println('\n----- ${c.path}:${c.line} -----\n${c.body}')
@@ -798,6 +930,7 @@ fn review(target Pr, post bool, findings_file string, dir string) ! {
 
 mut post := false
 mut findings_file := ''
+mut declarations_folder := ''
 mut targets := []string{}
 mut wrong := false
 args := os.args[1..]
@@ -811,13 +944,20 @@ for i := 0; i < args.len; i++ {
 		}
 		i++
 		findings_file = args[i]
+	} else if args[i] == '--declarations' {
+		if i + 1 >= args.len || declarations_folder != '' {
+			wrong = true
+			break
+		}
+		i++
+		declarations_folder = args[i]
 	} else {
 		targets << args[i]
 	}
 }
 pr := target_of(targets[0] or { '' }) or { Pr{} }
 if wrong || targets.len != 1 || pr.number == 0 {
-	eprintln('usage: v run tools/pr_comments.vsh [--post] [--findings <file>] <owner/repo#number | https://github.com/owner/repo/pull/number>')
+	eprintln('usage: v run tools/pr_comments.vsh [--post] [--findings <file>] [--declarations <folder>] <owner/repo#number | https://github.com/owner/repo/pull/number>')
 	exit(2)
 }
 // These would point git at another repository than the private one.
@@ -831,7 +971,7 @@ work := private_folder() or {
 	exit(1)
 }
 mut failed := ''
-review(pr, post, findings_file, work) or { failed = err.msg() }
+review(pr, post, findings_file, declarations_folder, work) or { failed = err.msg() }
 remove_folder(work) or { eprintln('pr_comments: could not remove ${work}: ${err}') }
 if failed != '' {
 	eprintln('pr_comments: ${failed}')
