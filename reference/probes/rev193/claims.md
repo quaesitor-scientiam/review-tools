@@ -19,6 +19,7 @@ H with known coefficients). That the three scans pass with a no-op wipe under `-
 the blind pass (its `mutants2.log`), not by `run.vsh`.
 
 Blind pass (one subagent, 318,903 tokens, 2026-12-23) on `fe3f8c73c9`, with the rev 193 skill read
-from disk and told nothing of the findings. It reported all four corpus rows of this rev, plus two
+from disk and told nothing of the findings. It reported all four corpus rows of this rev, the heap-copy row in part (it judged the `gctr`
+keystream copy as not needing a wipe; the user counted the row as caught on 2026-12-23), plus two
 plausible ones (`-autofree` refuses some value copies that base built; a copied `AesGcm` panics).
 It noted itself that the skill's new bullets name the shapes of the findings.
