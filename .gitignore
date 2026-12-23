@@ -59,3 +59,4 @@ Thumbs.db
 /tests/check_scripts/run
 /reference/probes/rev191/run
 /reference/probes/rev191/mutants
+/reference/probes/rev193/run
