@@ -1,0 +1,12 @@
+comment lines replaced in the corrected copy: 1
+--- head (committed): exit 1
+=== cited section detector: /private/tmp/claude-501/s/014385014244/scratchpad/fix/rev195_head.v ===
+  [1] line 1672: RFC 9846 §6.2 | FLAG: the section has not the word(s) number of the claim; read it
+RESULT: 1 of 1 check(s) against RFC 9846 flagged.
+--- corrected: exit 0
+=== cited section detector: /private/tmp/claude-501/s/014385014244/scratchpad/fix/rev195_fixed.v ===
+  [1] line 1672: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+--- base alone: exit 0
+=== cited section detector: /private/tmp/claude-501/s/014385014244/scratchpad/fix/rev195_base.v ===
+RESULT: 0 check(s) against RFC 9846, none flagged.

@@ -1,0 +1,11 @@
+Request for Comments: 6066
+
+3.  Server Name Indication
+
+   A server that MAY use the information contained in the extension to guide
+
+Eastlake                     Standards Track                    [Page 6]   
+
+   its selection of an appropriate certificate to return to the client.
+
+4.  Next

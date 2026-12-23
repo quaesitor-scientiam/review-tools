@@ -850,6 +850,7 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists,
   one per comment sentence the diff adds or edits about the project's own code, quoted (rev 181),
   one per line `detect_cited_sections` lists, with the words copied from that section (rev 185),
+  and each RFC it cites run with `--rfc` on the file (rev 195),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
@@ -867,6 +868,15 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       brief, the commit message, a comment or a test name: the whole input that holds every fault,
       the planted order, the test that fails and the words of its failure message>
       (or "no order claim")
+- [ ] Order pairs (Angle D, rev 195): <one row per pair of checks that can both fire, a check in
+      another function of the same path included: the input that carries both triggers, the code or
+      alert on base and on head, whether the commit message lists the pair> (or "no check moves")
+- [ ] Error exits (Angle J, rev 195): <the search over the new lines for `!`, `return error` and
+      `or {` with its count, then one row per exit: the test line that reads its code, the planted
+      other code, the test that fails> (or "the diff adds no error exit")
+- [ ] Value classes (Angle J, rev 195): <per guard on a field of a message, header or record: the
+      first, a middle and the last value of the field with the row that runs each, the mutant that
+      narrows the guard to the sample, the test that fails> (or "no changed guard on a field")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
@@ -2185,6 +2195,13 @@ For each touched file, after reading it in full:
   id and a repeated extension, a wrong extension length, a body cut off after the id, or a
   malformed version list now got a decode error. The brief and the pass crossed the new checks
   with each other, and no row crossed them with the old session id refusal.
+  **Order changes are listed per pair of checks that can both fire (rev 195).** A pair includes a
+  check in another function of the same path (the hello is read in one function, its cipher suites
+  refused in another). List each pair with the code or alert of base and of head, in the commit
+  message too. Missed on the same branch (found in the same session after adversarial round 2,
+  2026-12-23, not one of its five findings): the cipher suite refusal came to run after the version
+  check, so a hello with an unsupported cipher and no supported_versions gave 0x146 on head and
+  0x128 on base, and the commit message listed no such pair.
 - **A per-branch `locally_reset` check is not a substitute for a dispatch-level
   CONTINUATION gate:** RFC 9113 §6.10 requires rejecting ANY CONTINUATION frame
   when no HEADERS/CONTINUATION block is currently incomplete (`awaiting_cont ==
@@ -3888,6 +3905,26 @@ changes:
   length field and that names may be treated as opaque. The ledger of the pass held quoted rows
   for the sentences of the source comments that cite RFC 9846 and none for the test comment or
   the message.
+- **A cited section and a quoted sentence are run against the text of the RFC (rev 195).** For each
+  RFC the commit names, in any text of it, run this on every changed file (<rfc> is the text
+  of the RFC, <base> the file before the change; the batch does not pass `--rfc`, so it is by hand):
+  `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_cited_sections.v --rfc <rfc> <file> <base>`
+  It exits 1 for a quote that is not in the file, or not in the section cited beside it, for a
+  heading the file lacks, and for a word of the claim next to the cite (five letters or more) that
+  the section does not have. A quote in a
+  sentence that cites another RFC is printed as not checked: read it. A FLAG line is a finding
+  until the sentence is rewritten or the right section is quoted; an ok line says only that the
+  words are there. A verb the section does not use can flag falsely: read the section. Missed on
+  vlang/v branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, confirmed by 2
+  of 2 refuters): a test comment said RFC 9846 section 6.2 gives each alert a number; 6.2 has
+  descriptions and the numbers are in the enum of section 6. Round 1 had one false citation too
+  (RFC 6066 section 3), so the class came back in two rounds.
+- **A sentence that says all, every, each or never is checked against every row (rev 195).** In a
+  comment on a table of test rows, a list of cases or a set of branches, the claim is read against
+  each member, and the ledger row says which were read. Missed on the same branch (the same
+  round, confirmed by 1 of 2 refuters): the comment of a refusal table said all rows list the same
+  groups as a valid hello; the X25519 row lists others and takes the first hello only, so the
+  second-hello X25519 path had no test.
 - **Every new comment that says what another tool does gets a probe (rev 101).** Run
   `detect_external_behavior_claims` (in the batch; it lists the comment lines the diff adds
   that name V, its parser or checker, the C backend, GCC, Clang, TCC or MSVC, or say the code
@@ -4482,6 +4519,12 @@ adds or changes:
   claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): replacing the
   propagated parse error of the version list by a version alert left both test files green,
   because no row sent a broken version list and asserted its code.
+  Count the exits from the source (a search over the new lines for `!`, `return error` and `or {`),
+  one row each (rev 195). Missed again on the same branch (round 2, 2026-12-23, confirmed by 2 of 2
+  refuters): three exits of the fixed part (cipher suites length, cut off after the session id,
+  missing extensions length) were each swapped for a version alert and the tests passed, since the
+  rows of the fixed part read `err.msg()` and none read `err.code()`. The Error exits row of the
+  Artifacts block holds the count.
 - **A kill counts for the reason the test names (rev 193).** Hard rule 5 says a kill belongs to
   the test written for that line; read the failure message of the killing test as well. An order
   test that fails because its fixture is cut short (a body ending after a length byte, so a
@@ -4493,6 +4536,17 @@ adds or changes:
   an offer of TLS 1.3 and a session id.
   The pass writes an Order claims row for each order claim, with the failure message of the
   test that kills the planted order. A pass that does not read that message has not run it.
+- **A guard on a field is pinned by rows for each class of its values (rev 195).** A guard that
+  reads one value of a field (a type byte, a length, a count) also decides the outcome for every
+  other value, so one sample row pins one point. Write rows at the first, a middle and the last
+  value of the field (types 1, a middle one and 255; lengths 1, a middle one and the maximum a
+  real client sends, 32 for a session id), and plant the mutant that narrows the guard to the
+  sample (`== 1`, `!= 1`). A survivor is a finding. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, each confirmed by 2 of 2
+  refuters): the guard on a name of length 0 and type 0 covers the types 2 to 255 and the rows
+  used type 1, so a mutant `name_type != 1` survived; every session id row had one id of one
+  byte, so `session_id_len == 1` survived, and a client sends 32. The Value classes row of the
+  Artifacts block holds the rows.
 - **An assertion of "nothing changed" must read the thing that could change.**
   A negative case has to put the state under test on the path it asserts about.
   graphify `resolve-regular-sites`: a test that a branch of values narrows nothing
@@ -6449,6 +6503,19 @@ order — the test that fails and the words of its failure message; a fixture cu
 failure for another reason is SURVIVED (= finding)> (or "no order claim in the brief, message,
 comments or test names")
 
+Order pairs (Angle D, rev 195):
+<the pair of checks, across functions too — the input holding both triggers — the code or alert
+on base and on head — listed in the commit message: yes, or NO (= finding)> (or "no check moves")
+
+Error exits (Angle J, rev 195):
+<the search and its count — per exit: file:line — the test line that reads its code — the planted
+other code — the test that fails, or SURVIVED (= finding)> (or "the diff adds no error exit")
+
+Value classes (Angle J, rev 195):
+<file:line of the guard — the field — rows at its first, a middle and its last value — the mutant
+that narrows the guard to the sample — the test that fails, or SURVIVED (= finding)> (or "no
+changed guard on a field")
+
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
 Ways out / Kinds / Panics (rev 172):
@@ -6493,6 +6560,10 @@ Comment ledger (Angle I, rev 101):
 <file:line — cited section — "the words copied from it" — who acts, on what, what decides, each
 found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
 <n>, rows: <n> (rev 185)
+<per RFC the commit names: the `--rfc` run on each changed file, each FLAG line and each quote
+not checked, with what was done about it (rev 195)>
+<per sentence that says all, every, each or never: the members read and the one that differs
+(rev 195)>
 (or "the diff adds or edits no comment")
 
 Acceptance-regression table (Angle K):

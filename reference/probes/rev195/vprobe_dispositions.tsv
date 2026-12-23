@@ -1,0 +1,14 @@
+19	k24cb455a	equivalent	the end of a document-only citation is read only through Row.after, and `if row.citation.section != '' && row.citation.document == r.name {` never checks a row without a section
+51	kdb313326	equivalent	a leading space is neither a digit nor a capital, so `} else if !rest[0].is_digit() {` returns none for it with or without the clause
+52	kaa289d0a	equivalent	a leading tab is neither a digit nor a capital, so `} else if !rest[0].is_digit() {` returns none for it with or without the clause
+72	k43713d0b	equivalent	number starts with a digit or a capital after `} else if !rest[0].is_digit() {` and `number := rest[..i].trim_right('.')` removes only dots, so it is never empty
+109	k879b6f82	equivalent	each pass of `clause = clause.all_before(stop)` cuts at the earliest of the stops, so the order of the stops does not matter
+113	k1e7affae	equivalent	each pass of `tail = tail.all_after_last(stop)` keeps the text behind the last of the stops, so the order does not matter
+168	k4914eace	equivalent	the loop only collects scopes and `} else if !scopes.any(it.contains(item.quote)) {` tests them as a set, so the order does not matter
+169	k6d1165c9	equivalent	`return Heading{number, number.split('.').len, at}` is built from a non-empty number, so section_text of an empty section finds no heading and `or { continue }` skips it
+198	k63b7c9a6	equivalent	quote_keys only fills a list that `old[key] = true` turns into a set, so the order does not matter
+201	k7f2a8608	equivalent	quote_keys only fills a list that `old[key] = true` turns into a set, so the order does not matter
+210	k83549718	equivalent	`old[row.key()] = true` fills a set, so the order does not matter
+213	k041b6fa4	equivalent	`old[key] = true` fills a set, so the order does not matter
+73	kc7f7c0ba	equivalent	at 40 lines both arms give 40, and `lines.len` below 40 gives the same either way; probe: v -e 'n := 40; println((if n < 40 { n } else { 40 }) == (if n <= 40 { n } else { 40 }))' => "true"
+222	k9284586c	equivalent	flagged only counts up from zero, so a zero count gives the same answer to both tests; probe: v -e 'mut f := 0; println((f == 0) == (f <= 0))' => "true"

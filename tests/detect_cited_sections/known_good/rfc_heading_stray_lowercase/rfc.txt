@@ -1,0 +1,12 @@
+Request for Comments: 9846
+
+6.  Alert Protocol
+
+   Intro words here.
+
+x.  Lowercase label
+
+   legal alerts continue after the label.
+
+7.  Next
+
