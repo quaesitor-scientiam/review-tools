@@ -2164,6 +2164,19 @@ For each touched file, after reading it in full:
   `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_flag_priority_order.v <file>`
   (enumerate-and-verify: lists every function with 2+ early-return single-
   field boolean checks, in source order, for an explicit both-true review).
+- **A check made to run after new parsing is crossed with the faults that parsing can report
+  (rev 193).** When the diff makes an existing refusal run after a step that can also refuse
+  (reading what follows it, a new check placed ahead of it), the outcome of the first refusal
+  moves for every input that carries its trigger and a fault of the new step. Cross them: one row
+  per pair, the old trigger with each fault of each step now ahead of it, run on base and on
+  head, with the code or alert of each side in the row. An order claim that lists only the new
+  checks against each other is not this table. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (adversarial round 1, 2026-12-22, confirmed by 3 of 3
+  refuters): a non-empty session id used to get the QUIC protocol violation error before anything
+  after it was read; the version check made the extensions parse first, so a hello with a session
+  id and a repeated extension, a wrong extension length, a body cut off after the id, or a
+  malformed version list now got a decode error. The brief and the pass crossed the new checks
+  with each other, and no row crossed them with the old session id refusal.
 - **A per-branch `locally_reset` check is not a substitute for a dispatch-level
   CONTINUATION gate:** RFC 9113 §6.10 requires rejecting ANY CONTINUATION frame
   when no HEADERS/CONTINUATION block is currently incomplete (`awaiting_cont ==
@@ -3854,6 +3867,19 @@ changes:
   aside by a finder, settled by reading both): "RFC 9001 §8.1 and RFC 7301 §3.2: the server's
   order decides". Only RFC 7301 says that. The ledger of the pass before had the row, with the
   evidence "sections read".
+- **Every text of the commit is searched for citations, and a permissive rule needs its
+  sentence (rev 193).** The citation search reads the commit message, the PR body and the
+  comments of the test files as well as the source comments, and every document they name, not
+  only the one the change implements (rev 150 made the message a doc and rev 185 made a citation
+  a quote; this joins them). A sentence that says a document tells an actor to ignore, accept or
+  skip something rests on a quoted sentence that says so; a section that only makes it possible
+  (a length prefix that lets a reader skip an entry) is not in that section. Missed on vlang/v
+  branch claude/quic-server-hello-alerts (adversarial round 1, 2026-12-22, confirmed by 3 of 3
+  refuters): the commit message and a test comment said RFC 6066, section 3, tells a server to
+  ignore a name of a type it does not know; the section says only that later types start with a
+  length field and that names may be treated as opaque. The ledger of the pass held quoted rows
+  for the sentences of the source comments that cite RFC 9846 and none for the test comment or
+  the message.
 - **Every new comment that says what another tool does gets a probe (rev 101).** Run
   `detect_external_behavior_claims` (in the batch; it lists the comment lines the diff adds
   that name V, its parser or checker, the C backend, GCC, Clang, TCC or MSVC, or say the code
@@ -4433,6 +4459,28 @@ adds or changes:
   property makes the test pass trivially. vlang/v#31799 round 2: compact-mode
   coverage depended on `starts_with('math')` in the compact-naming rule; the
   test now asserts `__vf_function_mathgeom__Pair_sum(i64 ` in each mode.
+- **A test pins a number from the specification (rev 193).** An expected value that the test
+  computes with the function or constant under test holds for every value that constant takes.
+  For each constant, enum member or wire number the diff adds, plant a change of its value; a
+  survivor needs a row that writes the number from the specification. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): the number of
+  the new alert was changed by one and both test files still passed, since every expected code
+  was built from the name of the alert. No mutant of the pass changed that value.
+- **An added error exit has a test that reads its code (rev 193).** For each added error exit
+  (a propagating !, an or block that returns an error), plant a different code on it and read
+  that a test fails on the code, not only on is-an-error. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): replacing the
+  propagated parse error of the version list by a version alert left both test files green,
+  because no row sent a broken version list and asserted its code.
+- **A kill counts for the reason the test names (rev 193).** Hard rule 5 says a kill belongs to
+  the test written for that line; read the failure message of the killing test as well. An order
+  test that fails because its fixture is cut short (a body ending after a length byte, so a
+  truncation error comes first) kills the planted order for an incidental reason and pins
+  nothing. For each order claim, write a whole input that carries every fault and run the planted
+  order against it. Missed on vlang/v branch claude/quic-server-hello-alerts (the same round,
+  confirmed by 3 of 3 refuters): moving the version check behind the session id check failed only
+  a test whose body ends after the id length byte; no row held a whole hello with a bad version,
+  an offer of TLS 1.3 and a session id.
 - **An assertion of "nothing changed" must read the thing that could change.**
   A negative case has to put the state under test on the path it asserts about.
   graphify `resolve-regular-sites`: a test that a branch of values narrows nothing
