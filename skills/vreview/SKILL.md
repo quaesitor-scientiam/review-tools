@@ -859,6 +859,14 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       each list it is drawn from,
       that list's first entry planted, the test that fails> (or "no changed line picks one entry out
       of several")
+- [ ] Pinned numbers (Angle J, rev 194): <one row per constant, enum member or wire number the diff
+      adds or changes: the number and the section and words of the specification that give it, the
+      test line that writes that literal, the planted change of the value, the test that fails>
+      (or "the diff adds no such value"). `vprobe mutate` does not change enum values: plant by hand
+- [ ] Order claims (Angle J, rev 194): <one row per claim that a check runs before another, in the
+      brief, the commit message, a comment or a test name: the whole input that holds every fault,
+      the planted order, the test that fails and the words of its failure message>
+      (or "no order claim")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
@@ -4466,6 +4474,8 @@ adds or changes:
   claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): the number of
   the new alert was changed by one and both test files still passed, since every expected code
   was built from the name of the alert. No mutant of the pass changed that value.
+  `vprobe mutate` does not change an enum value, so plant it by hand. The pass writes a Pinned
+  numbers row for each, with the words of the specification that give the number.
 - **An added error exit has a test that reads its code (rev 193).** For each added error exit
   (a propagating !, an or block that returns an error), plant a different code on it and read
   that a test fails on the code, not only on is-an-error. Missed on vlang/v branch
@@ -4481,6 +4491,8 @@ adds or changes:
   confirmed by 3 of 3 refuters): moving the version check behind the session id check failed only
   a test whose body ends after the id length byte; no row held a whole hello with a bad version,
   an offer of TLS 1.3 and a session id.
+  The pass writes an Order claims row for each order claim, with the failure message of the
+  test that kills the planted order. A pass that does not read that message has not run it.
 - **An assertion of "nothing changed" must read the thing that could change.**
   A negative case has to put the state under test on the path it asserts about.
   graphify `resolve-regular-sites`: a test that a branch of values narrows nothing
@@ -6424,6 +6436,18 @@ Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —
 that list's first entry planted as the result, and where the result is passed on — the test that
 fails, or SURVIVED (= finding)> (or "no changed line picks one entry out of several")
+
+Pinned numbers (Angle J, rev 194):
+<file:line — the constant, enum member or wire number — the specification's number, with the
+section and its words — the test line that writes that literal — the planted change of the
+value — the test that fails, or SURVIVED (= finding)> (or "the diff adds no such value").
+Planted by hand where `vprobe mutate` does not change the kind of value.
+
+Order claims (Angle J, rev 194):
+<the claim, quoted — the whole input holding every fault the claim crosses — the planted
+order — the test that fails and the words of its failure message; a fixture cut short or a
+failure for another reason is SURVIVED (= finding)> (or "no order claim in the brief, message,
+comments or test names")
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
