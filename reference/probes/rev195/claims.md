@@ -11,4 +11,4 @@ detector: `tests/detect_cited_sections/known_bad/rfc_*` and `known_good/rfc_cite
 | The guard `name_len == 0 && name_type == 0` covers the name types 2 to 255 and `name_type != 1` survived (corpus, SKILL.md J) | yes | `output_workflow_excerpts.txt`, first and second excerpt |
 | `session_id_len == 1` survived both test files (corpus, SKILL.md J) | yes | third excerpt |
 | The rows read `err.msg()` and none `err.code()` (corpus, SKILL.md J) | yes | fourth excerpt |
-| The comment of finding 5 is flagged, its corrected wording is not | yes | `output_run.txt`: head exit 1 `FLAG ... number`, corrected exit 0 |
+| The comment of finding 5 is flagged, its corrected wording is not | yes | `output_run.txt`: head 1 `FLAG` line, corrected 0 `FLAG` lines (rev 196: both runs exit 1 for `not checked:` lines of other RFCs, so the probe counts `FLAG` lines) |

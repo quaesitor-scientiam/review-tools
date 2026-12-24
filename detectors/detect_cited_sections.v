@@ -21,10 +21,10 @@
 // This is an enumerate-and-verify aid: a listed line is a row to fill, not a bug. A trailing
 // comment is not joined with the comment lines below it.
 //
-// Usage: detect_cited_sections [--rfc <rfc_text_file>] <file> [base_copy_or_empty]
+// Usage: detect_cited_sections [--rfc <rfc_text_file>] [--prose] <file> [base_copy_or_empty]
 // Exit: 1 = at least one citation listed; 0 = none; 2 = usage error.
 // With `--rfc` (rev 195) the new sentences are checked against that RFC text, and exit 1 means a
-// check flagged; see the `--rfc mode` block below.
+// check flagged or a citation or quote was not checked; see the `--rfc mode` block below.
 module main
 
 import os
@@ -336,37 +336,50 @@ fn (r Row) key() string {
 	return '${r.citation.document}|${r.citation.section}|${r.sentence}'
 }
 
+// name says which section of which document a citation names, or that it names one of them only.
+fn (c Citation) name() string {
+	if c.document == '' {
+		return 'no RFC named, §${c.section}'
+	}
+	if c.section == '' {
+		return '${c.document}, no section named'
+	}
+	return '${c.document} §${c.section}'
+}
+
 fn (r Row) str() string {
 	c := r.citation
-	name := if c.document == '' {
-		'no RFC named, §${c.section}'
-	} else if c.section == '' {
-		'${c.document}, no section named'
-	} else {
-		'${c.document} §${c.section}'
-	}
 	mark := if c.section != '' && r.together > 1 {
 		' [one of ${r.together} in its sentence]'
 	} else {
 		''
 	}
-	return 'line ${r.line + 1}: ${name}${mark} | ${r.sentence}'
+	return 'line ${r.line + 1}: ${c.name()}${mark} | ${r.sentence}'
 }
 
 // ---- --rfc mode (rev 195) --------------------------------------------------------------------
 // With `--rfc <file>` each NEW sentence is checked against the text of one RFC:
 //  1. a section of that RFC that it cites has a heading in the file;
-//  2. a quoted string of four or more words is in the file (whitespace collapsed), and inside the
-//     cited section when the sentence cites one of that RFC;
+//  2. a quoted string of four or more words is in the file (whitespace collapsed, a hyphen that
+//     ends a line joined to the next word), and inside the cited section when the sentence cites
+//     one of that RFC;
 //  3. the words of five or more letters next to a cite, without the common words of
-//     `claim_stop_words`, occur in the text of the cited section.
-// A quote in a sentence that cites another RFC is not checked, and its line says so; the other
-// sentences' citations of the RFC of the file are checked as usual. Check 3 finds a missing word, not
-// a true claim: a word that is there says only that the claim may be in the section. Common verbs of
-// citing (`lists`, `holds`, `gives`) are in `claim_stop_words`; another verb the section does not
-// use is a false flag to read. A quote that crosses a page break is read without the footer and
-// header lines of the page (`is_page_furniture`). The base copy leaves out the quotes and citations
-// it already holds.
+//     `claim_stop_words`, occur in the text of the cited section. The words are the ones behind the
+//     cite (after a `:` or `,` too), else the ones before it.
+// Nothing is skipped quietly (rev 195, round 1): a citation or a quote that no check reached gets a
+// line that says `not checked:` and why, the RESULT line counts them, and the exit is 1. Those are
+// a cite of another RFC, a cite that names no RFC, an RFC named with no section, a cite with no word
+// of five letters next to it, a quote in a sentence that cites another RFC, a quote in a string
+// literal of a line of code that cites a section, and a comment block with an odd number of double
+// quote marks (the pairs cannot be told). A section ends at the next heading of its depth or
+// above, or at an unnumbered heading in column 0 (`Acknowledgements`, `Author's Address`). A quote
+// in a trailing comment is checked like one in a comment line. `--prose` reads the file as text that
+// wraps over lines (a commit message, a PR body), as a `.md` file is. Check 3 finds a missing word,
+// not a true claim: a word that is there says only that the claim may be in the section. Common
+// verbs of citing (`lists`, `holds`, `gives`) are in `claim_stop_words`; another verb the section
+// does not use is a false flag to read. A quote that crosses a page break is read without the
+// footer and header lines of the page (`is_page_furniture`). The base copy leaves out the quotes and
+// citations it already holds.
 // Missed on vlang/v branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23): a
 // test comment said "RFC 9846 section 6.2 gives each alert a number"; section 6.2 has the
 // descriptions and the numbers are in the enum of section 6.
@@ -428,8 +441,8 @@ fn rfc_name_of(lines []string) string {
 	top := if lines.len < 40 { lines.len } else { 40 }
 	for line in lines[..top] {
 		if line.starts_with('Request for Comments:') {
-			digits := line['Request for Comments:'.len..].trim_space().all_before(' ')
-			return 'RFC ${digits}'
+			digits := line['Request for Comments:'.len..].fields()[0] or { '' }
+			return if digits == '' { '' } else { 'RFC ${digits}' }
 		}
 	}
 	return ''
@@ -450,6 +463,26 @@ fn is_page_furniture(line string) bool {
 		&& bare[bare.len - 5].is_space()
 }
 
+// unnumbered_heading_of reads a heading with no number (`Acknowledgements`, `Author's Address`): a
+// line in column 0 that starts with a capital letter and holds letters, apostrophes and hyphens in
+// words set apart by one space. It has depth 0, so it ends the section above it.
+fn unnumbered_heading_of(line string, at int) ?Heading {
+	if line.len < 3 || !line[0].is_capital() {
+		return none
+	}
+	for i in 0 .. line.len {
+		c := line[i]
+		if c.is_letter() || c == `'` || c == `-` {
+			continue
+		}
+		if c == ` ` && i + 1 < line.len && line[i + 1] != ` ` {
+			continue
+		}
+		return none
+	}
+	return Heading{'', 0, at}
+}
+
 fn load_rfc(path string) ?Rfc {
 	all := os.read_lines(path) or { return none }
 	lines := all.filter(!is_page_furniture(it))
@@ -457,14 +490,26 @@ fn load_rfc(path string) ?Rfc {
 	for i, line in lines {
 		if h := heading_of(line, i) {
 			headings << h
+		} else if u := unnumbered_heading_of(line, i) {
+			headings << u
 		}
 	}
 	return Rfc{rfc_name_of(lines), lines, headings}
 }
 
-// normalize collapses every run of white space to one space.
+// normalize collapses every run of white space to one space and joins a hyphen that ends a line
+// to the next word (`pre-` and `shared` read `pre-shared`): an RFC text breaks lines at hyphens.
 fn normalize(text string) string {
-	return text.fields().join(' ')
+	words := text.fields().join(' ')
+	mut out := []u8{cap: words.len}
+	for i in 0 .. words.len {
+		if words[i] == ` ` && i >= 2 && i + 1 < words.len && words[i - 1] == `-`
+			&& words[i - 2].is_letter() && words[i + 1].is_letter() {
+			continue
+		}
+		out << words[i]
+	}
+	return out.bytestr()
 }
 
 // section_text gives the lines of a section with its subsections, or none for a number the file
@@ -487,20 +532,33 @@ fn (r Rfc) section_text(number string) ?string {
 }
 
 // clause_words gives the words of five or more letters of the clause next to a cite, leaving
-// out `claim_stop_words`: the text behind it up to the next `;`, `,`, `:`, double quote or bracket,
-// else the text before it from the last `;`, bracket or `,`.
+// out `claim_stop_words`. It tries three clauses and takes the first that has a word:
+//  1. the text behind the cite, after the `:`, `,`, `-` or `(` that opens it, up to the next `;`,
+//     `,`, `:`, double quote or bracket;
+//  2. the text before it from the last `;`, bracket or `,`;
+//  3. when the cite stands inside an open bracket (`Zebra rides here (RFC 9999 section 2.1).`), the
+//     text before that bracket, from the last `;` or `,`.
+// None means that no word stands next to the cite, and the caller says so.
 fn clause_words(before string, after string) []string {
-	mut clause := after
+	mut clause := after.trim_left(' :,-(')
 	for stop in [';', ',', '(', ')', ':', '"'] {
 		clause = clause.all_before(stop)
 	}
 	mut words := words_of(clause)
-	if words.len == 0 {
-		mut tail := before
-		for stop in [';', '(', ')'] {
-			tail = tail.all_after_last(stop)
-		}
-		words = words_of(tail.all_after_last(','))
+	if words.len > 0 {
+		return words
+	}
+	mut tail := before
+	for stop in [';', '(', ')'] {
+		tail = tail.all_after_last(stop)
+	}
+	words = words_of(tail.all_after_last(','))
+	if words.len > 0 {
+		return words
+	}
+	open := before.last_index('(') or { return words }
+	if !before[open..].contains(')') {
+		return words_of(before[..open].all_after_last(';').all_after_last(','))
 	}
 	return words
 }
@@ -531,16 +589,19 @@ fn in_text(lower_text string, word string) bool {
 }
 
 // Verdict is the result of one check. `flag` is empty when the check found nothing; `note` says
-// why a quote was not checked at all.
+// why a citation or a quote was not checked at all; `ok` replaces the usual words of an ok line.
 struct Verdict {
 	line int
 	text string
 	flag string
 	note string
+	ok   string
 }
 
-// check_row checks one cited section of the RFC. The caller has seen that the row names it.
-fn check_row(r Rfc, row Row) Verdict {
+// check_row checks one cited section of the RFC. The caller has seen that the row names it. A cite
+// with no heading in the file is a flag; one with no claim word beside it is covered when a quote
+// of its sentence is checked (`covered`) and else not checked.
+fn check_row(r Rfc, row Row, covered bool) Verdict {
 	c := row.citation
 	label := '${c.document} §${c.section}'
 	text := r.section_text(c.section) or {
@@ -551,8 +612,24 @@ fn check_row(r Rfc, row Row) Verdict {
 		}
 	}
 	lower := text.to_lower_ascii()
+	words := clause_words(row.before, row.after)
+	if words.len == 0 {
+		// A cite that only says where a quote stands is covered by the check of that quote.
+		if covered {
+			return Verdict{
+				line: row.line
+				text: label
+				ok:   'ok (heading found; the quote in the sentence is checked)'
+			}
+		}
+		return Verdict{
+			line: row.line
+			text: label
+			note: 'not checked: no word of five letters next to the cite'
+		}
+	}
 	mut missing := []string{}
-	for word in clause_words(row.before, row.after) {
+	for word in words {
 		if !in_text(lower, word) {
 			missing << word
 		}
@@ -574,11 +651,14 @@ fn check_row(r Rfc, row Row) Verdict {
 // lines. `window` holds the sentences it stands in (more than one when the quote crosses a full
 // stop) and `cites` the citations of those sentences, with the document of the whole block
 // carried to them as `citations_of` does.
+//
+// `skip` is set for an item that no check reaches: the reason is the text after `not checked: `.
 struct QuoteItem {
 	line   int
 	quote  string
 	window string
 	cites  []Citation
+	skip   string
 }
 
 // key is what makes two quotes the same in two versions of a file.
@@ -586,13 +666,78 @@ fn (q QuoteItem) key() string {
 	return 'q|${q.quote}|${q.window}'
 }
 
-// quote_items_of pairs the double quotes of a block of comment lines in order and gives each
-// pair of four or more words. A last quote mark without a partner is left out.
+// covers reports whether this quote is checked against the RFC `r` and stands in the sentence of
+// `row`: then a cite in that sentence that has no claim words only says where the quote stands, and
+// the check of the quote is its check. A quote that is skipped, or that stands in a sentence which
+// cites another RFC, covers nothing. The sentences are compared as texts, either one inside the
+// other: a quote that crosses a full stop has a window of two sentences, and a quote in a trailing
+// comment has a window without the code before it.
+fn (q QuoteItem) covers(r Rfc, row Row) bool {
+	if q.skip != '' || q.cites.any(it.document != '' && it.document != r.name) {
+		return false
+	}
+	return q.window.contains(row.sentence) || row.sentence.contains(q.window)
+}
+
+const literal_skip = 'the quote is a string literal of a line of code'
+const odd_skip = 'odd number of double quote marks in the comment block'
+
+// comment_start gives the byte where the trailing comment of a line of code starts: the first `//`
+// that stands outside a double-quoted string, or the length of the line when it has none. A
+// backslash in a string escapes the character behind it.
+fn comment_start(text string) int {
+	mut in_string := false
+	mut i := 0
+	for i < text.len {
+		c := text[i]
+		if in_string && c == `\\` {
+			i += 2
+			continue
+		}
+		if c == `"` {
+			in_string = !in_string
+		} else if !in_string && c == `/` && i + 1 < text.len && text[i + 1] == `/` {
+			return i
+		}
+		i++
+	}
+	return text.len
+}
+
+// quote_items_of gives the quotes of one unit to check. A block of comment lines is read as a
+// whole; a line of code is read in two parts, its trailing comment (after the first `//` that
+// stands outside a string) like a block of comment lines, and the code before it, whose strings
+// are items with `skip` set when the sentence they stand in cites a section.
 fn quote_items_of(unit Unit) []QuoteItem {
-	text := unit.text
+	if unit.prose {
+		return paired_quotes(unit.text, unit.owner, '')
+	}
+	cut := comment_start(unit.text)
+	mut out := paired_quotes(unit.text[..cut], unit.owner[..cut], literal_skip)
+	if cut < unit.text.len {
+		out << paired_quotes(unit.text[cut + 2..], unit.owner[cut + 2..], '')
+	}
+	return out
+}
+
+// paired_quotes pairs the double quotes of `text` in order and gives each pair of four or more
+// words. With `literal` empty the text is a comment: an odd number of quote marks makes the pairs
+// unknowable, so one item with `skip` set stands for the whole text and no quote is read. With
+// `literal` set the text is code: a pair counts only when its sentence cites a section, and the
+// item carries `literal` as its `skip`.
+fn paired_quotes(text string, owner []int, literal string) []QuoteItem {
 	ends := sentence_ends(text)
 	cites := citations_of(text)
 	mut out := []QuoteItem{}
+	if literal == '' && text.count('"') % 2 == 1 {
+		return [
+			QuoteItem{
+				line:   owner[text.index('"') or { 0 }]
+				window: text.trim_space()
+				skip:   odd_skip
+			},
+		]
+	}
 	mut open := -1
 	for i in 0 .. text.len {
 		if text[i] != `"` {
@@ -615,11 +760,15 @@ fn quote_items_of(unit Unit) []QuoteItem {
 					break
 				}
 			}
-			out << QuoteItem{
-				line:   unit.owner[open]
-				quote:  quote
-				window: text[first..last].trim_space()
-				cites:  cites.filter(it.at >= first && it.at < last)
+			here := cites.filter(it.at >= first && it.at < last)
+			if literal == '' || here.len > 0 {
+				out << QuoteItem{
+					line:   owner[open]
+					quote:  quote
+					window: text[first..last].trim_space()
+					cites:  here
+					skip:   literal
+				}
 			}
 		}
 		open = -1
@@ -627,10 +776,21 @@ fn quote_items_of(unit Unit) []QuoteItem {
 	return out
 }
 
-// check_quote checks one quoted string of a new comment. A quote in a sentence that cites another
-// RFC is not checked, and the verdict says so.
+// check_quote checks one quoted string of a new comment. An item with `skip` set, and a quote in a
+// sentence that cites another RFC, is not checked, and the verdict says so.
 fn check_quote(r Rfc, whole string, item QuoteItem) Verdict {
-	label := 'quote "${item.quote}"'
+	label := if item.quote == '' {
+		'the quotes of a comment block'
+	} else {
+		'quote "${item.quote}"'
+	}
+	if item.skip != '' {
+		return Verdict{
+			line: item.line
+			text: label
+			note: 'not checked: ${item.skip}'
+		}
+	}
 	other := item.cites.filter(it.document != '' && it.document != r.name)
 	if other.len > 0 {
 		return Verdict{
@@ -666,19 +826,38 @@ fn check_quote(r Rfc, whole string, item QuoteItem) Verdict {
 	}
 }
 
-// rfc_verdicts runs the checks over the new citations and the new quotes of a file.
+// rfc_verdicts runs the checks over the new citations and the new quotes of a file. A citation of
+// another RFC, with no RFC or with no section gets a verdict with a note, and so does each quote
+// that no check reaches: nothing is left out.
 fn rfc_verdicts(r Rfc, lines []string, markdown bool, hash bool, old map[string]bool) []Verdict {
 	mut out := []Verdict{}
+	mut items := []QuoteItem{}
+	for unit in units_of(lines, markdown, hash) {
+		items << quote_items_of(unit)
+	}
 	for row in rows_of(lines, markdown, hash).filter(it.key() !in old) {
-		if row.citation.section != '' && row.citation.document == r.name {
-			out << check_row(r, row)
+		c := row.citation
+		if c.section != '' && c.document == r.name {
+			out << check_row(r, row, items.any(it.covers(r, row)))
+			continue
+		}
+		// No check reaches this citation: say so, with the reason (rev 195, round 1).
+		reason := if c.document != '' && c.document != r.name {
+			'cites ${c.document}, the file is ${r.name}'
+		} else if c.document == '' {
+			'no RFC named for the section'
+		} else {
+			'no section named'
+		}
+		out << Verdict{
+			line: row.line
+			text: c.name()
+			note: 'not checked: ${reason}'
 		}
 	}
 	whole := normalize(r.lines.join(' '))
-	for unit in units_of(lines, markdown, hash).filter(it.prose) {
-		for item in quote_items_of(unit).filter(it.key() !in old) {
-			out << check_quote(r, whole, item)
-		}
+	for item in items.filter(it.key() !in old) {
+		out << check_quote(r, whole, item)
 	}
 	return out
 }
@@ -686,7 +865,7 @@ fn rfc_verdicts(r Rfc, lines []string, markdown bool, hash bool, old map[string]
 // quote_keys gives the key of each quote of a base copy.
 fn quote_keys(lines []string, markdown bool, hash bool) []string {
 	mut keys := []string{}
-	for unit in units_of(lines, markdown, hash).filter(it.prose) {
+	for unit in units_of(lines, markdown, hash) {
 		for item in quote_items_of(unit) {
 			keys << item.key()
 		}
@@ -697,6 +876,7 @@ fn quote_keys(lines []string, markdown bool, hash bool) []string {
 fn main() {
 	mut args := []string{}
 	mut rfc_path := ''
+	mut prose := false
 	mut i := 1
 	for i < os.args.len {
 		if os.args[i] == '--rfc' {
@@ -708,11 +888,16 @@ fn main() {
 			i += 2
 			continue
 		}
+		if os.args[i] == '--prose' {
+			prose = true
+			i++
+			continue
+		}
 		args << os.args[i]
 		i++
 	}
 	if args.len < 1 {
-		eprintln('usage: detect_cited_sections [--rfc <rfc_text_file>] <file> [base_copy_or_empty]')
+		eprintln('usage: detect_cited_sections [--rfc <rfc_text_file>] [--prose] <file> [base_copy_or_empty]')
 		exit(2)
 	}
 	file := args[0]
@@ -722,7 +907,7 @@ fn main() {
 		eprintln('cannot read ${file}')
 		exit(2)
 	}
-	markdown := file.ends_with('.md')
+	markdown := prose || file.ends_with('.md')
 	hash := ['.yml', '.yaml', '.sh'].any(file.ends_with(it))
 	mut old := map[string]bool{}
 	if base != '' {
@@ -750,7 +935,11 @@ fn main() {
 		mut flagged := 0
 		mut unchecked := 0
 		for n, v in verdicts {
-			mut result := 'ok (words found; the claim itself is read by a human)'
+			mut result := if v.ok != '' {
+				v.ok
+			} else {
+				'ok (words found; the claim itself is read by a human)'
+			}
 			if v.flag != '' {
 				flagged++
 				result = 'FLAG: ' + v.flag
@@ -760,16 +949,13 @@ fn main() {
 			}
 			println('  [${n + 1}] line ${v.line + 1}: ${v.text} | ${result}')
 		}
-		skipped := if unchecked > 0 {
-			' ${unchecked} quote(s) not checked (another RFC).'
-		} else {
-			''
-		}
-		if flagged == 0 {
-			println('RESULT: ${verdicts.len} check(s) against ${rfc.name}, none flagged.${skipped}')
+		// A run that skipped something is not clean: the skipped lines are counted and the exit is 1.
+		if flagged == 0 && unchecked == 0 {
+			println('RESULT: ${verdicts.len} check(s) against ${rfc.name}, none flagged.')
 			exit(0)
 		}
-		println('RESULT: ${flagged} of ${verdicts.len} check(s) against ${rfc.name} flagged.${skipped}')
+		skipped := if unchecked > 0 { ', ${unchecked} not checked' } else { '' }
+		println('RESULT: ${flagged} of ${verdicts.len} check(s) against ${rfc.name} flagged${skipped}.')
 		exit(1)
 	}
 	rows := rows_of(lines, markdown, hash).filter(it.key() !in old)

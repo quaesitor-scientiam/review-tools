@@ -7,10 +7,12 @@
 // recorded run (head 73a48df3b4, base 18d83f6eea) line 1672 of the head file reads "RFC 9846 section
 // 6.2 gives each alert a number", the claim word `number` is not in section 6.2, so the run flags it
 // and exits 1. The same file with the two comment lines replaced by the corrected wording ("section 6
-// gives each alert its value in the AlertDescription enum") exits 0.
-// controls: known-fail = the head file as committed (exit 1, one FLAG line); known-pass = the
-// corrected copy (exit 0, one ok line); the base file alone as the target has no citation of
-// section 6.2 and exits 0.
+// gives each alert its value in the AlertDescription enum") has no FLAG line. Since rev 195 round 1
+// the detector also prints a `not checked:` line for each cite of another RFC and exits 1 for it, so
+// the controls count the FLAG lines, not the exit code.
+// controls: known-fail = the head file as committed (1 FLAG line, the line 1672 comment);
+// known-pass = the corrected copy (0 FLAG lines, line 1672 ok); the base file alone as the target has
+// no citation of section 6.2 and 0 FLAG lines.
 //
 // Usage: v run run.vsh [--vlang <checkout>] [--rfc <rfc9846.txt>] [--out <folder>]
 import os
@@ -41,6 +43,11 @@ fn detect(detector string, rfc string, file string, base string) (int, string) {
 	code := p.code
 	p.close()
 	return code, out
+}
+
+// flag_lines counts the lines of the detector's output that are a FLAG.
+fn flag_lines(out string) int {
+	return out.split_into_lines().filter(it.contains('| FLAG:')).len
 }
 
 fn main() {
@@ -76,10 +83,10 @@ fn main() {
 		'corrected':        fixed_file
 	} {
 		code, out := detect(detector, rfc, file, base_file)
-		println('--- ${label}: exit ${code}')
+		println('--- ${label}: exit ${code}, FLAG lines: ${flag_lines(out)}')
 		print(out)
 	}
 	code, out := detect(detector, rfc, base_file, '')
-	println('--- base alone: exit ${code}')
+	println('--- base alone: exit ${code}, FLAG lines: ${flag_lines(out)}')
 	print(out)
 }

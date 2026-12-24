@@ -850,7 +850,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists,
   one per comment sentence the diff adds or edits about the project's own code, quoted (rev 181),
   one per line `detect_cited_sections` lists, with the words copied from that section (rev 185),
-  and each RFC it cites run with `--rfc` on the file (rev 195),
+  and each RFC it cites run with `--rfc` on the file (rev 195), one row per `not checked:` line
+  of that run with the check made by hand (rev 196),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
@@ -3911,8 +3912,15 @@ changes:
   `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_cited_sections.v --rfc <rfc> <file> <base>`
   It exits 1 for a quote that is not in the file, or not in the section cited beside it, for a
   heading the file lacks, and for a word of the claim next to the cite (five letters or more) that
-  the section does not have. A quote in a
-  sentence that cites another RFC is printed as not checked: read it. A FLAG line is a finding
+  the section does not have. Since rev 196 it exits 1 for anything it did not check, and the
+  RESULT line counts those. A `not checked:` line is a row to do by hand, never a pass: a cite of
+  another RFC (run again with that RFC's text), a cite that names no RFC or no section, a cite
+  with no word of five letters beside it, a quote in a sentence that cites another RFC, a quote
+  in a string of code, a comment with an odd number of double quotes. "None flagged" beside
+  such lines is not a pass. A commit message or PR body is run with `--prose`, which reads its
+  wrapped lines as one text; without it each line stands alone. A quote broken at a hyphen is
+  read as one word, and a section ends at the next unnumbered heading in column 0 (`Author's
+  Address`). A FLAG line is a finding
   until the sentence is rewritten or the right section is quoted; an ok line says only that the
   words are there. A verb the section does not use can flag falsely: read the section. Missed on
   vlang/v branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, confirmed by 2
@@ -4547,6 +4555,17 @@ adds or changes:
   used type 1, so a mutant `name_type != 1` survived; every session id row had one id of one
   byte, so `session_id_len == 1` survived, and a client sends 32. The Value classes row of the
   Artifacts block holds the rows.
+- **A checker's skip is printed, counted and not a pass; its fixtures pin each stop (rev 196).**
+  A detector or pass that cannot check a cite, a quote or a file prints that line with the
+  reason, counts it in its result and does not exit 0. Its own fixtures hold a row for each
+  character that ends a clause, each heading shape, each header form (spaces and a tab after the
+  number), each sentence end, a number that is only a prefix of another (6.1 beside 6.10), a
+  word that stands only in a heading, a file with no name line, and each kind of skip; plant the
+  mutant that removes each and read which fixture fails. A skip that exits 0 and an untested
+  stop are findings. Missed on review-tools rev 195 (adversarial round 1, 2026-12-23, 14
+  confirmed by 3 of 3 refuters, one by 2 of 3): `--rfc` dropped a cite of another RFC, a cite
+  with no RFC, and a quote in a trailing comment with "none flagged" and exit 0; the form
+  `section 6.2: claim` read no words and printed ok; five stops and shapes had no fixture.
 - **An assertion of "nothing changed" must read the thing that could change.**
   A negative case has to put the state under test on the path it asserts about.
   graphify `resolve-regular-sites`: a test that a branch of values narrows nothing
@@ -6561,7 +6580,8 @@ Comment ledger (Angle I, rev 101):
 found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
 <n>, rows: <n> (rev 185)
 <per RFC the commit names: the `--rfc` run on each changed file, each FLAG line and each quote
-not checked, with what was done about it (rev 195)>
+not checked, with what was done about it (rev 195), and each `not checked:` line with the check
+by hand or the reason it needs none (rev 196)>
 <per sentence that says all, every, each or never: the members read and the one that differs
 (rev 195)>
 (or "the diff adds or edits no comment")
