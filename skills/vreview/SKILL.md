@@ -3911,22 +3911,42 @@ changes:
   of the RFC, <base> the file before the change; the batch does not pass `--rfc`, so it is by hand):
   `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_cited_sections.v --rfc <rfc> <file> <base>`
   It exits 1 for a quote that is not in the file, or not in the section cited beside it, for a
-  heading the file lacks, and for a word of the claim next to the cite (five letters or more) that
-  the section does not have. Since rev 196 it exits 1 for anything it did not check, and the
+  heading the file lacks, and for a word of five letters or more, in a clause of the cite's
+  sentence that has a claim verb (is, are, says, lists, defines, gives, names, requires,
+  means), that the section does not have as a whole word (rev 197; a plural is another word).
+  Since rev 196 it exits 1 for anything it did not check, and the
   RESULT line counts those. A `not checked:` line is a row to do by hand, never a pass: a cite of
   another RFC (run again with that RFC's text), a cite that names no RFC or no section, a cite
-  with no word of five letters beside it, a quote in a sentence that cites another RFC, a quote
-  in a string of code, a comment with an odd number of double quotes. "None flagged" beside
-  such lines is not a pass. A commit message or PR body is run with `--prose`, which reads its
-  wrapped lines as one text; without it each line stands alone. A quote broken at a hyphen is
-  read as one word, and a section ends at the next unnumbered heading in column 0 (`Author's
-  Address`). A FLAG line is a finding
+  with no claim verb and word of five letters in its sentence, a quote in a sentence that cites
+  another RFC, a quote in a string of code, a comment with an odd number of double
+  quotes. "None flagged" beside such lines is not a pass. A commit message or PR body is run
+  with `--prose`, which reads its wrapped lines as one text; without it each line stands
+  alone. A quote broken at a hyphen is read as one word, and a section ends at the next
+  unnumbered heading in column 0 (`Author's Address`). A FLAG line is a finding
   until the sentence is rewritten or the right section is quoted; an ok line says only that the
   words are there. A verb the section does not use can flag falsely: read the section. Missed on
   vlang/v branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, confirmed by 2
   of 2 refuters): a test comment said RFC 9846 section 6.2 gives each alert a number; 6.2 has
   descriptions and the numbers are in the enum of section 6. Round 1 had one false citation too
   (RFC 6066 section 3), so the class came back in two rounds.
+- **A checker of another document is run on a real copy of it, one form at a time (rev 197).**
+  Reading the checker and planting mutants finds what its author thought of; the document holds
+  forms the author did not. List them from a copy of the document with a command, never from
+  memory: the lines in column 0 that are no numbered heading, each line that ends in a hyphen,
+  each page break with its header and footer, each shape of the line that names the document.
+  Each form gets an input, a fixture and a run, and the output is read against the document. Run
+  every mode under another name too (a commit message in a file that does not end in `.md`),
+  each lookup with an id that is only the prefix of another, and a file that lacks each line the
+  checker looks for. A form with no fixture is a finding. "The lookup is exact equality" is a
+  reading: write a file with sections 6.1 and 6.10, cite one, and run it. A checker that reads the
+  words next to a cite gets one false word in each place a claim can stand: before the cite, after
+  it, past a bracket or a comma, after `and`, in a heading only, after a `!`. A false word that
+  prints ok is a finding. Missed on review-tools rev 195 (blind passes of rev 196 and rev 197,
+  2026-12-23, 8 and 9 of 14 caught): the first named the skipped cites but not a quote broken at
+  a hyphen, an unnumbered heading that ends no section, a message read without `--prose`, a
+  prefix section number or a file with no name line. The second missed the prefix number again
+  (read, not run), a claim word only in a heading and `!`, and passed `RFC 9846 section 6.2
+  (Error Alerts) says zebras are fatal.` and `zebra alerts are in RFC 9846 section 6.2 and fatal.`
 - **A sentence that says all, every, each or never is checked against every row (rev 195).** In a
   comment on a table of test rows, a list of cases or a set of branches, the claim is read against
   each member, and the ledger row says which were read. Missed on the same branch (the same

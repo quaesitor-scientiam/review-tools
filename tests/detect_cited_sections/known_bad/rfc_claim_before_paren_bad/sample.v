@@ -1,1 +1,1 @@
-// Zebra quokka numbers (RFC 9846 section 6.1).
+// Zebra quokka numbers are (RFC 9846 section 6.1).

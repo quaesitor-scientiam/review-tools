@@ -531,34 +531,53 @@ fn (r Rfc) section_text(number string) ?string {
 	return none
 }
 
-// clause_words gives the words of five or more letters of the clause next to a cite, leaving
-// out `claim_stop_words`. It tries three clauses and takes the first that has a word:
-//  1. the text behind the cite, after the `:`, `,`, `-` or `(` that opens it, up to the next `;`,
-//     `,`, `:`, double quote or bracket;
-//  2. the text before it from the last `;`, bracket or `,`;
-//  3. when the cite stands inside an open bracket (`Zebra rides here (RFC 9999 section 2.1).`), the
-//     text before that bracket, from the last `;` or `,`.
-// None means that no word stands next to the cite, and the caller says so.
-fn clause_words(before string, after string) []string {
-	mut clause := after.trim_left(' :,-(')
-	for stop in [';', ',', '(', ')', ':', '"'] {
-		clause = clause.all_before(stop)
+const claim_verbs = ['lists', 'says', 'defines', 'gives', 'names', 'requires', 'means', 'is', 'are']
+
+// has_claim_verb reports whether a word of the clause is one of `claim_verbs`.
+fn has_claim_verb(clause string) bool {
+	mut word := []u8{}
+	for c in (clause + ' ').bytes() {
+		if c.is_letter() {
+			word << (c | 0x20)
+			continue
+		}
+		if word.len > 0 && word.bytestr() in claim_verbs {
+			return true
+		}
+		word.clear()
 	}
-	mut words := words_of(clause)
-	if words.len > 0 {
-		return words
+	return false
+}
+
+// claim_words gives the words of five or more letters, leaving out `claim_stop_words`, of every
+// clause of the sentence that holds a claim verb (`claim_verbs`). The sentence is `before` and
+// `after` with the cite between them, without the text inside double quotes (the quote check reads
+// that), cut into clauses at `;`, `,`, `:`, a bracket and the words `and`, `but` and `or`. A clause without a claim verb is not read. None means
+// that no clause has a verb and a word, and the caller says so. The verb list is written from
+// the verbs of the cite sentences of vlang/v commit 73a48df3b4, not from a system list.
+fn claim_words(before string, after string) []string {
+	mut sentence := ''
+	for i, part in (before + ' | ' + after).split('"') {
+		if i % 2 == 0 {
+			sentence += part + ' | '
+		}
 	}
-	mut tail := before
-	for stop in [';', '(', ')'] {
-		tail = tail.all_after_last(stop)
+	for stop in [';', ',', '(', ')', ':'] {
+		sentence = sentence.replace(stop, ' | ')
 	}
-	words = words_of(tail.all_after_last(','))
-	if words.len > 0 {
-		return words
+	for stop in [' and ', ' but ', ' or '] {
+		sentence = sentence.replace(stop, ' | ')
 	}
-	open := before.last_index('(') or { return words }
-	if !before[open..].contains(')') {
-		return words_of(before[..open].all_after_last(';').all_after_last(','))
+	mut words := []string{}
+	for clause in sentence.split('|') {
+		if !has_claim_verb(clause) {
+			continue
+		}
+		for word in words_of(clause) {
+			if word !in words {
+				words << word
+			}
+		}
 	}
 	return words
 }
@@ -582,10 +601,19 @@ fn words_of(clause string) []string {
 	return words
 }
 
-// in_text reports whether the lower-case word stands in the lower-case text, the plural of a
-// word counting as the word.
+// in_text reports whether the lower-case word stands in the lower-case text as a whole word: a
+// letter on neither side. `nature` is not in `signatures`, and `alert` is not in `alerts`.
 fn in_text(lower_text string, word string) bool {
-	return lower_text.contains(word.trim_right('s'))
+	mut from := 0
+	for {
+		at := lower_text.index_after(word, from) or { return false }
+		end := at + word.len
+		if (at == 0 || !lower_text[at - 1].is_letter()) && (end == lower_text.len || !lower_text[end].is_letter()) {
+			return true
+		}
+		from = at + 1
+	}
+	return false
 }
 
 // Verdict is the result of one check. `flag` is empty when the check found nothing; `note` says
@@ -612,7 +640,7 @@ fn check_row(r Rfc, row Row, covered bool) Verdict {
 		}
 	}
 	lower := text.to_lower_ascii()
-	words := clause_words(row.before, row.after)
+	words := claim_words(row.before, row.after)
 	if words.len == 0 {
 		// A cite that only says where a quote stands is covered by the check of that quote.
 		if covered {
@@ -625,7 +653,7 @@ fn check_row(r Rfc, row Row, covered bool) Verdict {
 		return Verdict{
 			line: row.line
 			text: label
-			note: 'not checked: no word of five letters next to the cite'
+			note: 'not checked: no claim verb with a word of five letters beside the cite'
 		}
 	}
 	mut missing := []string{}
