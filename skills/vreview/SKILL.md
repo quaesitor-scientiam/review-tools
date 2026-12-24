@@ -4092,6 +4092,42 @@ changes:
   folder `x.` with no `x` beside it, and a path over the length limit with long paths off, both
   exist and give noent. A test comment from round 3 said master "reported the files of `gsp`
   under both"; no pass ran it, and master lists `gsp ` correctly.
+- **A classification by status value names every producer of each value (rev 194).** When code
+  sorts statuses, error codes or alert numbers into a meaning ("the certificate was rejected",
+  "the peer closed"), a value can come from more than the one place the author had in mind: the
+  local check, the peer's own report of the same failure (SChannel reports a fatal TLS alert
+  that the server sends with the same certificate codes as its own check), a lower layer, a
+  fallback backend. Write the artifact before judging the comments:
+  1. **The list is read from the header, not from memory.** Read every code of the families
+     that can carry the meaning in the header that defines them (`winerror.h`: `CERT_E_`,
+     `TRUST_E_`, `SEC_E_`, `CRYPT_E_`; `errno.h`; the library's error header), one row each:
+     in the list, or out with its reason. The rows left out are the near misses of the
+     negative test (Angle J, rev 194).
+  2. **Each value in the list gets its producers**, from the producer's documentation: who
+     returns it, and for which cause. One input per producer is run, on every backend the
+     comment names.
+  3. **Each comment about the class is a ledger row per producer.** A sentence that says what
+     the class means ("says that the server's certificate was rejected") and one that compares
+     with another backend ("as net.mbedtls gives it") are false for a producer they do not fit.
+     That is a finding in the text, also when the behaviour is wanted.
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 3 of 3
+  refuters): `util.v` mapped SChannel's certificate statuses to
+  `net.err_tls_certificate_invalid_code` so that they are not retried. A raw server answering the
+  ClientHello with a fatal alert (bad, unsupported, revoked or expired certificate, unknown CA)
+  got that code too with `validate: false`, while net.mbedtls gives one other code for all of
+  them; three comments were false. The ledger had checked each comment against vschannel's own
+  certificate check only. In the same round `TRUST_E_EXPLICIT_DISTRUST`, a chain-policy verdict,
+  was missing from the list, and no pass had read the header.
+- **"X ignores Y" is checked against every reader of Y that the mode can reach (rev 194).** A
+  sentence that a backend, mode or path does not use an option claims every route the call can
+  take in that mode: a retry, a redo after a failed handshake, a fallback into another backend.
+  Find the option's readers in the whole module, not in the files of the backend named, then
+  trace from the mode's entry to each reader (graphify `shortest_path`). A reader that is
+  reached, also on one failure only, makes the sentence false: name the route, or narrow the
+  sentence. Missed on the same branch and round (a suspicion the finders set aside, which the
+  user called concerning): a test comment said the vschannel backend ignores `verify`. The pass
+  searched `.verify` in the vschannel files only, while `vschannel_retry_handshake` redoes the
+  request through net.mbedtls on `SEC_E_INVALID_TOKEN`, and net.mbedtls reads `verify`.
 - **A difference from base needs the user's decision, quoted with its question (rev 159).** A
   record, brief or review that says "the user decided" quotes the question and the answer word
   for word. A paraphrase is not a decision. Before a pass, list each output where head differs
@@ -4145,6 +4181,15 @@ adds or changes:
   is `tok == .semicolon || tok == .comma`: drop each member alone and confirm a test fails.
   Missed on vlang/v PR 31981 (adversarial round 7, 2026-11-08): every fixture separated items
   with `;`, so removing `.comma` from the separator list passed the whole test file.
+- **A list's rejecting side is tried with a near miss no test holds (rev 194).** A test that some
+  values must stay out of a list (codes that stay retryable, words that are not keywords) shows
+  only the values it holds. Take the near misses from the source the list comes from (every code
+  of the same families in the header: Angle I, rev 194), then test them all, or plant each one
+  the test leaves out into the list and record the run. A planted value that the test already
+  holds shows the test works, never that it covers the list. Missed on vlang branch
+  `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 2 of 3 refuters): the test of
+  the retryable codes held five; the pass's mutant added one of those five, and adding
+  `SEC_E_ILLEGAL_MESSAGE` or `SEC_E_DECRYPT_FAILURE` to the rejection list passed every test.
 - **A branch reached by falling out of several lists gets a row for each list (rev 178).** In
   `if name !in shifts && name !in rotates { read the suffix }` the branch serves every other
   spelling: the suffixed forms of each list. Clause drops and member drops do not cover it,
@@ -4176,6 +4221,24 @@ adds or changes:
   2026-11-28): `save_cache`'s failed-write branch was tested only by a test gated off Windows; the
   pass credited a Windows test of the helper, and filed the branch's Windows survivors as "caught
   in WSL".
+  **"That mode was run" does not answer a gated control (rev 194).** A listed test answers for
+  the hosts and flags it runs under, never for the default build. When the code under test has a
+  default and an optional implementation (a TLS backend, an allocator), each one needs both sides
+  in its own default build: a good input accepted, a bad one rejected. A rejection test with no
+  acceptance test on the same backend passes against a check that rejects everything.
+  **A planted bug goes into the check the test exists for, in its own language (rev 194).**
+  `vprobe` generates mutants from V functions only. When the check is in C (a `thirdparty`
+  validator, a `.c` file a module compiles), plant in it, as hand mutants of the spec or by
+  hand, the three wrong versions a check can have: reject
+  everything, accept everything, check the wrong item (another name, another field). Run the
+  module's offline tests on each, with the default backend. A wrong version that every test
+  passes is a survivor, also when the gap is older than the branch (hard rule 6).
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 3 of 3
+  refuters): the trusted-issuer control ran only under `$if no_vschannel ?`, so on the default
+  vschannel backend no offline test showed a good certificate accepted with `validate: true`;
+  the detector listed the gate and the pass wrote that the mode was run. Every planted bug of the
+  pass was in V; making `thirdparty/vschannel/vschannel.c` report an untrusted root for every
+  chain, or check a wrong server name, left every offline `vlib/net/http` test green.
   **The planted bugs are generated, and a constant is one (rev 148).** The mutation log's command
   is `vprobe mutate` with `changed_from` for every changed `.v` file. Bugs picked by hand go into
   the spec's `mutants` beside the generated ones, never in their place: a pass whose planted bugs
@@ -6469,6 +6532,19 @@ Comment ledger (Angle I, rev 101):
 found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
 <n>, rows: <n> (rev 185)
 (or "the diff adds or edits no comment")
+
+Status classification (Angle I, rev 194):
+<header read and families; per code of those families: in the list / out with reason; per code
+in the list: each producer (own check, peer's report, lower layer, fallback backend) — input
+run — code given on each backend; per comment about the class: one row per producer; per "X
+ignores Y" sentence: readers of Y in the whole module — reached from the mode's entry?> (or
+"the diff sorts no status values into a meaning and says no option is ignored")
+
+Default-build controls (Angle J, rev 194):
+<per implementation of the checked code (default, optional): test that accepts a good input —
+test that rejects a bad one — gate, if any; per check written in C: reject-all, accept-all and
+wrong-item versions — tests run — killed or SURVIVED> (or "the diff's tests guard no check with
+more than one implementation and no check in C")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
