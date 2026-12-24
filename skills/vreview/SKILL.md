@@ -878,6 +878,10 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Value classes (Angle J, rev 195): <per guard on a field of a message, header or record: the
       first, a middle and the last value of the field with the row that runs each, the mutant that
       narrows the guard to the sample, the test that fails> (or "no changed guard on a field")
+- [ ] Lookups by id (Angle J, rev 198): <one row per lookup of the code under review that finds a
+      thing by a number, a name or a key (a section, a header, a map key): the two ids where one
+      is only the start of the other, the test line that runs the pair, the planted mutant that
+      makes the equality a prefix or a contains test, the test that fails> (or "no lookup by id")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
@@ -4575,11 +4579,21 @@ adds or changes:
   used type 1, so a mutant `name_type != 1` survived; every session id row had one id of one
   byte, so `session_id_len == 1` survived, and a client sends 32. The Value classes row of the
   Artifacts block holds the rows.
+- **A lookup by id is a row of the Artifacts block, with its prefix pair run (rev 198).** Code that
+  finds a thing by a number, a name or a key (a section `6.1` beside `6.10`, a header, a map key)
+  gets one Lookups by id row: the two ids where one starts the other, the test that runs them,
+  and the mutant that turns the equality into a prefix or contains test with the test that
+  fails. Running the pair and seeing the right answer is half a row: the other half is the test
+  that would notice the wrong one. Missed on review-tools rev 195 (blind passes 2 and 3
+  of rev 197, 2026-12-23): the first read the lookup as exact equality and ran nothing; the
+  second ran 6.1 and 6.10, saw correct output and named no missing fixture. Two passes in a row
+  missed it with the rule in a bullet, so the row is part of the Artifacts block.
 - **A checker's skip is printed, counted and not a pass; its fixtures pin each stop (rev 196).**
   A detector or pass that cannot check a cite, a quote or a file prints that line with the
   reason, counts it in its result and does not exit 0. Its own fixtures hold a row for each
   character that ends a clause, each heading shape, each header form (spaces and a tab after the
-  number), each sentence end, a number that is only a prefix of another (6.1 beside 6.10), a
+  number), each sentence end (`.`, `?` and `!`), an odd count of quote marks in one
+  block with a later pair after it, a number that is only a prefix of another (6.1 beside 6.10), a
   word that stands only in a heading, a file with no name line, and each kind of skip; plant the
   mutant that removes each and read which fixture fails. A skip that exits 0 and an untested
   stop are findings. Missed on review-tools rev 195 (adversarial round 1, 2026-12-23, 14
@@ -6554,6 +6568,11 @@ Value classes (Angle J, rev 195):
 <file:line of the guard — the field — rows at its first, a middle and its last value — the mutant
 that narrows the guard to the sample — the test that fails, or SURVIVED (= finding)> (or "no
 changed guard on a field")
+
+Lookups by id (Angle J, rev 198):
+<file:line of the lookup — the two ids, one the start of the other — the test line that runs the
+pair — the mutant that makes the equality a prefix or contains test — the test that fails, or
+SURVIVED (= finding); "correct by reading" is not a cell> (or "no lookup by id")
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
