@@ -3480,6 +3480,23 @@ wire-parsing code.
   zero value of its type, through each pointer field that is then nil, and twice on a real one; run
   the zero value on base too, where a generated method may accept it. Missed on the same round:
   the new `Hmac.free` crashed on `Hmac[D]{}`, and base accepted it.
+  **A new `free` is run on every handle to what it wipes (rev 193).** A value copy of a struct
+  shares the memory its array and pointer fields point at, and a used-after-free guard that reads
+  the struct's own field (`len == 0`, a flag) sees only the handle `free` ran on. Run four rows,
+  each in every memory mode: free the original, then use a copy made before; free the copy, then use
+  the original; free both; and under `-autofree` a copy the compiler frees itself, such as one a
+  function returns into an inner scope (read the generated C for the inserted `__free(&copy)`; a
+  direct copy may be refused there instead, which is a row too). For each row write what the
+  other handle does: panics, errors, or goes on with wiped or released memory. A row that goes on
+  silently is a finding unless the docs state that exact row, in each direction and each mode; a
+  sentence for one direction does not cover the other, and "released" is false in a mode that
+  only wipes. A type the diff makes public, or a cast the docs show (`block as T`), makes these
+  rows reachable to callers; check whether base already allowed the cast. Missed on vlang/v
+  branch `claude/key-wiping-aes` (adversarial round 1, 2026-12-23, 2 findings, 3 of 3 refuters
+  each): the pass ran only the first row. Freeing a copy made with `block as aes.AesCipher` wiped
+  the keys of `block`, which then encrypted with an all-zero key schedule instead of panicking, and
+  `-autofree` did the same with no `free` in the program; the README described only the first row
+  and said "released" also under `-prealloc`.
   **A sentence that promises a wipe is run in every memory mode (rev 189).** For each doc or
   comment sentence such as "wipes its temporary copies", search memory for the secret under each
   mode of the compiler (for V the default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`) and
@@ -3488,6 +3505,20 @@ wire-parsing code.
   list are a claim to be complete: each row with a copy left is in that list or is a finding.
   Missed on the same round: `-autofree` clones a slice that a hash assigns to a local, and a small
   block size makes the hash buffer the padded key; the README named neither.
+  **The secrets to search for are every value that gives the key back with public data (rev
+  193).** List them by reading every function that uses the key, also those the diff does not
+  touch: the stored key and subkeys, and each working value from which the key or a wiped subkey
+  can be computed together with what an attacker sees (a keystream block XOR'd into a public
+  value, a tag mask such as E(K, J0) beside the public tag, the correct tag of a rejected message,
+  an intermediate block of a key schedule). Search memory for each after the wipe, as above. In V
+  a local fixed array that is sliced (`ks[..]`, `expected[..]`) or passed as `mut` through an
+  interface is copied to the heap: grep the generated C of each such function for `memdup` and
+  `new_array_from_c_array`, and give each hit a row. A fix of that pattern in one function (a
+  comment saying a sliced local goes to the heap) is the prompt to check every sibling function.
+  Missed on the same round: `free` wiped the round keys and H, but `encrypt` and `decrypt` left
+  E(K, J0) and the expected tag on the heap, and H follows from E(K, J0) and the public tag; the
+  pass had searched for the round keys and H only, although the diff's own comment in
+  `new_aes_gcm` named the heap copy of a sliced local.
 
 ### Angle H — Absence search (what MUST exist but doesn't)
 
@@ -4288,7 +4319,15 @@ adds or changes:
   `-ownership`, `-prealloc`) and read the cause of each failure: the code, or the way the test is
   built. `d.x = x[..]` shares memory in one mode and clones in another, so a test that looks
   through such a slice looks at the wrong array there. Name the CI job that runs each mode the
-  change makes a promise for; a promise that no job runs is a GAP.
+  change makes a promise for; a promise that no job runs is a GAP. The run covers every test
+  file the change adds, those with a `// vtest vflags:` line included: the runner adds those
+  flags to the mode, it does not replace it. A test whose tool cannot see into a mode (a heap scan
+  through allocation hooks under an arena allocator) skips that mode with the reason in the test,
+  and its positive control (the secret found while it is live) runs in each mode it does not skip;
+  where the control fails, the "nothing found" tests of that mode prove nothing (rev 193; missed on
+  vlang/v branch `claude/key-wiping-aes`, adversarial round 1, 2026-12-23: the pass ran the
+  new tests under four modes but not `-prealloc`, where `aes_key_wipe_test.c.v` failed its two
+  controls and a planted no-op `free` passed its three scans).
   *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
   after each early return (`$if prealloc { return }`). A test that hands in memory which the
   release skips cannot see the first.
@@ -6371,6 +6410,14 @@ Build-only branches (Angle J, rev 192): <the output of
   `git diff <base> -- '*.h' '*.c' | grep -nE '^\+\s*#\s*(if|ifdef|ifndef|elif|else|define)'`
   pasted whole — per line: the builds that compile it — the change planted there — the test that
   failed, or SURVIVED (= finding)> (or "the command printed nothing"). Not a digest, not a sample.
+
+Memory modes (Angle J, rev 193): <for a diff that wipes, releases or reuses memory: one row per
+  new test file x each memory mode (V: default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`)
+  — the command — pass, fail (with the cause: code or test) or skipped (with the reason in the
+  test) — the positive control's result in that mode> and one row per `free` x handle (original
+  after a copy is freed, copy after the original is freed, both freed, an `-autofree` scoped copy)
+  — what the other handle did — the doc sentence that states it, or a finding> (or "N/A — the diff
+  changes no memory lifetime").
 
 Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —

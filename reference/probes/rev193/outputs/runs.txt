@@ -1,0 +1,36 @@
+h_default fresh: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+h_default orig_after_orig: exit=1 :: V panic: crypto.aes: cipher used after free, or not made by new_cipher  v hash: 5af4d15     pid: 0000000000007F44     ti
+h_default copy_after_orig: exit=0 :: went on: c4735e32dc33ed0e67864819d7e5f406
+h_default orig_after_copy: exit=0 :: went on: c4735e32dc33ed0e67864819d7e5f406
+h_default both: exit=0 :: both freed, no crash
+h_default scoped_copy: exit=0 :: copy block size 16 went on: d3585cbf3c7f32f5420923e44950559d
+h_gcnone fresh: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+h_gcnone orig_after_orig: exit=1 :: V panic: crypto.aes: cipher used after free, or not made by new_cipher  v hash: 5af4d15     pid: 00000000000084E4     ti
+h_gcnone copy_after_orig: exit=0 :: went on: c4735e32dc33ed0e67864819d7e5f406
+h_gcnone orig_after_copy: exit=0 :: went on: c4735e32dc33ed0e67864819d7e5f406
+h_gcnone both: exit=-1073740940 ::
+h_gcnone scoped_copy: exit=0 :: copy block size 16 went on: d3585cbf3c7f32f5420923e44950559d
+h_autofree: BUILD FAILED: S:\repo\review-tools-wt\aes-adv1\reference\probes\rev193\handles.v:34:36: error: cannot copy borrowed `aes.AesCipher` value: `aes.AesCipher` requires ownership destruction but has no compatible `clone()` method; implement `IClone` or use a pointer | S:\repo\review-tools-wt\aes-adv1\reference\probes\rev193\handles.v:43:36: error: cannot copy borrowed `aes.AesCipher` value: `aes.AesCipher` requires ownership destruction but has no compatible `clone()` method; implement `IClone` or use a pointer | S:\repo\review-tools-wt\aes-adv1\reference\probes\rev193\handles.v:49:36: error: cannot copy borrowed `aes.AesCipher` value: `aes.AesCipher` requires ownership destruction but has no compatible `clone()` method; implement `IClone` or use a pointer | S:\repo\review-tools-wt\aes-adv1\reference\probes\rev193\handles.v:59:33: error: cannot copy borrowed `aes.AesCipher` value: `aes.AesCipher` requires ownership destruction but has no compatible `clone()` method; implement `IClone` or use a pointer
+h_prealloc fresh: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+h_prealloc orig_after_orig: exit=1 :: V panic: crypto.aes: cipher used after free, or not made by new_cipher  v hash: 5af4d15     pid: 0000000000004A44     ti
+h_prealloc copy_after_orig: exit=0 :: went on: c4735e32dc33ed0e67864819d7e5f406
+h_prealloc orig_after_copy: exit=0 :: went on: c4735e32dc33ed0e67864819d7e5f406
+h_prealloc both: exit=0 :: both freed, no crash
+h_prealloc scoped_copy: exit=0 :: copy block size 16 went on: d3585cbf3c7f32f5420923e44950559d
+h_ownership fresh: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+h_ownership orig_after_orig: exit=1 :: V panic: crypto.aes: cipher used after free, or not made by new_cipher  v hash: 7859cd0     pid: 000000000000DC0C     ti
+h_ownership copy_after_orig: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+h_ownership orig_after_copy: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+h_ownership both: exit=0 :: both freed, no crash
+h_ownership scoped_copy: exit=0 :: copy block size 16 went on: d3585cbf3c7f32f5420923e44950559d
+af5_default fresh: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+af5_default ret: exit=0 :: size 16 went on: d3585cbf3c7f32f5420923e44950559d
+af5_autofree fresh: exit=0 :: went on: d3585cbf3c7f32f5420923e44950559d
+af5_autofree ret: exit=0 :: size 16 went on: c4735e32dc33ed0e67864819d7e5f406
+af5_autofree.c: aes__AesCipher__free(&x);
+af5_autofree.c: aes__AesCipher__free(&(*((aes__AesCipher*)((block)._object))));
+gcmscan nothing: exit=0 :: nothing: found 0000 (bit0 E(K,J0), bit1 forged tag, bit2 H)
+gcmscan control: exit=0 :: control: found 0111 (bit0 E(K,J0), bit1 forged tag, bit2 H)
+gcmscan encrypt: exit=0 :: encrypt: found 0001 (bit0 E(K,J0), bit1 forged tag, bit2 H)
+gcmscan decrypt_bad: exit=0 :: decrypt_bad: found 0011 (bit0 E(K,J0), bit1 forged tag, bit2 H)
+gcmscan freeonly: exit=0 :: freeonly: found 0000 (bit0 E(K,J0), bit1 forged tag, bit2 H)
