@@ -882,6 +882,11 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       thing by a number, a name or a key (a section, a header, a map key): the two ids where one
       is only the start of the other, the test line that runs the pair, the planted mutant that
       makes the equality a prefix or a contains test, the test that fails> (or "no lookup by id")
+- [ ] Equivalent mutants (Angle J, rev 199): <one row per survivor filed as equivalent, in the
+      survivors file or in the report: the input built to tell it from the original (for a set of
+      characters or words, one input per member), the output of the original and of the mutant on
+      it, from a run, or the run that shows no input can tell them apart> (or "no survivor filed
+      as equivalent")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
@@ -4579,6 +4584,15 @@ adds or changes:
   used type 1, so a mutant `name_type != 1` survived; every session id row had one id of one
   byte, so `session_id_len == 1` survived, and a client sends 32. The Value classes row of the
   Artifacts block holds the rows.
+- **A mutant is equivalent when a run says so, not a reading (rev 199).** A survivor that is
+  filed as equivalent gets an Equivalent mutants row: the input built to tell it from the
+  original, one per member when the code tests a set (`.`, `?` and `!` as sentence ends; a
+  header with spaces and with a tab after the number), and the output of both builds. A row
+  that differs is a missing test. Missed on review-tools rev 195 (blind passes 3 and 4,
+  2026-12-23 and 12-24): both left `!` as a sentence end unnamed, and pass 4 judged the three
+  sentence-end mutants "equivalent by reading" when no fixture of the 88 holds a `!`; both named
+  the name line but not the text after the number. The rev 196 bullet lists these forms, and
+  two passes in a row did not run them.
 - **A lookup by id is a row of the Artifacts block, with its prefix pair run (rev 198).** Code that
   finds a thing by a number, a name or a key (a section `6.1` beside `6.10`, a header, a map key)
   gets one Lookups by id row: the two ids where one starts the other, the test that runs them,
@@ -6573,6 +6587,11 @@ Lookups by id (Angle J, rev 198):
 <file:line of the lookup — the two ids, one the start of the other — the test line that runs the
 pair — the mutant that makes the equality a prefix or contains test — the test that fails, or
 SURVIVED (= finding); "correct by reading" is not a cell> (or "no lookup by id")
+
+Equivalent mutants (Angle J, rev 199):
+<the mutant — the input that should tell it from the original — the output and exit of the
+original and of the mutant — DIFFERS (= not equivalent, a finding) or SAME on every input tried,
+with the inputs> (or "no survivor filed as equivalent"); "equivalent by reading" is not a cell
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
