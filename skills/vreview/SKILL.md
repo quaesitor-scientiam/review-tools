@@ -4118,6 +4118,32 @@ changes:
   them; three comments were false. The ledger had checked each comment against vschannel's own
   certificate check only. In the same round `TRUST_E_EXPLICIT_DISTRUST`, a chain-policy verdict,
   was missing from the list, and no pass had read the header.
+  **A producer is also a route: every read and write that can meet the status (rev 195).** The
+  same status can reach the code through the handshake, through a read or a write after it, and
+  through each transport the module has (a one-shot request, a pooled connection, an HTTP/2
+  stream). List every call of the backend that can return it (grep the low-level read, write and
+  handshake calls and each wrapper around them), and for each one write what it keeps of the
+  status: passes it to the classifier, keeps one value (a timeout) and drops the rest, or turns it
+  into text. A sentence that says what a status gives ("returns code 11 and is not retried") gets
+  one run per route, with the status arriving at that moment (an alert sent after the server has
+  read the request, not only during the handshake), and the attempts counted.
+  **A verdict is read from every peer that gives it (rev 195).** A sentence that names what the
+  peer decided ("the server rejected the certificate") covers every way a peer says so. Take the
+  list from the peers' own sources, not from the values measured: the table each TLS library uses
+  to turn a verification result into an alert (OpenSSL's `ssl_x509err2alert`, mbedTLS and
+  others), and the specification's rule on which alerts may carry the verdict (RFC 5246 §7.4.6:
+  for an unacceptable client chain the server "MAY ... send a fatal alert", and names none). Run
+  each alert on that
+  list through each route, and give each status it arrives as a row of step 1. A value the sentence
+  does not fit narrows the sentence or joins the list, with its reason.
+  Missed on the same branch (adversarial round 3, 2026-12-24, on the README paragraph the round 2
+  fixes added): "a fatal alert from the server ... returns `net.err_tls_certificate_invalid_code`
+  ... and the request is not retried" held on the one-shot route only. Alert 48 or 42 sent after
+  the server had read the request gave code 0 and five attempts on the default pooled route and
+  on HTTP/2, because `VSchannelPooledTransport.read`, `VSchannelH2Transport.read` and
+  `vschannel_write_error` keep only a timeout status (2 of 3 refuters). And alerts 40 and 51,
+  which OpenSSL sends for a client certificate it rejects, arrive as `SEC_E_ILLEGAL_MESSAGE` and
+  `SEC_E_DECRYPT_FAILURE`, which are not on the list, so the request is retried (3 of 3).
 - **"X ignores Y" is checked against every reader of Y that the mode can reach (rev 194).** A
   sentence that a backend, mode or path does not use an option claims every route the call can
   take in that mode: a retry, a redo after a failed handshake, a fallback into another backend.
@@ -6536,8 +6562,11 @@ found in those words or NOT THERE (= finding)>, one section per row; sections na
 Status classification (Angle I, rev 194):
 <header read and families; per code of those families: in the list / out with reason; per code
 in the list: each producer (own check, peer's report, lower layer, fallback backend) — input
-run — code given on each backend; per comment about the class: one row per producer; per "X
-ignores Y" sentence: readers of Y in the whole module — reached from the mode's entry?> (or
+run — code given on each backend; per route that can meet the status (handshake, each read and
+write, each transport, rev 195): what it keeps of the status, the run and the attempts counted;
+per verdict a sentence names: the peers' sources read (alert tables, the specification's rule),
+each alert listed, the status it arrives as; per comment about the class: one row per producer;
+per "X ignores Y" sentence: readers of Y in the whole module — reached from the mode's entry?> (or
 "the diff sorts no status values into a meaning and says no option is ignored")
 
 Default-build controls (Angle J, rev 194):
