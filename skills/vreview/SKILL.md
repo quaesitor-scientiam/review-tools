@@ -3519,6 +3519,20 @@ wire-parsing code.
   E(K, J0) and the expected tag on the heap, and H follows from E(K, J0) and the public tag; the
   pass had searched for the round keys and H only, although the diff's own comment in
   `new_aes_gcm` named the heap copy of a sliced local.
+  **Each secret is searched for in every form the code holds it in (rev 196).** A search pattern
+  made from the input before the code transforms it matches no copy of the transformed value. For
+  each working value, list the steps between the input and that copy (clamping, reduction, a
+  byte swap into words, an XOR with a public value) and register a pattern of the value as the
+  copy holds it, from a known input. Check each pattern against its copy: plant the copy on the heap
+  (a fixed array turned back into a heap array) and see the pattern's own bit fail. Missed on vlang
+  branch `claude/key-wiping-ed25519` (adversarial round 1, 2026-12-24): the test searched for the
+  first and last 12 bytes of the unclamped hash, and clamping changes bytes 0 and 31, so a heap
+  copy of the clamped scalar passed every test.
+  **A secret the result holds by design is searched for too.** Compare the result with what is
+  expected without copying it, wipe the result, then end the search: a value left out of the
+  patterns because the returned key holds it is the one a stray copy of goes unseen. Found by the
+  blind pass on the same commit: the key creation test never searched for the seed, and a seed
+  clone freed without a wipe passed.
 
 ### Angle H — Absence search (what MUST exist but doesn't)
 
@@ -4420,6 +4434,21 @@ adds or changes:
   *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
   after each early return (`$if prealloc { return }`). A test that hands in memory which the
   release skips cannot see the first.
+  *Late patterns:* a pattern known only after the call (a key the call draws at random) misses
+  every block released during the call, when a search at release time has no pattern yet. The
+  search keeps released blocks, or copies of them, until the end, and a planted release without a
+  wipe must fail the test. Missed on the same branch (adversarial round 1, 2026-12-24): the
+  `generate_key` test registered the seed after the call returned, so a seed freed unwiped, in
+  `generate_key` or a function under it, passed.
+  *Leftovers:* a block can hold a secret from memory the test released before the search began
+  (a test's own unwiped temporaries), and a mode that reuses memory (`-autofree`, `-ownership`)
+  hands it to the code under test. Run each new test of each mode many times (50 or more) and read
+  every failure: does the block hold the pattern when it is allocated? A search counts only what
+  the code under test wrote, and a filter for leftovers keeps counting memory that was released
+  while the search ran: a test can free a copy and then make another in the same place, and the
+  shared helper's other tests (every file that links it) run with the filter before it counts.
+  Missed on the same round: the sign test failed about one run in four
+  under `-autofree` on Windows, from the hash the test itself had computed.
   *Whole suite:* a planted bug survives only when every test that reaches the line passes, not the
   one test file beside it. Run the tests of the callers too before the survivor is called a gap.
   Missed on vlang/v commit `2e91b86e49` (adversarial round 1, 2026-12-20): the three `Digest.free`
@@ -6503,7 +6532,11 @@ Build-only branches (Angle J, rev 192): <the output of
 Memory modes (Angle J, rev 193): <for a diff that wipes, releases or reuses memory: one row per
   new test file x each memory mode (V: default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`)
   — the command — pass, fail (with the cause: code or test) or skipped (with the reason in the
-  test) — the positive control's result in that mode> and one row per `free` x handle (original
+  test) — the positive control's result in that mode — the number of runs and of failures, each
+  failure read for a leftover the block held when allocated (rev 196)>, one row per secret pattern
+  — the form of the value it matches (raw, clamped, reduced, swapped) — the planted heap copy that
+  makes its bit fail (rev 196)>, one row per pattern registered after the call — the planted
+  release without a wipe that fails it (rev 196)> and one row per `free` x handle (original
   after a copy is freed, copy after the original is freed, both freed, an `-autofree` scoped copy)
   — what the other handle did — the doc sentence that states it, or a finding> (or "N/A — the diff
   changes no memory lifetime").
