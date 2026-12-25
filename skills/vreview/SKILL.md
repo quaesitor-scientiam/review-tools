@@ -1546,6 +1546,20 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   without share-delete, or whose ACL denies DELETE, `os.rmdir` gave 32 or 5 where base's
   `RemoveDirectoryW` gave 267. The pass's matrix had a file row, with no cause of a refused
   open crossed with it.
+- **A function that replaces a library call leaves what that call leaves, in every argument it
+  writes (rev 199).** The return code is one of the things a call gives back. When the diff
+  replaces a call that writes through a pointer (a context, a handle, a length) with code of
+  its own, give each exit of the replaced call a row: the return value and the value of each
+  written argument afterwards, read from a run with the argument preset to a marker, on base
+  and on head. Then read what the caller does with that argument on its failure path (a free,
+  a close, a retry): a number the old call reset and the new code leaves is acted on. List
+  also who else can have put a value there before the call, an earlier method on the same
+  object among them. Missed on vlang/v PR 36091 (adversarial round 1, 2026-12-24, 3 of 3
+  refuters): `net_connect` replaced `mbedtls_net_connect` on Windows and returned its error
+  codes, which three passes compared. After a refused connection the library leaves the
+  context's socket at minus one and `net_connect` left the old number, so the deferred
+  `mbedtls_net_free` of `SSLConn.dial` closed the caller's socket from an earlier failed
+  `connect`. An unknown host did the same on base, on every system.
 - **An open that replaces a call by name opens only what that call would open (rev 165).**
   When the diff replaces a call that takes a name (`RemoveDirectoryW`, `DeleteFileW`) with an
   open of that name followed by calls on the handle, the open reaches every object the name
@@ -3858,6 +3872,13 @@ changes:
   output writes the header's text; it called the C backend's output byte-identical over a measured
   one-line difference in the embedded build hash. The fix of the first then said "as under the C
   backend's gc.h", and the C backend writes its own `v_gc_` redirects instead; a run caught that.
+  **"Fails before the fix" is run per test it names (rev 199).** A sentence in the PR body, the
+  commit message or a comment that says tests fail without the change is one claim per test
+  listed under it. Run each on the base with the test file copied in, and write the result
+  beside the sentence. A test that pins behaviour an earlier change gave passes on base: say so
+  in the text. Missed on vlang/v PR 36091 (adversarial round 1, 2026-12-24, 2 of 2 refuters):
+  the body said of its tests "each failing before the fix", and the OpenSSL test, added with
+  no code change behind it, passed on base.
   **A general sentence with a counted exception is run over the whole table (rev 182).** "X holds
   for a 32-bit operand, with one exception" claims every operand type, position, operator and file
   mode that the words cover. Take the types from the compiler's list, not from the change's tests,
@@ -4340,6 +4361,23 @@ adds or changes:
   the detector listed the gate and the pass wrote that the mode was run. Every planted bug of the
   pass was in V; making `thirdparty/vschannel/vschannel.c` report an untrusted root for every
   chain, or check a wrong server name, left every offline `vlib/net/http` test green.
+  **A test hook counts only the code compiled with it (rev 199).** A wrapper that a test header
+  puts around a call (a close, a free, an allocation) sees that call in the generated code and
+  not in a library built apart. For each event the test counts, list every place that can
+  cause it, with the unit it is compiled in, and plant the wrong version in which the
+  uncounted place acts last (the two closes in the other order). A test that stays green needs
+  a wrapper around the generated code's entry into that library. Each counter also gets a
+  control that makes the event on purpose and expects the count to rise, and the header
+  defines no name the code under test falls back on: its own copy hides that fallback.
+  **A property that must hold from creation is read at creation (rev 199).** When the change
+  says a resource is made with a property so that no moment lacks it (a handle no child
+  inherits, a file made private, a lock taken on open), a test that reads the property
+  afterwards passes for "made wrong, repaired at once". Plant that version; the test has to see
+  the creating call's arguments, through a wrapper where needed.
+  Missed on vlang/v PR 36091 (adversarial round 1, 2026-12-24, 2 of 2 refuters each): with the
+  dial closing its socket before the library freed the same number, all eight tests passed, as
+  the hooked close was the first one; and a socket made inheritable whose flag was cleared on
+  the next line passed the mbedtls and the SChannel test, which looked at connected sockets.
   **The planted bugs are generated, and a constant is one (rev 148).** The mutation log's command
   is `vprobe mutate` with `changed_from` for every changed `.v` file. Bugs picked by hand go into
   the spec's `mutants` beside the generated ones, never in their place: a pass whose planted bugs
