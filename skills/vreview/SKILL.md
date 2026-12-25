@@ -852,6 +852,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
   one per line `detect_cited_sections` lists, with the words copied from that section (rev 185),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
+  Since rev 197 also one row per sentence of the commit message and PR body about cause, coverage
+  or a count; such sentences: <n>, rows: <n>. No comment in the diff does not empty this.
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
       Since rev 185 also one row per changed line for the likely wrong value of the same type, and
       one per limit for each neighbour `vprobe` plants or leaves to the hand
@@ -3838,6 +3840,25 @@ changes:
   Missed on vlang/v PR 35178 (adversarial round 2, 2026-12-18): those two sentences stood in one
   paragraph of the docs, and an input of constraint `"a"` bound to a variable is counted. The
   rule above looks for a stated exception; here none was stated.
+- **A commit message's sentences about cause and count get ledger rows (rev 197).** Each
+  sentence of the commit message and the PR body that says why something happened, what a change
+  covers or how many of something there are is a comment-ledger row, about the project's own code
+  too. Recount a number over the noun the sentence uses, by a command that lists the members by
+  name: for "cases", break each site and read which cases fail. Read sites, variables, loop
+  bodies and files are other nouns, and each can give another number.
+  Missed on the review-tools fix of the gate test's short-hash width (adversarial round,
+  2026-12-24, confirmed by 3 of 3): the message gave the number of places that read a hash as
+  the number of cases that compare one.
+- **A cause is settled on the state the failing run had (rev 197).** When two readers of one
+  thing disagree (a test and the program under test, two tools, two runs), list every difference
+  between them: the program each one starts (`command -v` in each one's own environment),
+  environment variables, configuration, time. Vary one at a time on state copied from a failing
+  run. To say that a difference plays no part takes that run. A state built by hand can lack what
+  makes the difference matter: list what the captured state holds (every file of its store, its
+  indexes and caches, its settings) and give the built one each of them, or capture the state.
+  Missed on the same fix (confirmed by 3 of 3): the git versions of the test and of the gate
+  were ruled out on repositories built by hand with no multi-pack-index; the test's own clone
+  has one, and with it the two printed short hashes of different lengths.
 - **Every error a changed dispatch returns is a row per kind of input (rev 163).** When the diff
   changes how input is sorted into handlers (a frame type, a message kind, a token), list every
   error the changed code returns, run one input of each kind on base and head, and write the code
@@ -6593,6 +6614,9 @@ Comment ledger (Angle I, rev 101):
 found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
 <n>, rows: <n> (rev 185)
 (or "the diff adds or edits no comment")
+<commit message and PR body — each sentence about cause, coverage or a count, quoted — the
+command and what it listed; a cause: the differences between the readers and the captured state
+each was run on; sentences: n, rows: n (rev 197)>
 
 Status classification (Angle I, rev 194):
 <header read and families; per code of those families: in the list / out with reason; per code
