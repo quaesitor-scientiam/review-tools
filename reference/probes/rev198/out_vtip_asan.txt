@@ -1,13 +1,13 @@
 =================================================================
 ==620289==ERROR: AddressSanitizer: stack-use-after-scope on address 0x78383ecf00e0 at pc 0x60c35a44b01b bp 0x7ffe58099c50 sp 0x7ffe58099c48
 WRITE of size 8 at 0x78383ecf00e0 thread T0
-    #0 0x60c35a44b01a in main /home/gumpy/rev197/top_level.v:7:6
+    #0 0x60c35a44b01a in main /home/gumpy/rev198/top_level.v:7:6
     #1 0x7c3840a2a600 in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:59:16
     #2 0x7c3840a2a717 in __libc_start_main csu/../csu/libc-start.c:360:3
-    #3 0x60c35a353654 in _start (/home/gumpy/rev197/t_asan+0x45654) (BuildId: ddebec8a1805b630cff6d6d856eba37faacb135a)
+    #3 0x60c35a353654 in _start (/home/gumpy/rev198/t_asan+0x45654) (BuildId: ddebec8a1805b630cff6d6d856eba37faacb135a)
 
 Address 0x78383ecf00e0 is located in stack of thread T0 at offset 224 in frame
-    #0 0x60c35a44ab6f in main /home/gumpy/rev197/.t_asan.v3cc.619455.181140411062597.127765921571712/src.c:8005
+    #0 0x60c35a44ab6f in main /home/gumpy/rev198/.t_asan.v3cc.619455.181140411062597.127765921571712/src.c:8005
 
   This frame has 11 object(s):
     [32, 40) 'm'
@@ -23,7 +23,7 @@ Address 0x78383ecf00e0 is located in stack of thread T0 at offset 224 in frame
     [640, 706) '__j0_n2'
 HINT: this may be a false positive if your program uses some custom stack unwind mechanism, swapcontext or vfork
       (longjmp and C++ exceptions *are* supported)
-SUMMARY: AddressSanitizer: stack-use-after-scope /home/gumpy/rev197/top_level.v:7:6 in main
+SUMMARY: AddressSanitizer: stack-use-after-scope /home/gumpy/rev198/top_level.v:7:6 in main
 Shadow bytes around the buggy address:
   0x78383ecefe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
   0x78383ecefe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

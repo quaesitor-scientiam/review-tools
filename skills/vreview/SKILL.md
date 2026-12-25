@@ -734,7 +734,7 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    were one marker.
 
    **A fix that holds "in every function" lists every producer of a function body (rev
-   197).** When a diff hangs state or a step on the start or end of a function body (a
+   198).** When a diff hangs state or a step on the start or end of a function body (a
    declaration at entry, a cleanup at return, a scope that a nested function must not share),
    the sites are not the functions you wrote tests for. They are every place in the tool that
    produces a body, and that list comes from the code: the callers of the function that builds
@@ -750,7 +750,7 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    stack-use-after-scope.
    The pass's parity table compared the producers it knew; none listed the statements outside
    any function.
-   **A producer that runs more than once for one body is a row per run (rev 197).** Where the
+   **A producer that runs more than once for one body is a row per run (rev 198).** Where the
    tool lowers one body in parts (top-level statements cut into chunks by a directive or a
    declaration between them, a body lowered once per comptime branch), the fixture holds two
    parts, and a value taken in the first is used in the second. Missed on vlang/v#35369
@@ -758,7 +758,7 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    only the first chunk its declarations passed it; with an `#include` between two statements, that
    version read `11 140734780096768` under `-prod`, and ASan reported stack-use-after-scope.
 
-   **A lowering that moves a read out of its expression changes when it runs (rev 197).** When
+   **A lowering that moves a read out of its expression changes when it runs (rev 198).** When
    a diff turns part of an expression into a statement placed before it (a pending statement, a
    prelude, a temporary declared first), the moved part now runs before every operand to its
    left. List each read the diff moves (a lookup, a load through a pointer, a call), and for each
