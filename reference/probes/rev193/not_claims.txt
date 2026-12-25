@@ -1,0 +1,4 @@
+mut c := block as aes.AesCipher; unsafe { c.free() }	the program the finding was found with; outputs/runs.txt runs the same rows from handles.v
+ks = E(K, J0)	names the value the code computes; gcmscan rows show it stays on the heap
+len == 0	the guard's condition, quoted from aes.v; no value is stated for it
+__free(&copy)	a pattern to grep for; no value is stated for it

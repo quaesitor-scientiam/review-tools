@@ -1,0 +1,10 @@
+VFLAGS=-prealloc vnew test vlib/crypto/aes/aes_key_wipe_test.c.v (fe3f8c73c9)
+FAIL   151.867 ms vlib/crypto/aes/aes_key_wipe_test.c.v
+S:\repo\vlang\.claude\worktrees\key-wiping\vlib\crypto\aes\aes_key_wipe_test.c.v:59: fn test_key_scan_sees_the_round_keys
+   > assert C.key_scan_end() == 0b1111, 'the round keys are not where this test looks'
+        Message: the round keys are not where this test looks
+S:\repo\vlang\.claude\worktrees\key-wiping\vlib\crypto\aes\aes_key_wipe_test.c.v:168: fn test_gcm_free_releases_the_cipher
+   > assert C.key_scan_is_live(cipher) == 1, 'the cipher is not where this test looks'
+        Message: the cipher is not where this test looks
+To reproduce just failure 1 run:    S:\repo\vlang\.claude\worktrees\key-wiping\vnew.exe -prealloc -b c -gc none -d track_heap S:\repo\vlang\.claude\worktrees\key-wiping\vlib\crypto\aes\aes_key_wipe_test.c.v
+Summary for all V _test.v files: 1 failed, 1 total. Elapsed time: 4039 ms, on 1 job. Comptime: 3884 ms. Runtime: 151 ms.

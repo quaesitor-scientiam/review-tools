@@ -733,6 +733,46 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    gave nothing when it was the root. The probe printed 0 rows for it until the two looks
    were one marker.
 
+   **A fix that holds "in every function" lists every producer of a function body (rev
+   198).** When a diff hangs state or a step on the start or end of a function body (a
+   declaration at entry, a cleanup at return, a scope that a nested function must not share),
+   the sites are not the functions you wrote tests for. They are every place in the tool that
+   produces a body, and that list comes from the code: the callers of the function that builds
+   or lowers a body, and every place that lowers statements with no function around them.
+   Name the second kind in the artifact: top-level statements of a script or a file with no
+   `fn main` (the implicit main), constant and global initializers, struct field defaults,
+   `init` and test functions, function literals and generic instances. Each gets a row with
+   the line that gives it the new step, or a run (base and head) that shows it needs none.
+   Missed on vlang/v#35369 (adversarial round 1, 2026-12-24, 3 of 3 refuters): the default of
+   a missing key was moved to function entry for functions, function literals and
+   initializers, and top-level statements still lowered it the old way: two missing keys written
+   11 and 22 read back as `22 140721681827680` under `-prod`, and ASan reported
+   stack-use-after-scope.
+   The pass's parity table compared the producers it knew; none listed the statements outside
+   any function.
+   **A producer that runs more than once for one body is a row per run (rev 198).** Where the
+   tool lowers one body in parts (top-level statements cut into chunks by a directive or a
+   declaration between them, a body lowered once per comptime branch), the fixture holds two
+   parts, and a value taken in the first is used in the second. Missed on vlang/v#35369
+   (adversarial round 2, 2026-12-24): the script fixture was one chunk, and a version that gave
+   only the first chunk its declarations passed it; with an `#include` between two statements, that
+   version read `11 140734780096768` under `-prod`, and ASan reported stack-use-after-scope.
+
+   **A lowering that moves a read out of its expression changes when it runs (rev 198).** When
+   a diff turns part of an expression into a statement placed before it (a pending statement, a
+   prelude, a temporary declared first), the moved part now runs before every operand to its
+   left. List each read the diff moves (a lookup, a load through a pointer, a call), and for each
+   run a program whose left operand changes what that read sees: it inserts the key, grows or
+   reallocates the container, or frees the object. Compare with the base lowering of the same
+   expression and with the plain form the docs describe (`m[k]` beside `&m[k]`), on every C
+   compiler CI uses, since C leaves the order of `+` operands open and a test compares with the
+   plain form, not a fixed number. Missed on vlang/v#35369 (adversarial round 2, 2026-12-24, 3 of
+   3 refuters): the fix made the address of a map entry a `map__get_check` statement before the
+   expression. `set(mut m) + *(&m['k'])`, where `set` stores 100, read the stale default, 0, and
+   with a present key a left operand that grew the map left the pointer on the old storage, which
+   also read 0, under `-prod` and ASan alike; base, whose `map__get` stayed in the expression, read
+   100 both times.
+
    **Artifact: sibling parity table.** One row per new type/function/branch
    checked against a sibling, six columns:
 
@@ -854,6 +894,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
   of that run with the check made by hand (rev 204),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
+  Since rev 197 also one row per sentence of the commit message and PR body about cause, coverage
+  or a count; such sentences: <n>, rows: <n>. No comment in the diff does not empty this.
 - [ ] Mutation log (Angle J): <one row per added `||`, `&&`, `if` guard, early return, carried-state boundary (unchanged lines included), input advance, and member of an added `in [...]` list, from the generated inventory (rev 104): mutation command, test that fails, result> (or "none — no added conditions"). The command is `vprobe mutate` with `changed_from` per changed `.v` file, its changed constants included; a hand list goes in the spec beside it (rev 148)
       Since rev 185 also one row per changed line for the likely wrong value of the same type, and
       one per limit for each neighbour `vprobe` plants or leaves to the hand
@@ -1532,6 +1574,20 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   without share-delete, or whose ACL denies DELETE, `os.rmdir` gave 32 or 5 where base's
   `RemoveDirectoryW` gave 267. The pass's matrix had a file row, with no cause of a refused
   open crossed with it.
+- **A function that replaces a library call leaves what that call leaves, in every argument it
+  writes (rev 199).** The return code is one of the things a call gives back. When the diff
+  replaces a call that writes through a pointer (a context, a handle, a length) with code of
+  its own, give each exit of the replaced call a row: the return value and the value of each
+  written argument afterwards, read from a run with the argument preset to a marker, on base
+  and on head. Then read what the caller does with that argument on its failure path (a free,
+  a close, a retry): a number the old call reset and the new code leaves is acted on. List
+  also who else can have put a value there before the call, an earlier method on the same
+  object among them. Missed on vlang/v PR 36091 (adversarial round 1, 2026-12-24, 3 of 3
+  refuters): `net_connect` replaced `mbedtls_net_connect` on Windows and returned its error
+  codes, which three passes compared. After a refused connection the library leaves the
+  context's socket at minus one and `net_connect` left the old number, so the deferred
+  `mbedtls_net_free` of `SSLConn.dial` closed the caller's socket from an earlier failed
+  `connect`. An unknown host did the same on base, on every system.
 - **An open that replaces a call by name opens only what that call would open (rev 165).**
   When the diff replaces a call that takes a name (`RemoveDirectoryW`, `DeleteFileW`) with an
   open of that name followed by calls on the handle, the open reaches every object the name
@@ -3528,6 +3584,23 @@ wire-parsing code.
   zero value of its type, through each pointer field that is then nil, and twice on a real one; run
   the zero value on base too, where a generated method may accept it. Missed on the same round:
   the new `Hmac.free` crashed on `Hmac[D]{}`, and base accepted it.
+  **A new `free` is run on every handle to what it wipes (rev 193).** A value copy of a struct
+  shares the memory its array and pointer fields point at, and a used-after-free guard that reads
+  the struct's own field (`len == 0`, a flag) sees only the handle `free` ran on. Run four rows,
+  each in every memory mode: free the original, then use a copy made before; free the copy, then use
+  the original; free both; and under `-autofree` a copy the compiler frees itself, such as one a
+  function returns into an inner scope (read the generated C for the inserted `__free(&copy)`; a
+  direct copy may be refused there instead, which is a row too). For each row write what the
+  other handle does: panics, errors, or goes on with wiped or released memory. A row that goes on
+  silently is a finding unless the docs state that exact row, in each direction and each mode; a
+  sentence for one direction does not cover the other, and "released" is false in a mode that
+  only wipes. A type the diff makes public, or a cast the docs show (`block as T`), makes these
+  rows reachable to callers; check whether base already allowed the cast. Missed on vlang/v
+  branch `claude/key-wiping-aes` (adversarial round 1, 2026-12-23, 2 findings, 3 of 3 refuters
+  each): the pass ran only the first row. Freeing a copy made with `block as aes.AesCipher` wiped
+  the keys of `block`, which then encrypted with an all-zero key schedule instead of panicking, and
+  `-autofree` did the same with no `free` in the program; the README described only the first row
+  and said "released" also under `-prealloc`.
   **A sentence that promises a wipe is run in every memory mode (rev 189).** For each doc or
   comment sentence such as "wipes its temporary copies", search memory for the secret under each
   mode of the compiler (for V the default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`) and
@@ -3536,6 +3609,34 @@ wire-parsing code.
   list are a claim to be complete: each row with a copy left is in that list or is a finding.
   Missed on the same round: `-autofree` clones a slice that a hash assigns to a local, and a small
   block size makes the hash buffer the padded key; the README named neither.
+  **The secrets to search for are every value that gives the key back with public data (rev
+  193).** List them by reading every function that uses the key, also those the diff does not
+  touch: the stored key and subkeys, and each working value from which the key or a wiped subkey
+  can be computed together with what an attacker sees (a keystream block XOR'd into a public
+  value, a tag mask such as E(K, J0) beside the public tag, the correct tag of a rejected message,
+  an intermediate block of a key schedule). Search memory for each after the wipe, as above. In V
+  a local fixed array that is sliced (`ks[..]`, `expected[..]`) or passed as `mut` through an
+  interface is copied to the heap: grep the generated C of each such function for `memdup` and
+  `new_array_from_c_array`, and give each hit a row. A fix of that pattern in one function (a
+  comment saying a sliced local goes to the heap) is the prompt to check every sibling function.
+  Missed on the same round: `free` wiped the round keys and H, but `encrypt` and `decrypt` left
+  E(K, J0) and the expected tag on the heap, and H follows from E(K, J0) and the public tag; the
+  pass had searched for the round keys and H only, although the diff's own comment in
+  `new_aes_gcm` named the heap copy of a sliced local.
+  **Each secret is searched for in every form the code holds it in (rev 196).** A search pattern
+  made from the input before the code transforms it matches no copy of the transformed value. For
+  each working value, list the steps between the input and that copy (clamping, reduction, a
+  byte swap into words, an XOR with a public value) and register a pattern of the value as the
+  copy holds it, from a known input. Check each pattern against its copy: plant the copy on the heap
+  (a fixed array turned back into a heap array) and see the pattern's own bit fail. Missed on vlang
+  branch `claude/key-wiping-ed25519` (adversarial round 1, 2026-12-24): the test searched for the
+  first and last 12 bytes of the unclamped hash, and clamping changes bytes 0 and 31, so a heap
+  copy of the clamped scalar passed every test.
+  **A secret the result holds by design is searched for too.** Compare the result with what is
+  expected without copying it, wipe the result, then end the search: a value left out of the
+  patterns because the returned key holds it is the one a stray copy of goes unseen. Found by the
+  blind pass on the same commit: the key creation test never searched for the seed, and a seed
+  clone freed without a wipe passed.
 
 ### Angle H — Absence search (what MUST exist but doesn't)
 
@@ -3819,6 +3920,13 @@ changes:
   output writes the header's text; it called the C backend's output byte-identical over a measured
   one-line difference in the embedded build hash. The fix of the first then said "as under the C
   backend's gc.h", and the C backend writes its own `v_gc_` redirects instead; a run caught that.
+  **"Fails before the fix" is run per test it names (rev 199).** A sentence in the PR body, the
+  commit message or a comment that says tests fail without the change is one claim per test
+  listed under it. Run each on the base with the test file copied in, and write the result
+  beside the sentence. A test that pins behaviour an earlier change gave passes on base: say so
+  in the text. Missed on vlang/v PR 36091 (adversarial round 1, 2026-12-24, 2 of 2 refuters):
+  the body said of its tests "each failing before the fix", and the OpenSSL test, added with
+  no code change behind it, passed on base.
   **A general sentence with a counted exception is run over the whole table (rev 182).** "X holds
   for a 32-bit operand, with one exception" claims every operand type, position, operator and file
   mode that the words cover. Take the types from the compiler's list, not from the change's tests,
@@ -3841,6 +3949,25 @@ changes:
   Missed on vlang/v PR 35178 (adversarial round 2, 2026-12-18): those two sentences stood in one
   paragraph of the docs, and an input of constraint `"a"` bound to a variable is counted. The
   rule above looks for a stated exception; here none was stated.
+- **A commit message's sentences about cause and count get ledger rows (rev 197).** Each
+  sentence of the commit message and the PR body that says why something happened, what a change
+  covers or how many of something there are is a comment-ledger row, about the project's own code
+  too. Recount a number over the noun the sentence uses, by a command that lists the members by
+  name: for "cases", break each site and read which cases fail. Read sites, variables, loop
+  bodies and files are other nouns, and each can give another number.
+  Missed on the review-tools fix of the gate test's short-hash width (adversarial round,
+  2026-12-24, confirmed by 3 of 3): the message gave the number of places that read a hash as
+  the number of cases that compare one.
+- **A cause is settled on the state the failing run had (rev 197).** When two readers of one
+  thing disagree (a test and the program under test, two tools, two runs), list every difference
+  between them: the program each one starts (`command -v` in each one's own environment),
+  environment variables, configuration, time. Vary one at a time on state copied from a failing
+  run. To say that a difference plays no part takes that run. A state built by hand can lack what
+  makes the difference matter: list what the captured state holds (every file of its store, its
+  indexes and caches, its settings) and give the built one each of them, or capture the state.
+  Missed on the same fix (confirmed by 3 of 3): the git versions of the test and of the gate
+  were ruled out on repositories built by hand with no multi-pack-index; the test's own clone
+  has one, and with it the two printed short hashes of different lengths.
 - **Every error a changed dispatch returns is a row per kind of input (rev 163).** When the diff
   changes how input is sorted into handlers (a frame type, a message kind, a token), list every
   error the changed code returns, run one input of each kind on base and head, and write the code
@@ -4180,6 +4307,68 @@ changes:
   folder `x.` with no `x` beside it, and a path over the length limit with long paths off, both
   exist and give noent. A test comment from round 3 said master "reported the files of `gsp`
   under both"; no pass ran it, and master lists `gsp ` correctly.
+- **A classification by status value names every producer of each value (rev 194).** When code
+  sorts statuses, error codes or alert numbers into a meaning ("the certificate was rejected",
+  "the peer closed"), a value can come from more than the one place the author had in mind: the
+  local check, the peer's own report of the same failure (SChannel reports a fatal TLS alert
+  that the server sends with the same certificate codes as its own check), a lower layer, a
+  fallback backend. Write the artifact before judging the comments:
+  1. **The list is read from the header, not from memory.** Read every code of the families
+     that can carry the meaning in the header that defines them (`winerror.h`: `CERT_E_`,
+     `TRUST_E_`, `SEC_E_`, `CRYPT_E_`; `errno.h`; the library's error header), one row each:
+     in the list, or out with its reason. The rows left out are the near misses of the
+     negative test (Angle J, rev 194).
+  2. **Each value in the list gets its producers**, from the producer's documentation: who
+     returns it, and for which cause. One input per producer is run, on every backend the
+     comment names.
+  3. **Each comment about the class is a ledger row per producer.** A sentence that says what
+     the class means ("says that the server's certificate was rejected") and one that compares
+     with another backend ("as net.mbedtls gives it") are false for a producer they do not fit.
+     That is a finding in the text, also when the behaviour is wanted.
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 3 of 3
+  refuters): `util.v` mapped SChannel's certificate statuses to
+  `net.err_tls_certificate_invalid_code` so that they are not retried. A raw server answering the
+  ClientHello with a fatal alert (bad, unsupported, revoked or expired certificate, unknown CA)
+  got that code too with `validate: false`, while net.mbedtls gives one other code for all of
+  them; three comments were false. The ledger had checked each comment against vschannel's own
+  certificate check only. In the same round `TRUST_E_EXPLICIT_DISTRUST`, a chain-policy verdict,
+  was missing from the list, and no pass had read the header.
+  **A producer is also a route: every read and write that can meet the status (rev 195).** The
+  same status can reach the code through the handshake, through a read or a write after it, and
+  through each transport the module has (a one-shot request, a pooled connection, an HTTP/2
+  stream). List every call of the backend that can return it (grep the low-level read, write and
+  handshake calls and each wrapper around them), and for each one write what it keeps of the
+  status: passes it to the classifier, keeps one value (a timeout) and drops the rest, or turns it
+  into text. A sentence that says what a status gives ("returns code 11 and is not retried") gets
+  one run per route, with the status arriving at that moment (an alert sent after the server has
+  read the request, not only during the handshake), and the attempts counted.
+  **A verdict is read from every peer that gives it (rev 195).** A sentence that names what the
+  peer decided ("the server rejected the certificate") covers every way a peer says so. Take the
+  list from the peers' own sources, not from the values measured: the table each TLS library uses
+  to turn a verification result into an alert (OpenSSL's `ssl_x509err2alert`, mbedTLS and
+  others), and the specification's rule on which alerts may carry the verdict (RFC 5246 §7.4.6:
+  for an unacceptable client chain the server "MAY ... send a fatal alert", and names none). Run
+  each alert on that
+  list through each route, and give each status it arrives as a row of step 1. A value the sentence
+  does not fit narrows the sentence or joins the list, with its reason.
+  Missed on the same branch (adversarial round 3, 2026-12-24, on the README paragraph the round 2
+  fixes added): "a fatal alert from the server ... returns `net.err_tls_certificate_invalid_code`
+  ... and the request is not retried" held on the one-shot route only. Alert 48 or 42 sent after
+  the server had read the request gave code 0 and five attempts on the default pooled route and
+  on HTTP/2, because `VSchannelPooledTransport.read`, `VSchannelH2Transport.read` and
+  `vschannel_write_error` keep only a timeout status (2 of 3 refuters). And alerts 40 and 51,
+  which OpenSSL sends for a client certificate it rejects, arrive as `SEC_E_ILLEGAL_MESSAGE` and
+  `SEC_E_DECRYPT_FAILURE`, which are not on the list, so the request is retried (3 of 3).
+- **"X ignores Y" is checked against every reader of Y that the mode can reach (rev 194).** A
+  sentence that a backend, mode or path does not use an option claims every route the call can
+  take in that mode: a retry, a redo after a failed handshake, a fallback into another backend.
+  Find the option's readers in the whole module, not in the files of the backend named, then
+  trace from the mode's entry to each reader (graphify `shortest_path`). A reader that is
+  reached, also on one failure only, makes the sentence false: name the route, or narrow the
+  sentence. Missed on the same branch and round (a suspicion the finders set aside, which the
+  user called concerning): a test comment said the vschannel backend ignores `verify`. The pass
+  searched `.verify` in the vschannel files only, while `vschannel_retry_handshake` redoes the
+  request through net.mbedtls on `SEC_E_INVALID_TOKEN`, and net.mbedtls reads `verify`.
 - **A difference from base needs the user's decision, quoted with its question (rev 159).** A
   record, brief or review that says "the user decided" quotes the question and the answer word
   for word. A paraphrase is not a decision. Before a pass, list each output where head differs
@@ -4233,6 +4422,15 @@ adds or changes:
   is `tok == .semicolon || tok == .comma`: drop each member alone and confirm a test fails.
   Missed on vlang/v PR 31981 (adversarial round 7, 2026-11-08): every fixture separated items
   with `;`, so removing `.comma` from the separator list passed the whole test file.
+- **A list's rejecting side is tried with a near miss no test holds (rev 194).** A test that some
+  values must stay out of a list (codes that stay retryable, words that are not keywords) shows
+  only the values it holds. Take the near misses from the source the list comes from (every code
+  of the same families in the header: Angle I, rev 194), then test them all, or plant each one
+  the test leaves out into the list and record the run. A planted value that the test already
+  holds shows the test works, never that it covers the list. Missed on vlang branch
+  `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 2 of 3 refuters): the test of
+  the retryable codes held five; the pass's mutant added one of those five, and adding
+  `SEC_E_ILLEGAL_MESSAGE` or `SEC_E_DECRYPT_FAILURE` to the rejection list passed every test.
 - **A branch reached by falling out of several lists gets a row for each list (rev 178).** In
   `if name !in shifts && name !in rotates { read the suffix }` the branch serves every other
   spelling: the suffixed forms of each list. Clause drops and member drops do not cover it,
@@ -4264,6 +4462,41 @@ adds or changes:
   2026-11-28): `save_cache`'s failed-write branch was tested only by a test gated off Windows; the
   pass credited a Windows test of the helper, and filed the branch's Windows survivors as "caught
   in WSL".
+  **"That mode was run" does not answer a gated control (rev 194).** A listed test answers for
+  the hosts and flags it runs under, never for the default build. When the code under test has a
+  default and an optional implementation (a TLS backend, an allocator), each one needs both sides
+  in its own default build: a good input accepted, a bad one rejected. A rejection test with no
+  acceptance test on the same backend passes against a check that rejects everything.
+  **A planted bug goes into the check the test exists for, in its own language (rev 194).**
+  `vprobe` generates mutants from V functions only. When the check is in C (a `thirdparty`
+  validator, a `.c` file a module compiles), plant in it, as hand mutants of the spec or by
+  hand, the three wrong versions a check can have: reject
+  everything, accept everything, check the wrong item (another name, another field). Run the
+  module's offline tests on each, with the default backend. A wrong version that every test
+  passes is a survivor, also when the gap is older than the branch (hard rule 6).
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 3 of 3
+  refuters): the trusted-issuer control ran only under `$if no_vschannel ?`, so on the default
+  vschannel backend no offline test showed a good certificate accepted with `validate: true`;
+  the detector listed the gate and the pass wrote that the mode was run. Every planted bug of the
+  pass was in V; making `thirdparty/vschannel/vschannel.c` report an untrusted root for every
+  chain, or check a wrong server name, left every offline `vlib/net/http` test green.
+  **A test hook counts only the code compiled with it (rev 199).** A wrapper that a test header
+  puts around a call (a close, a free, an allocation) sees that call in the generated code and
+  not in a library built apart. For each event the test counts, list every place that can
+  cause it, with the unit it is compiled in, and plant the wrong version in which the
+  uncounted place acts last (the two closes in the other order). A test that stays green needs
+  a wrapper around the generated code's entry into that library. Each counter also gets a
+  control that makes the event on purpose and expects the count to rise, and the header
+  defines no name the code under test falls back on: its own copy hides that fallback.
+  **A property that must hold from creation is read at creation (rev 199).** When the change
+  says a resource is made with a property so that no moment lacks it (a handle no child
+  inherits, a file made private, a lock taken on open), a test that reads the property
+  afterwards passes for "made wrong, repaired at once". Plant that version; the test has to see
+  the creating call's arguments, through a wrapper where needed.
+  Missed on vlang/v PR 36091 (adversarial round 1, 2026-12-24, 2 of 2 refuters each): with the
+  dial closing its socket before the library freed the same number, all eight tests passed, as
+  the hooked close was the first one; and a socket made inheritable whose flag was cleared on
+  the next line passed the mbedtls and the SChannel test, which looked at connected sockets.
   **The planted bugs are generated, and a constant is one (rev 148).** The mutation log's command
   is `vprobe mutate` with `changed_from` for every changed `.v` file. Bugs picked by hand go into
   the spec's `mutants` beside the generated ones, never in their place: a pass whose planted bugs
@@ -4407,10 +4640,50 @@ adds or changes:
   `-ownership`, `-prealloc`) and read the cause of each failure: the code, or the way the test is
   built. `d.x = x[..]` shares memory in one mode and clones in another, so a test that looks
   through such a slice looks at the wrong array there. Name the CI job that runs each mode the
-  change makes a promise for; a promise that no job runs is a GAP.
+  change makes a promise for; a promise that no job runs is a GAP. The run covers every test
+  file the change adds, those with a `// vtest vflags:` line included: the runner adds those
+  flags to the mode, it does not replace it. A test whose tool cannot see into a mode (a heap scan
+  through allocation hooks under an arena allocator) skips that mode with the reason in the test,
+  and its positive control (the secret found while it is live) runs in each mode it does not skip;
+  where the control fails, the "nothing found" tests of that mode prove nothing (rev 193; missed on
+  vlang/v branch `claude/key-wiping-aes`, adversarial round 1, 2026-12-23: the pass ran the
+  new tests under four modes but not `-prealloc`, where `aes_key_wipe_test.c.v` failed its two
+  controls and a planted no-op `free` passed its three scans).
   *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
   after each early return (`$if prealloc { return }`). A test that hands in memory which the
   release skips cannot see the first.
+  *Late patterns:* a pattern known only after the call (a key the call draws at random) misses
+  every block released during the call, when a search at release time has no pattern yet. The
+  search keeps released blocks, or copies of them, until the end, and a planted release without a
+  wipe must fail the test. Missed on the same branch (adversarial round 1, 2026-12-24): the
+  `generate_key` test registered the seed after the call returned, so a seed freed unwiped, in
+  `generate_key` or a function under it, passed.
+  *Leftovers:* a block can hold a secret from memory the test released before the search began
+  (a test's own unwiped temporaries), and a mode that reuses memory (`-autofree`, `-ownership`)
+  hands it to the code under test. Run each new test of each mode many times (50 or more) and read
+  every failure: does the block hold the pattern when it is allocated? Remove the cause, not the
+  count: the test keeps its expected secrets on the stack or in memory it never releases before the
+  search ends, and wipes every other copy it makes. A filter in the helper that clears or masks
+  leftovers was patched in rounds 1 and 2 of the same branch and then hid a real copy: a buffer
+  allocated before the search and freed unwiped by the code under test was cleared when reused.
+  *A search helper's own state (rev 200):* list each field with the call that clears it; a field
+  that one search fills and only a full reset clears carries one search's facts into the next. A
+  control for a list (kept blocks, patterns) puts its target between two other entries, so a helper
+  that handles only the first entry, or reads every entry at one offset, fails it. Missed on the
+  same branch (adversarial round 2), with a whole-block decision from a partial overlap.
+  *Slicing a fixed array copies it (rev 200).* `a[..]` on a `[N]u8` that holds a secret makes a heap
+  copy nobody wipes, in the library (`Scalar.bytes`, `Scalar.equal`) and in the test. Grep the
+  changed and the called code for `[..]` on fixed arrays, and read the generated C for
+  `new_array_from_c_array`. A comment that says where a secret lives ("on the stack") is checked
+  in the generated C too: V `memdup`s a local whose field address is taken. A pass under
+  `-ownership` does not show that a test reuses no moved value: the check misses a move of an
+  array that a function declared below its caller returns, serially too, and the parallel build
+  checks functions in another order, so one test file passed there and failed with
+  `-no-parallel` (Windows and Linux). Run both `-ownership` and `-ownership -no-parallel`, and
+  read each value passed by value before the test reads or wipes it again. Missed on the same
+  branch (adversarial round 3).
+  Missed on the same round as the leftovers: the sign test failed about one run in four
+  under `-autofree` on Windows, from the hash the test itself had computed.
   *Whole suite:* a planted bug survives only when every test that reaches the line passes, not the
   one test file beside it. Run the tests of the callers too before the survivor is called a gap.
   Missed on vlang/v commit `2e91b86e49` (adversarial round 1, 2026-12-20): the three `Digest.free`
@@ -6583,6 +6856,18 @@ Build-only branches (Angle J, rev 192): <the output of
   pasted whole — per line: the builds that compile it — the change planted there — the test that
   failed, or SURVIVED (= finding)> (or "the command printed nothing"). Not a digest, not a sample.
 
+Memory modes (Angle J, rev 193): <for a diff that wipes, releases or reuses memory: one row per
+  new test file x each memory mode (V: default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`)
+  — the command — pass, fail (with the cause: code or test) or skipped (with the reason in the
+  test) — the positive control's result in that mode — the number of runs and of failures, each
+  failure read for a leftover the block held when allocated (rev 196)>, one row per secret pattern
+  — the form of the value it matches (raw, clamped, reduced, swapped) — the planted heap copy that
+  makes its bit fail (rev 196)>, one row per pattern registered after the call — the planted
+  release without a wipe that fails it (rev 196)> and one row per `free` x handle (original
+  after a copy is freed, copy after the original is freed, both freed, an `-autofree` scoped copy)
+  — what the other handle did — the doc sentence that states it, or a finding> (or "N/A — the diff
+  changes no memory lifetime").
+
 Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —
 that list's first entry planted as the result, and where the result is passed on — the test that
@@ -6673,6 +6958,25 @@ by hand or the reason it needs none (rev 204)>
 <per sentence that says all, every, each or never: the members read and the one that differs
 (rev 203)>
 (or "the diff adds or edits no comment")
+<commit message and PR body — each sentence about cause, coverage or a count, quoted — the
+command and what it listed; a cause: the differences between the readers and the captured state
+each was run on; sentences: n, rows: n (rev 197)>
+
+Status classification (Angle I, rev 194):
+<header read and families; per code of those families: in the list / out with reason; per code
+in the list: each producer (own check, peer's report, lower layer, fallback backend) — input
+run — code given on each backend; per route that can meet the status (handshake, each read and
+write, each transport, rev 195): what it keeps of the status, the run and the attempts counted;
+per verdict a sentence names: the peers' sources read (alert tables, the specification's rule),
+each alert listed, the status it arrives as; per comment about the class: one row per producer;
+per "X ignores Y" sentence: readers of Y in the whole module — reached from the mode's entry?> (or
+"the diff sorts no status values into a meaning and says no option is ignored")
+
+Default-build controls (Angle J, rev 194):
+<per implementation of the checked code (default, optional): test that accepts a good input —
+test that rejects a bad one — gate, if any; per check written in C: reject-all, accept-all and
+wrong-item versions — tests run — killed or SURVIVED> (or "the diff's tests guard no check with
+more than one implementation and no check in C")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count

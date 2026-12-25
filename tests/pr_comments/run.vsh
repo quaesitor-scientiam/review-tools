@@ -43,6 +43,41 @@ fn main() {
 }
 "
 
+// graphify_source is a stand-in for `graphify`: it notes the folder it ran in and its arguments,
+// then prints, says on stderr and exits as the files of the case tell it to.
+const graphify_source = r"import os
+
+fn main() {
+	data := os.getenv('GH_DATA')
+	os.write_file(data + '/graphify_ran', os.getwd() + '\n' + os.args[1..].join(' ') + '\n') or {}
+	eprint(os.read_file(data + '/graphify_err') or { '' })
+	print(os.read_file(data + '/graphify_out') or { '' })
+	exit((os.read_file(data + '/graphify_code') or { '0' }).int())
+}
+"
+
+// graphify_report is what `graphify pr` prints: the range, two folders of the user's machine, a
+// blank line, and the report.
+fn graphify_report(number string, base string, head string, body string) string {
+	return 'pull request ${number}: ${base[..10]}..${head[..10]}\nits folder:          /home/localuser_marker/pr/${number}/head\nbranch point folder: /home/localuser_marker/pr/${number}/base\n\n${body}\n'
+}
+
+// summary_part is the summary of a printed review.
+fn summary_part(out string) string {
+	return out.all_after('----- summary -----\n').all_before('\n----- ')
+}
+
+// Down is a case where the section cannot be made: what graphify says and does, and what the
+// reason in the review must hold.
+struct Down {
+	name   string
+	folder string
+	says   string
+	code   int
+	stub   bool
+	want   string
+}
+
 struct T {
 mut:
 	work string
@@ -115,6 +150,14 @@ fn (t &T) start(args ...string) os.Result {
 	mut cmd := [t.tool]
 	cmd << args
 	return os.exec(cmd)
+}
+
+// graphify_says sets what the stand-in graphify prints, how it exits and what it says on stderr.
+// It is called after `answers`, which clears the folder.
+fn (t &T) graphify_says(out string, code int, err string) {
+	put(t.data + '/graphify_out', out)
+	put(t.data + '/graphify_code', '${code}')
+	put(t.data + '/graphify_err', err)
 }
 
 // posted gives the review that was sent, or none.
@@ -214,6 +257,129 @@ t.check('text of the pull request stays inside its code block', first.contains('
 	&& first.index('@someone') or { 0 } < first.index('\n````\n') or { -1 }, first)
 t.check('a detector off the list is only counted', text_at(review, 'body').contains('`detect_misplaced_doc_comment` 1, `detect_numeric_text_compare` 1')
 	&& !posted_run.output.contains('detect_numeric_text_compare`, a pattern'), text_at(review, 'body'))
+
+println('declarations')
+// trace: `graphify pr 7` prints `pull request 7: <base10>..<head10>`, two folder lines, a blank
+// line and the report. With --declarations <folder> the run asks it in that folder, takes the
+// report after the blank line when the range ends at the head reviewed, and shows it in a code
+// block in the summary. The folder lines hold paths of the user's machine and are left out.
+// controls: the good report must give the section, and a report of another commit must not.
+os.mkdir_all(t.work + '/gbin') or { panic(err) }
+put(t.work + '/graphify.v', graphify_source)
+must(t.work, [@VEXE, '-o', t.work + '/gbin/graphify' + exe_end, t.work + '/graphify.v'])
+clone := t.work + '/clone'
+elsewhere := t.work + '/elsewhere'
+ssh_clone := t.work + '/ssh_clone'
+for dir, url in {
+	clone:     'https://github.com/o/r.git'
+	elsewhere: 'https://github.com/o/other.git'
+	ssh_clone: 'git@github.com:O/R.git'
+} {
+	put(dir + '/a.txt', 'a\n')
+	must(dir, ['git', 'init', '-q', '.'])
+	must(dir, ['git', 'remote', 'add', 'origin', url])
+}
+// A graphify of the machine running this must not answer for the stand-in, or for its absence.
+plain_path := os.getenv('PATH').split(os.path_delimiter).filter(!os.exists(os.join_path(it,
+	'graphify' + exe_end))).join(os.path_delimiter)
+with_stub := t.work + '/gbin' + os.path_delimiter + plain_path
+good_body := 'added (1)\n  x.first   // x.v:4\nchanged (1)\n  x.old   // x.v:3\n    called by x.caller   // x.v:9\n\nOnly .v files are compared, by the text of each declaration.'
+good := graphify_report('7', t.base, t.head, good_body)
+os.setenv('PATH', with_stub, true)
+t.answers([x_entry])
+t.graphify_says(good, 0, '')
+decl := t.start('--declarations', clone, 'o/r#7')
+dsum := summary_part(decl.output)
+ran := (os.read_file(t.data + '/graphify_ran') or { '' }).replace('\\', '/').split_into_lines()
+t.check('the flag adds the changed declarations to the summary', decl.exit_code == 0
+	&& dsum.contains('Declarations the pull request changes') && dsum.contains('  x.first   // x.v:4')
+	&& dsum.contains('called by x.caller'), 'exit ${decl.exit_code}: ${decl.output}')
+t.check('graphify is asked for this pull request, in the folder named', ran.len >= 2
+	&& ran[1] == 'pr 7' && os.real_path(ran[0]).replace('\\', '/') == os.real_path(clone).replace('\\', '/'),
+	'${ran}')
+t.check('the report is shown as code', dsum.contains('```text\nadded (1)\n'), dsum)
+t.check('the comments on lines stay as they were', decl.output.contains('----- x.v:7 -----')
+	&& decl.output.contains('----- x.v:11 -----') && dsum.contains('- Comments on lines: 2'), decl.output)
+t.check('the folders of the machine are not shown', !decl.output.contains('localuser_marker'),
+	decl.output)
+t.answers([x_entry])
+t.graphify_says(good, 0, '')
+os.setenv('PATH', plain_path, true)
+none_run := t.start('o/r#7')
+os.setenv('PATH', with_stub, true)
+t.check('without the flag graphify is not run', !os.exists(t.data + '/graphify_ran')
+	&& !none_run.output.contains('Declarations'), none_run.output)
+t.answers([x_entry])
+t.graphify_says(good, 0, '')
+dpost := t.start('--post', '--declarations', clone, 'o/r#7')
+dbody := text_at(t.posted() or { map[string]json2.Any{} }, 'body')
+t.check('a posted review carries the section', dpost.exit_code == 0
+	&& dbody.contains('Declarations the pull request changes') && !dbody.contains('localuser_marker'),
+	'exit ${dpost.exit_code}: ${dbody}')
+t.answers([x_entry])
+t.graphify_says(good, 0, '')
+dssh := t.start('--declarations', ssh_clone, 'o/r#7')
+t.check('an ssh address of the same repository, in other letters, is the same repository',
+	summary_part(dssh.output).contains('Declarations the pull request changes'), dssh.output)
+// What a pull request writes must not turn into a mention, a link, HTML or a longer block.
+wide := 'x'.repeat(400)
+report_rows := []string{len: 70, init: '  x.f${index}   // x.v:${index}'}
+bad_body := 'added (72)\n  x.first   // x.v:4 ``` @someone <b>\n  ${wide}\n  esc\x1bseq\n' + report_rows.join('\n')
+t.answers([x_entry])
+t.graphify_says(graphify_report('7', t.base, t.head, bad_body), 0, '')
+dbad := summary_part(t.start('--declarations', clone, 'o/r#7').output)
+t.check('text of the report stays inside a code block no line of it can end', dbad.contains('````text\nadded (72)\n')
+	&& dbad.index('@someone') or { -1 } > dbad.index('````text') or { 0 }
+	&& dbad.index('@someone') or { 0 } < dbad.index('\n````\n') or { -1 }, dbad)
+t.check('a long line is cut and a control character is replaced', !dbad.contains('x'.repeat(301))
+	&& dbad.contains('…') && !dbad.contains('\x1b'), dbad)
+t.check('only the first 60 lines are shown, and the rest is counted', dbad.contains('x.f55   //')
+	&& !dbad.contains('x.f56   //') && dbad.contains('… and 14 more lines'), dbad)
+// Reasons the section is missing; the review still goes out with the reason in plain words.
+other_pr := graphify_report('8', t.base, t.head, good_body)
+other_head := graphify_report('7', t.base, t.base, good_body)
+no_blank := 'pull request 7: ${t.base[..10]}..${t.head[..10]}\nits folder: /home/localuser_marker/x\n'
+empty_body := graphify_report('7', t.base, t.head, '')
+short_head := 'pull request 7: ${t.base[..10]}..${t.head[..9]}\n\nadded (1)\n  x.f   // x.v:1\n'
+downs := [
+	Down{'graphify runs out of time (exit 124)', clone, good, 124, true, 'graphify ended after 10 minutes'},
+	Down{'its report names the head in fewer than ten digits', clone, short_head, 0, true, 'could not be read'},
+	Down{'graphify is not on the PATH', clone, good, 0, false, 'graphify is not on the PATH'},
+	Down{'the folder is a clone of another repository', elsewhere, good, 0, true, 'is not a clone of o/r'},
+	Down{'the folder is not there', t.work + '/nothing_here', good, 0, true, 'is not a clone of o/r'},
+	Down{'graphify fails', clone, good, 1, true, 'graphify failed (exit 1)'},
+	Down{'its report is of another pull request', clone, other_pr, 0, true, 'is not of this pull request at this commit'},
+	Down{'its report is of another commit', clone, other_head, 0, true, 'is not of this pull request at this commit'},
+	Down{'its report has no blank line', clone, no_blank, 0, true, 'could not be read'},
+	Down{'its report is empty', clone, empty_body, 0, true, 'could not be read'},
+	Down{'it prints nothing', clone, '', 0, true, 'could not be read'},
+]
+for d in downs {
+	t.answers([x_entry])
+	t.graphify_says(d.says, d.code, 'SECRETWORDS /home/localuser_marker/err')
+	os.setenv('PATH', if d.stub { with_stub } else { plain_path }, true)
+	dr := t.start('--post', '--declarations', d.folder, 'o/r#7')
+	db := text_at(t.posted() or { map[string]json2.Any{} }, 'body')
+	t.check('${d.name}: the review is posted, with the reason', dr.exit_code == 0
+		&& db.contains('Declarations: not produced') && db.contains(d.want)
+		&& !db.contains('Declarations the pull request changes') && db.contains('Comments on lines: 2'),
+		'exit ${dr.exit_code}: ${dr.output} / ${db}')
+	t.check('${d.name}: nothing of graphify, of the folder or of the machine is posted', !db.contains('SECRETWORDS')
+		&& !db.contains('localuser_marker') && !db.contains(t.work), db)
+}
+os.setenv('PATH', with_stub, true)
+t.answers([x_entry])
+t.graphify_says(good, 0, '')
+t.check('a flag with no folder is refused', t.start('o/r#7', '--declarations').exit_code == 2, '')
+t.check('a flag given twice is refused', t.start('--declarations', clone, '--declarations', clone,
+	'o/r#7').exit_code == 2, '')
+// The section is context: it alone does not make a review worth posting.
+t.answers([file_entry('y.md', 'added', '@@ -0,0 +1 @@\n+The tool runs.')])
+t.graphify_says(good, 0, '')
+dalone := t.start('--post', '--declarations', clone, 'o/r#7')
+t.check('the section alone posts nothing', dalone.exit_code == 0 && t.posted() == none
+	&& dalone.output.contains('Declarations the pull request changes'), 'exit ${dalone.exit_code}: ${dalone.output}')
+os.setenv('PATH', plain_path, true)
 
 println('a second run')
 // left gives the comments of the review as GitHub lists them, written by `who`.
