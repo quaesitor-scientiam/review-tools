@@ -4447,6 +4447,8 @@ adds or changes:
   the code under test wrote, and a filter for leftovers keeps counting memory that was released
   while the search ran: a test can free a copy and then make another in the same place, and the
   shared helper's other tests (every file that links it) run with the filter before it counts.
+  Clear a leftover where it is found instead of masking its pattern for the block: a mask also
+  hides a copy the code writes there later (a /vreview pass of the fix found that one).
   Missed on the same round: the sign test failed about one run in four
   under `-autofree` on Windows, from the hash the test itself had computed.
   *Whole suite:* a planted bug survives only when every test that reaches the line passes, not the
