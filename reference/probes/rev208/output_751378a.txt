@@ -1,0 +1,29 @@
+detector of tree 751378a (uncommitted when the /vreview pass ran), built and run 2026-12-24 on macOS arm64
+== apostrophe: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== middle: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== other: exit 0
+  [1] line 1: RFC 9846 ¬ß6.2 | ok (heading found; the quote in the sentence is checked)
+  [2] line 4: RFC 9846 ¬ß6.2 | ok (heading found; the quote in the sentence is checked)
+  [3] line 4: quote "Error alerts are fatal and" | ok (words found; the claim itself is read by a human)
+RESULT: 3 check(s) against RFC 9846, none flagged.
+== latin1: exit 1
+V panic: substr(44, 47) out of bounds (len=45) s=cafÈ ÈÈÈÈ RFC 9846 section 6.2 ‚Äúkey‚Äù ˇ˛˝.
+string.substr_panic()
+
+the fixtures of this tree on that detector (v tests/run_fixtures.vsh detect_cited_sections):
+  [FAIL] detect_cited_sections/known_bad/mark_latin1_default_base [v]: the detector panicked; output did not match /RESULT: 1 citation\(s\) in new sentences/
+  [FAIL] detect_cited_sections/known_bad/rfc_mark_apostrophe [v]: exit 0, expected 1; output did not match /line 1: .*not checked: not read: a quote mark other 
+  [FAIL] detect_cited_sections/known_bad/rfc_mark_latin1 [v]: the detector panicked; output did not match /RESULT: 0 of 2 check\(s\) against RFC 9846 flagged, 2
+  [FAIL] detect_cited_sections/known_bad/rfc_mark_middle_sentence [v]: exit 0, expected 1; output did not match /not checked: not read: a quote mark other than/
+  [FAIL] detect_cited_sections/known_bad/rfc_mark_short_no_cite [v]: exit 0, expected 1; output did not match /line 1: .*not checked: not read: a quote mark oth
+  [FAIL] detect_cited_sections/known_bad/rfc_mark_two_sentences [v]: exit 0, expected 1; output did not match /line 1: "Then ‚Äútwo‚Äù\." \| not checked: not re
+  [FAIL] detect_cited_sections/known_bad/rfc_number_key_document [v]: output did not match /not checked: not read: section number 9\.9/
+  [FAIL] detect_cited_sections/known_bad/rfc_number_key_nearest [v]: output did not match /line 1: "Section 6\.2 and 9\.9 are here\." \| not checked: not read/
+  [FAIL] detect_cited_sections/known_bad/rfc_ok_other_comment [v]: exit 0, expected 1; output did not match /line 1: RFC 9846 ¬ß6\.2 \| not checked: no claim ve
+  [FAIL] detect_cited_sections/known_bad/rfc_ok_other_sentence [v]: exit 0, expected 1; output did not match /line 1: RFC 9846 ¬ß6\.2 \| not checked: no claim v
+  [FAIL] detect_cited_sections/known_bad/rfc_pin_marks [v]: output did not match /RESULT: 0 of 14 check\(s\) against RFC 9846 flagged, 9 not checked\./
+  [FAIL] detect_cited_sections/known_bad/rfc_pin_single_pair [v]: output did not match /line 7: ".*" \| not checked: not read: a quote mark other than "/
+  [FAIL] detect_cited_sections/known_bad/rfc_pin_unread_label [v]: output did not match /line 11: "An open ‚Äú mark\." \| not checked: not read: a quote mark ot
+=== fixtures: 238 passed, 13 failed, 0 skipped ===

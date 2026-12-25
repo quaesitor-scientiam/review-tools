@@ -1,0 +1,15 @@
+Request for Comments: 9846
+
+6.  Error Alerts
+
+   Alerts are sent here.
+
+6.1.  Closure Alerts
+
+   The closure alert ends a connection cleanly and politely.
+
+6.2.  Error Alerts Proper
+
+   Error alerts are fatal and use the pre-
+   shared key or the ML-KEM-
+   768 group.

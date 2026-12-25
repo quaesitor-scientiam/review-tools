@@ -1,0 +1,21 @@
+# rev 204 claims
+
+`run.vsh` builds the detector of rev 203 (commit `a25934e`), the same with `.all_before(' ')` taken
+out of its name line, and the detector after the round, and runs each on the fixtures that show a
+finding (macOS arm64). Output: `output_run.txt`. `mutants.vsh` plants the 50 wrong versions of
+`mutants.tsv` in a scratch tree and runs the fixtures of the detector there (`output_mutants.txt`):
+the unchanged detector passes 125, every one of the 50 fails at least one fixture. The whole suite
+(`v tests/run_fixtures.vsh`): 471 passed, 0 failed. `output_workflow_excerpts.txt` holds the
+confirmed list of the adversarial round as the workflow returned it.
+
+| Claim (where) | Stands | Output line |
+| --- | --- | --- |
+| `RFC 9846 section 6.1: zebra quokka numbers.` printed ok on rev 203 and is flagged now (corpus, SKILL.md) | yes | `output_run.txt`, `rfc_colon_form_bad`: old exit 0 `ok (words found; ...)`, new exit 1 `FLAG` |
+| A cite of another RFC printed `RESULT: 0 check(s) against RFC 9846, none flagged.` on rev 203 (corpus) | yes | `output_run.txt`, `rfc_cite_other_rfc_not_checked`: old exit 0; new exit 1 `not checked: cites RFC 9001, the file is RFC 9846` |
+| An odd number of quote marks made the prose a quote on rev 203 (corpus) | yes | `output_run.txt`, `rfc_odd_quote_marks_not_checked`: old `quote "disk. RFC 9846 section 6.1:" \| FLAG` |
+| Without `.all_before(' ')` every cite is dropped and the run reports 0 checks (corpus) | yes | `output_run.txt`, `rfc_header_spaces_after_number`, third block |
+| The round confirmed 14 of 14 candidates, 13 by 3 of 3 refuters and one by 2 of 3 (corpus, page) | yes | `output_workflow_excerpts.txt`, `votes KKK` 13 times and `votes KRK` once |
+| Each of the 50 planted wrong versions fails a fixture | yes | `output_mutants.txt`, 50 lines `KILLED` |
+
+This folder was `reference/probes/rev196`. The branch's revs moved up by 8 because `main` took revs of its own; the
+recorded output files were not edited and keep the old numbers and paths.

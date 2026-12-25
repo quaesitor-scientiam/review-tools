@@ -1,0 +1,9 @@
+Request for Comments: 9846
+
+6.1.  Closure Alerts
+
+   Here the closure alert ends a connection.
+
+6.2.  Error Alerts
+
+   Here too the closure alert ends a connection.
