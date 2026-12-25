@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 208 probe: inputs that detect_cited_sections --rfc of the old commit exits 0 on, run on the
+// rev 201 probe: inputs that detect_cited_sections --rfc of the old commit exits 0 on, run on the
 // old detector and the one in this checkout, and the first version rule run on what it dropped.
 //
 // trace: input `block` is a block comment whose quote stands on a line without a leading `*`. The
@@ -9,7 +9,7 @@
 // controls: known-pass = `clean` (a true cite) exits 0 on both builds; known-fail = `plain` (a
 // false quote on one `//` line) exits 1 on both builds.
 //
-// Usage: v run run.vsh [--old 09d3c1b]
+// Usage: v run f_run.vsh [--old 09d3c1b]
 import os
 import flag
 
@@ -93,7 +93,7 @@ old := fp.string('old', 0, '09d3c1b', 'commit of the old detector')
 fp.finalize()!
 root := os.dir(os.dir(os.dir(os.dir(os.real_path(@FILE)))))
 rel := 'detectors/detect_cited_sections.v'
-tmp := os.join_path(os.vtmp_dir(), 'rev208_probe_${os.getpid()}')
+tmp := os.join_path(os.vtmp_dir(), 'rev201_probe_${os.getpid()}')
 os.mkdir_all(tmp)!
 os.write_file(os.join_path(tmp, 'rfc.txt'), rfc_text)!
 new_src := os.read_file(os.join_path(root, rel))!
@@ -127,7 +127,7 @@ for i, shape in version_shapes {
 		println('== "${shape}" ${name}: ${run(os.join_path(tmp, '${name}_bin'), tmp, file)}')
 	}
 }
-// A plugin root quoted with backslashes, as the line of the rev 203 bullet had it.
+// A plugin root quoted with backslashes, as the line of the rev 201 bullet had it.
 println('== backslash quotes reach the program: ' +
 	must(['bash', '-c', r'printf %s \"/plugin\"/detectors/x.v']))
 os.rmdir_all(tmp)!

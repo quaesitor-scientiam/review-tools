@@ -1,20 +1,20 @@
 #!/usr/bin/env -S v
 
-// rev 203 probe: runs `detect_cited_sections --rfc` on the test file of a vlang/v commit.
+// rev 201 probe: runs `detect_cited_sections --rfc` on the test file of a vlang/v commit.
 //
 // trace: head file = `git show <head>:<path>`, base file = `git show <base>:<path>`; the detector
 // runs as `v run detectors/detect_cited_sections.v --rfc <rfc> <head file> <base file>`. In the
 // recorded run (head 73a48df3b4, base 18d83f6eea) line 1672 of the head file reads "RFC 9846 section
 // 6.2 gives each alert a number", the claim word `number` is not in section 6.2, so the run flags it
 // and exits 1. The same file with the two comment lines replaced by the corrected wording ("section 6
-// gives each alert its value in the AlertDescription enum") has no FLAG line. Since rev 203 round 1
+// gives each alert its value in the AlertDescription enum") has no FLAG line. Since rev 201 round 1
 // the detector also prints a `not checked:` line for each cite of another RFC and exits 1 for it, so
 // the controls count the FLAG lines, not the exit code.
 // controls: known-fail = the head file as committed (1 FLAG line, the line 1672 comment);
 // known-pass = the corrected copy (0 FLAG lines, line 1672 ok); the base file alone as the target has
 // no citation of section 6.2 and 0 FLAG lines.
 //
-// Usage: v run run.vsh [--vlang <checkout>] [--rfc <rfc9846.txt>] [--out <folder>]
+// Usage: v run a_run.vsh [--vlang <checkout>] [--rfc <rfc9846.txt>] [--out <folder>]
 import os
 import flag
 
@@ -62,9 +62,9 @@ fn main() {
 	detector := os.join_path(os.dir(os.dir(os.dir(os.dir(@FILE)))), 'detectors', 'detect_cited_sections.v')
 	head := show(vlang, head_commit)
 	base_text := show(vlang, base_commit)
-	head_file := os.join_path(out_dir, 'rev203_head.v')
-	base_file := os.join_path(out_dir, 'rev203_base.v')
-	fixed_file := os.join_path(out_dir, 'rev203_fixed.v')
+	head_file := os.join_path(out_dir, 'rev201_head.v')
+	base_file := os.join_path(out_dir, 'rev201_base.v')
+	fixed_file := os.join_path(out_dir, 'rev201_fixed.v')
 	os.write_file(head_file, head)!
 	os.write_file(base_file, base_text)!
 	mut lines := head.split_into_lines()

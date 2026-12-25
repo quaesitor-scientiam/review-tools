@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 207 probe: two survivors that blind pass 4 called "equivalent by reading", run as mutants of
+// rev 201 probe: two survivors that blind pass 4 called "equivalent by reading", run as mutants of
 // the detector at commit a25934e against an input built to tell each from the original.
 //
 // trace: mutant `no_bang` removes the character `!` from the sentence-end test of
@@ -14,7 +14,7 @@
 // controls: known-pass = the unmutated build on the first input prints `[1] ... §6.1 | ok` and
 // exits 1 for the flagged 6.2 row; known-fail = each mutant prints a different row set from it.
 //
-// Usage: v run run.vsh [--commit a25934e]
+// Usage: v run e_run.vsh [--commit a25934e]
 import os
 import flag
 
@@ -51,7 +51,7 @@ fn run(exe string, rfc string, file string) {
 fn main() {
 	mut fp := flag.new_flag_parser(os.args)
 	commit := fp.string('commit', 0, 'a25934e', 'commit of the detector')
-	work := os.join_path(os.temp_dir(), 'rev207_probe_${os.getpid()}')
+	work := os.join_path(os.temp_dir(), 'rev201_probe_${os.getpid()}')
 	os.mkdir_all(work)!
 	defer {
 		os.rmdir_all(work) or {}

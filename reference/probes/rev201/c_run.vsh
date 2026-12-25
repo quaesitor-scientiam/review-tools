@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 205 probe: the forms a real RFC text holds that the rev 203 detector (commit a25934e) did not
+// rev 201 probe: the forms a real RFC text holds that the rev 201 detector (commit a25934e) did not
 // handle, listed from the text with the commands of the rule, then the old and the current
 // detector on the fixtures of three of them.
 //
@@ -14,7 +14,7 @@
 // 0 on both detectors; known-fail = the old detector exits 1 on `rfc_hyphen_quote_good`, which is
 // a known_good fixture, so the row shows the old build failing where the current one passes.
 //
-// Usage: v run run.vsh [--rfc <rfc text>] [--old-commit a25934e] [--out <folder>]
+// Usage: v run c_run.vsh [--rfc <rfc text>] [--old-commit a25934e] [--out <folder>]
 import os
 import flag
 

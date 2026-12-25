@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 206 probe: the pair of ids `6.1` and `6.10` run through the detector with the text of a
+// rev 201 probe: the pair of ids `6.1` and `6.10` run through the detector with the text of a
 // small RFC (the fixture rfc_prefix_number_bad: it has heading 6.10 and no heading 6.1), and the
 // fixtures named for a prefix at commit a25934e and now.
 //
@@ -10,7 +10,7 @@
 // it prints ok (exit 0). `section 6.1 and 6.2` prints one row, for 6.1 only.
 // controls: known-pass = the 6.10 comment exits 0; known-fail = the 6.1 comment exits 1.
 //
-// Usage: v run run.vsh [--rfc <rfc text>] [--old-commit a25934e]
+// Usage: v run d_run.vsh [--rfc <rfc text>] [--old-commit a25934e]
 import os
 import flag
 
@@ -24,7 +24,7 @@ fn main() {
 	mut fp := flag.new_flag_parser(os.args)
 	rfc := fp.string('rfc', 0, 'tests/detect_cited_sections/known_bad/rfc_prefix_number_bad/rfc.txt', 'text of the small RFC')
 	old_commit := fp.string('old-commit', 0, 'a25934e', 'commit whose fixtures are listed')
-	work := os.join_path(os.temp_dir(), 'rev206_probe_${os.getpid()}')
+	work := os.join_path(os.temp_dir(), 'rev201_probe_${os.getpid()}')
 	os.mkdir_all(work)!
 	defer {
 		os.rmdir_all(work) or {}

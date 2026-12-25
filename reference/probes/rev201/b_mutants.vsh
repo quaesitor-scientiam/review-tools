@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 204 probe: plants each wrong version of `detect_cited_sections.v` listed in `mutants.tsv`
+// rev 201 probe: plants each wrong version of `detect_cited_sections.v` listed in `b_mutants.tsv`
 // (name, a tab, a `perl -0pi -e` expression) in a scratch copy of the tree and runs the fixtures
 // of the detector there. A mutant is KILLED when at least one fixture fails.
 //
@@ -10,7 +10,7 @@
 // controls: known-pass = the unchanged detector (row `pristine`) prints 0 failed; known-fail = the row
 // `exit_unchecked` prints failures. A row whose expression changes nothing prints NO CHANGE.
 //
-// Usage: v run mutants.vsh [--out <folder>]
+// Usage: v run b_mutants.vsh [--out <folder>]
 import os
 import flag
 
@@ -29,7 +29,7 @@ fn main() {
 	}
 	here := os.dir(@FILE)
 	root := os.dir(os.dir(os.dir(here)))
-	tree := os.join_path(out_dir, 'rev204_mutant_tree')
+	tree := os.join_path(out_dir, 'rev201_mutant_tree')
 	os.rmdir_all(tree) or {}
 	os.mkdir_all(os.join_path(tree, 'tests'))!
 	os.mkdir_all(os.join_path(tree, 'detectors'))!
@@ -39,7 +39,7 @@ fn main() {
 	pristine := os.read_file(os.join_path(root, 'detectors', 'detect_cited_sections.v'))!
 	target := os.join_path(tree, 'detectors', 'detect_cited_sections.v')
 	mut rows := ['pristine\t-']
-	rows << os.read_lines(os.join_path(here, 'mutants.tsv'))!
+	rows << os.read_lines(os.join_path(here, 'b_mutants.tsv'))!
 	os.chdir(tree)!
 	for row in rows {
 		if row == '' {

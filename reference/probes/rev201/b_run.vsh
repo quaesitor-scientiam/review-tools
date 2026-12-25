@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 204 probe: the detector of rev 203 (commit a25934e) and the detector after the adversarial
+// rev 201 probe: the detector of rev 201 (commit a25934e) and the detector after the adversarial
 // round, on the fixtures that show each finding.
 //
 // trace: for the fixture `rfc_colon_form_bad` (sample `// RFC 9846 section 6.2: zebra quokka
@@ -14,7 +14,7 @@
 // controls: known-pass = the fixture `rfc_cite_forms_good` (every form of a cite with true words)
 // exits 0 on both detectors; known-fail = `rfc_colon_form_bad` exits 0 on the old and 1 on the new.
 //
-// Usage: v run run.vsh [--old-commit a25934e] [--out <folder>]
+// Usage: v run b_run.vsh [--old-commit a25934e] [--out <folder>]
 import os
 import flag
 
