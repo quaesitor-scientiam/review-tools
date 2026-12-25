@@ -258,8 +258,13 @@ os.mkdir_all(t.home) or { panic(err) }
 os.mkdir_all(t.work + '/not a repo') or { panic(err) }
 
 // The plugin: a clone of this repository at its last commit, with a branch that has an upstream.
+// `%h` is held at 12 characters here, so a hash a case reads is the one the gate prints. git's
+// default length follows the number of objects it counts in the packs. That can change between
+// two reads while a commit's background maintenance repacks, and with a multi-pack-index git
+// 2.52 and 2.54 count one repository differently. The shell here can run another git than the
+// gate does.
 t.plugin = t.work + '/plugin'
-t.must(t.work, 'git clone -q "\$1" plugin && cd plugin && git config user.email t@example.com && git config user.name t && git config core.autocrlf false && git config commit.gpgsign false && git update-ref refs/remotes/origin/base HEAD && git checkout -q -B t && git branch -q --set-upstream-to=origin/base',
+t.must(t.work, 'git clone -q "\$1" plugin && cd plugin && git config user.email t@example.com && git config user.name t && git config core.autocrlf false && git config commit.gpgsign false && git config core.abbrev 12 && git update-ref refs/remotes/origin/base HEAD && git checkout -q -B t && git branch -q --set-upstream-to=origin/base',
 	root)
 os.mkdir_all(t.plugin + '/bin') or { panic(err) }
 os.cp(gate_bin, t.plugin + '/bin/require_code_review.exe') or { panic(err) }
@@ -679,6 +684,7 @@ t.expect('y_skills_folder_in_another_repo', 'allow', a, 'git commit -m x')
 os.rmdir_all(a + '/skills') or { panic(err) }
 t.must(t.plugin, 'git commit -q --allow-empty -m "subject that fixes" -m "vlang/v#77 is where it came from"')
 short := t.must(t.plugin, 'git log -1 --format=%h')
+t.check('x_hash_is_read_at_the_held_width', short.len == 12, 'got ${short}')
 t.expect('x_unpushed_commit', 'deny', t.plugin, 'git push', 'closing keyword', 'commit ${short}: "fixes vlang/v#77"')
 t.expect('y_commit_does_not_read_the_log', 'allow', t.plugin, 'git commit --allow-empty -m plain')
 t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
