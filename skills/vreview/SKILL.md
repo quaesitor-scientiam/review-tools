@@ -4542,13 +4542,28 @@ adds or changes:
   *Leftovers:* a block can hold a secret from memory the test released before the search began
   (a test's own unwiped temporaries), and a mode that reuses memory (`-autofree`, `-ownership`)
   hands it to the code under test. Run each new test of each mode many times (50 or more) and read
-  every failure: does the block hold the pattern when it is allocated? A search counts only what
-  the code under test wrote, and a filter for leftovers keeps counting memory that was released
-  while the search ran: a test can free a copy and then make another in the same place, and the
-  shared helper's other tests (every file that links it) run with the filter before it counts.
-  Clear a leftover where it is found instead of masking its pattern for the block: a mask also
-  hides a copy the code writes there later (a /vreview pass of the fix found that one).
-  Missed on the same round: the sign test failed about one run in four
+  every failure: does the block hold the pattern when it is allocated? Remove the cause, not the
+  count: the test keeps its expected secrets on the stack or in memory it never releases before the
+  search ends, and wipes every other copy it makes. A filter in the helper that clears or masks
+  leftovers was patched in rounds 1 and 2 of the same branch and then hid a real copy: a buffer
+  allocated before the search and freed unwiped by the code under test was cleared when reused.
+  *A search helper's own state (rev 200):* list each field with the call that clears it; a field
+  that one search fills and only a full reset clears carries one search's facts into the next. A
+  control for a list (kept blocks, patterns) puts its target between two other entries, so a helper
+  that handles only the first entry, or reads every entry at one offset, fails it. Missed on the
+  same branch (adversarial round 2), with a whole-block decision from a partial overlap.
+  *Slicing a fixed array copies it (rev 200).* `a[..]` on a `[N]u8` that holds a secret makes a heap
+  copy nobody wipes, in the library (`Scalar.bytes`, `Scalar.equal`) and in the test. Grep the
+  changed and the called code for `[..]` on fixed arrays, and read the generated C for
+  `new_array_from_c_array`. A comment that says where a secret lives ("on the stack") is checked
+  in the generated C too: V `memdup`s a local whose field address is taken. A pass under
+  `-ownership` does not show that a test reuses no moved value: the check misses a move of an
+  array that a function declared below its caller returns, serially too, and the parallel build
+  checks functions in another order, so one test file passed there and failed with
+  `-no-parallel` (Windows and Linux). Run both `-ownership` and `-ownership -no-parallel`, and
+  read each value passed by value before the test reads or wipes it again. Missed on the same
+  branch (adversarial round 3).
+  Missed on the same round as the leftovers: the sign test failed about one run in four
   under `-autofree` on Windows, from the hash the test itself had computed.
   *Whole suite:* a planted bug survives only when every test that reaches the line passes, not the
   one test file beside it. Run the tests of the callers too before the survivor is called a gap.
