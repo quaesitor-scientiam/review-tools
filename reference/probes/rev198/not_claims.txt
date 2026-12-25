@@ -1,0 +1,9 @@
+`unsafe { &m[k] }`	code being described, not a value
+`begin_fn_entry`	function name
+`fn main`	keyword
+35369	issue number
+`map__get_check`	function name
+`map__get`	function name
+`#include`	directive
+`m[k]`	code being described
+`&m[k]`	code being described

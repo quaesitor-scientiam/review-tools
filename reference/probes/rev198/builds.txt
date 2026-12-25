@@ -1,0 +1,2 @@
+round 1: upstream 7aeee011 with and without the fix
+round 2: upstream e914f3a6 with and without the fix; vorder and vpart built from the fixed tree with one line changed each (r6/probe196.sh in the session scratchpad: `if false &&` on the map__get branch of make_map_entry_address; an early return for every top-level part after the first in append_transformed_top_level_stmts)
