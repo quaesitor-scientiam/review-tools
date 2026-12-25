@@ -733,6 +733,46 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    gave nothing when it was the root. The probe printed 0 rows for it until the two looks
    were one marker.
 
+   **A fix that holds "in every function" lists every producer of a function body (rev
+   197).** When a diff hangs state or a step on the start or end of a function body (a
+   declaration at entry, a cleanup at return, a scope that a nested function must not share),
+   the sites are not the functions you wrote tests for. They are every place in the tool that
+   produces a body, and that list comes from the code: the callers of the function that builds
+   or lowers a body, and every place that lowers statements with no function around them.
+   Name the second kind in the artifact: top-level statements of a script or a file with no
+   `fn main` (the implicit main), constant and global initializers, struct field defaults,
+   `init` and test functions, function literals and generic instances. Each gets a row with
+   the line that gives it the new step, or a run (base and head) that shows it needs none.
+   Missed on vlang/v#35369 (adversarial round 1, 2026-12-24, 3 of 3 refuters): the default of
+   a missing key was moved to function entry for functions, function literals and
+   initializers, and top-level statements still lowered it the old way: two missing keys written
+   11 and 22 read back as `22 140721681827680` under `-prod`, and ASan reported
+   stack-use-after-scope.
+   The pass's parity table compared the producers it knew; none listed the statements outside
+   any function.
+   **A producer that runs more than once for one body is a row per run (rev 197).** Where the
+   tool lowers one body in parts (top-level statements cut into chunks by a directive or a
+   declaration between them, a body lowered once per comptime branch), the fixture holds two
+   parts, and a value taken in the first is used in the second. Missed on vlang/v#35369
+   (adversarial round 2, 2026-12-24): the script fixture was one chunk, and a version that gave
+   only the first chunk its declarations passed it; with an `#include` between two statements, that
+   version read `11 140734780096768` under `-prod`, and ASan reported stack-use-after-scope.
+
+   **A lowering that moves a read out of its expression changes when it runs (rev 197).** When
+   a diff turns part of an expression into a statement placed before it (a pending statement, a
+   prelude, a temporary declared first), the moved part now runs before every operand to its
+   left. List each read the diff moves (a lookup, a load through a pointer, a call), and for each
+   run a program whose left operand changes what that read sees: it inserts the key, grows or
+   reallocates the container, or frees the object. Compare with the base lowering of the same
+   expression and with the plain form the docs describe (`m[k]` beside `&m[k]`), on every C
+   compiler CI uses, since C leaves the order of `+` operands open and a test compares with the
+   plain form, not a fixed number. Missed on vlang/v#35369 (adversarial round 2, 2026-12-24, 3 of
+   3 refuters): the fix made the address of a map entry a `map__get_check` statement before the
+   expression. `set(mut m) + *(&m['k'])`, where `set` stores 100, read the stale default, 0, and
+   with a present key a left operand that grew the map left the pointer on the old storage, which
+   also read 0, under `-prod` and ASan alike; base, whose `map__get` stayed in the expression, read
+   100 both times.
+
    **Artifact: sibling parity table.** One row per new type/function/branch
    checked against a sibling, six columns:
 

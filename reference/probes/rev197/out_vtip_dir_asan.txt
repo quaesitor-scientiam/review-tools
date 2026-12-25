@@ -1,0 +1,56 @@
+=================================================================
+==2646009==ERROR: AddressSanitizer: stack-use-after-scope on address 0x6d1f7b2f0080 at pc 0x59bf3e8d6f83 bp 0x7fff38751890 sp 0x7fff38751888
+WRITE of size 8 at 0x6d1f7b2f0080 thread T0
+    #0 0x59bf3e8d6f82 in main /mnt/s/repo/review-tools-wt/map-key-adv1/reference/probes/rev197/dir.v:7:6
+    #1 0x711f7d22a600 in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:59:16
+    #2 0x711f7d22a717 in __libc_start_main csu/../csu/libc-start.c:360:3
+    #3 0x59bf3e7df654 in _start (/mnt/s/repo/review-tools-wt/map-key-adv1/reference/probes/rev197/dir+0x45654) (BuildId: b313d0dbb1d9a0bc56f8e102b54a601c02b43963)
+
+Address 0x6d1f7b2f0080 is located in stack of thread T0 at offset 128 in frame
+    #0 0x59bf3e8d6b6f in main /mnt/s/repo/review-tools-wt/map-key-adv1/reference/probes/rev197/.dir.v3cc.2645859.213400853578200.139198921057152/src.c:5997
+
+  This frame has 9 object(s):
+    [32, 40) 'm'
+    [64, 88) '__Mk_0'
+    [128, 136) '__map_zero_1' <== Memory access at offset 128 is inside this variable
+    [160, 184) '__Mk_2'
+    [224, 232) '__map_zero_3'
+    [256, 280) 'agg.tmp'
+    [320, 392) '__j0'
+    [432, 498) '__j0_n0'
+    [544, 610) '__j0_n2'
+HINT: this may be a false positive if your program uses some custom stack unwind mechanism, swapcontext or vfork
+      (longjmp and C++ exceptions *are* supported)
+SUMMARY: AddressSanitizer: stack-use-after-scope /mnt/s/repo/review-tools-wt/map-key-adv1/reference/probes/rev197/dir.v:7:6 in main
+Shadow bytes around the buggy address:
+  0x6d1f7b2efe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x6d1f7b2efe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x6d1f7b2eff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x6d1f7b2eff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x6d1f7b2f0000: f1 f1 f1 f1 00 f2 f2 f2 f8 f8 f8 f2 f2 f2 f2 f2
+=>0x6d1f7b2f0080:[f8]f2 f2 f2 f8 f8 f8 f2 f2 f2 f2 f2 f8 f2 f2 f2
+  0x6d1f7b2f0100: 00 00 00 f2 f2 f2 f2 f2 f8 f8 f8 f8 f8 f8 f8 f8
+  0x6d1f7b2f0180: f8 f2 f2 f2 f2 f2 f8 f8 f8 f8 f8 f8 f8 f8 f8 f2
+  0x6d1f7b2f0200: f2 f2 f2 f2 f8 f8 f8 f8 f8 f8 f8 f8 f8 f3 f3 f3
+  0x6d1f7b2f0280: f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3
+  0x6d1f7b2f0300: f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==2646009==ABORTING
