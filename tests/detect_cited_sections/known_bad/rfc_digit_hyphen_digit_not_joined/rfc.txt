@@ -1,0 +1,6 @@
+Request for Comments: 9846
+
+6.  Alert Protocol
+
+   One of the legal alerts is sent on the pages 3-
+   4 of the list.

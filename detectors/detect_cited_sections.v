@@ -398,6 +398,17 @@ fn v_comments(src string) []Span {
 	return spans
 }
 
+// is_digit_separator reports whether the `'` at `at` of C source stands inside a number, as in
+// `1'000`: the word it is part of starts with a digit. `u8'a'` starts with a
+// letter, so its `'` opens a literal.
+fn is_digit_separator(src string, at int) bool {
+	mut from := at
+	for from > 0 && (is_word_byte(src[from - 1]) || src[from - 1] == `'`) {
+		from--
+	}
+	return src[from].is_digit()
+}
+
 // c_comments gives the comments of C source. A quote mark opens a literal that ends at the same
 // mark or at the end of the line.
 fn c_comments(src string) []Span {
@@ -414,6 +425,8 @@ fn c_comments(src string) []Span {
 			if c == quote || c == `\n` {
 				quote = 0
 			}
+		} else if c == `'` && is_digit_separator(src, i) {
+			// Nothing opens.
 		} else if c == `"` || c == `'` {
 			quote = c
 		} else if stands_at(src, i, '//') {
@@ -559,7 +572,9 @@ fn number_spot(text string, at int) ?int {
 		return none
 	}
 	mut i := at
-	if text[i].is_capital() && i + 2 < text.len && text[i + 1] == `.` && text[i + 2].is_digit() {
+	lettered := text[i].is_capital() && i + 2 < text.len && text[i + 1] == `.`
+		&& text[i + 2].is_digit()
+	if lettered {
 		i += 2
 	}
 	if !text[i].is_digit() {
@@ -568,6 +583,10 @@ fn number_spot(text string, at int) ?int {
 	for i < text.len && (text[i].is_digit()
 		|| (text[i] == `.` && i + 1 < text.len && text[i + 1].is_digit())) {
 		i++
+	}
+	// A part of three digits or more behind a letter makes it a name (`X.509`), not a section.
+	if lettered && text[at + 2..i].split('.').any(it.len >= 3) {
+		return none
 	}
 	return i
 }
@@ -816,8 +835,7 @@ fn unread_of(units []Unit) []Unread {
 // verb; a quote in `"` under four words in a sentence that cites no section; text in apostrophes
 // or backticks, U+2019 included; a quote in code on a line that cites no section, which in a
 // `.sh` or `.yml` file takes in a trailing `#` comment. In a `.c` or `.h` file a `//` comment
-// that a `\` carries to the next line is not followed, so that line is read as code, and a `'`
-// digit separator opens a literal.
+// that a `\` carries to the next line is not followed, so that line is read as code.
 // A file that is none of V, C and text (`.md`, or `--prose`) gets one line `not checked: no comment
 // reader for ...`, so its run never exits 0: which of its lines are comments is a guess.
 // In `.v` and `.vsh` files the comments are found by V's scanner, and in `.c` and `.h` files by
@@ -947,6 +965,23 @@ fn load_rfc(path string) ?Rfc {
 	return Rfc{rfc_name_of(lines), lines, headings}
 }
 
+// joined_lines gives the lines of an RFC as one text. A line that ends in a letter and a hyphen
+// is put against a digit that starts the next one (`pre-` and `1.3` read `pre-1.3`). Inside a line
+// `level- 1` stays two words.
+fn joined_lines(lines []string) string {
+	mut out := []u8{}
+	for line in lines {
+		next := line.trim_space()
+		glued := out.len > 1 && out.last() == `-` && out[out.len - 2].is_letter() && next != ''
+			&& next[0].is_digit()
+		if !glued {
+			out << ` `
+		}
+		out << next.bytes()
+	}
+	return out.bytestr()
+}
+
 // normalize collapses every run of white space to one space and joins a hyphen that ends a line
 // to the next word (`pre-` and `shared` read `pre-shared`): an RFC text breaks lines at hyphens.
 fn normalize(text string) string {
@@ -976,7 +1011,7 @@ fn (r Rfc) section_text(number string) ?string {
 				break
 			}
 		}
-		return normalize(r.lines[h.line..stop].join(' '))
+		return normalize(joined_lines(r.lines[h.line..stop]))
 	}
 	return none
 }
@@ -1214,6 +1249,23 @@ fn quote_items_of(unit Unit) []QuoteItem {
 	return out
 }
 
+// unwrapped gives `text[from..to]`, where `owner` holds the line of each byte, without the spaces
+// a line break left between `pre-` and `1.3`, as `joined_lines` reads an RFC.
+fn unwrapped(text string, owner []int, from int, to int) string {
+	mut out := []u8{cap: to - from}
+	mut i := from
+	for i < to {
+		out << text[i]
+		// The closing quote mark at `to` is neither a space nor a digit.
+		if text[i] == `-` && text[i - 1].is_letter() && text[i + 1] == ` ` && text[i + 2].is_digit()
+			&& owner[i + 2] != owner[i] {
+			i++
+		}
+		i++
+	}
+	return out.bytestr()
+}
+
 // paired_quotes pairs the double quotes of `text` in order and gives each pair of four or more
 // words, and each shorter one in a sentence that cites a section, to be reported as not checked.
 // With `literal` empty the text is a comment: an odd number of quote marks makes the pairs
@@ -1242,7 +1294,7 @@ fn paired_quotes(text string, owner []int, literal string, offset int) []QuoteIt
 			open = i
 			continue
 		}
-		quote := normalize(text[open + 1..i])
+		quote := normalize(unwrapped(text, owner, open + 1, i))
 		words := quote.fields().len
 		if words > 0 {
 			mut first := 0
@@ -1379,7 +1431,7 @@ fn rfc_verdicts(r Rfc, units []Unit, old map[string]bool) []Verdict {
 			note: 'not checked: ${reason}'
 		}
 	}
-	whole := normalize(r.lines.join(' '))
+	whole := normalize(joined_lines(r.lines))
 	for item in items.filter(it.key() !in old) {
 		out << check_quote(r, whole, item)
 	}

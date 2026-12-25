@@ -1,0 +1,7 @@
+Request for Comments: 9846
+
+6.  Alert Protocol
+
+   One of the legal alerts is sent here with a list of
+   4 items and with the client-
+   (and server) side of it.
