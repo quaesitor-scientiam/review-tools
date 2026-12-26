@@ -15,7 +15,11 @@
 //     plain one, so there a marker written by the pipeline does not match; one from `--mark` does.
 // hooks/build_trace.vsh builds it to bin/require_code_review.exe (that name on every system) at
 // session start, and hooks.json names that file and no shell, on the Bash and PowerShell tools.
-// It reads the tool payload on stdin, prints a deny decision or nothing, and exits 0. When the
+// It reads the tool payload on stdin, prints a deny decision or nothing, and exits 0. From the
+// moment it knows the command is a commit or a push, an early end of the program also denies:
+// on Windows V ends it with exit 1 when a program cannot be started, and Claude Code then runs
+// the command (see cut_short). Not covered: a crash that skips the C exit handlers, a killed
+// gate, and the time limit in hooks.json. When the
 // binary is missing, Claude Code warns that a hook gave no usable answer and runs the command, so
 // commits are not gated (run 2026-11-28, with a hook that names a missing file). The build script
 // says so when a build fails; with no `v` on PATH the build script cannot start either.
@@ -43,9 +47,9 @@
 //      tell. git's word that a folder is in no repository, that a branch has no commit yet, or
 //      that it has no upstream (no_upstream_words) is an answer; with no upstream, check 3 reads
 //      the command itself. Not covered: on Windows `git --exec-path`, which leads to
-//      cygpath for a path such as `/tmp/x` (when it fails, the path is read as written), and the
-//      calls of the reference check (hooks/check_reference.vsh), where a diff git cannot make
-//      reads as an empty one.
+//      cygpath for a path such as `/tmp/x` (when it fails, the path is read as written; when it
+//      cannot be started, the gate ends and denies), and a
+//      call that succeeds and prints nothing where empty is a normal answer.
 //   3. In the review-tools repository itself: no closing keyword (close, fix, resolve and their
 //      -s, -d, -es, -ed forms) before an issue or PR reference, in the command and, for a push,
 //      in each unpushed commit message. GitHub would close that PR.
@@ -86,9 +90,23 @@ fn main() {
 	if reason != '' {
 		println('{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":${json2.encode(reason)}}}')
 	}
+	// Past the exit handler that gate registers: the answer above is the whole answer.
+	C.fflush(C.stdout)
+	C._exit(0)
 }
 
-// Out is what a program left: its exit code (-1 when it could not be started), its stdout and
+fn C._exit(code int)
+
+// cut_short is the exit handler of a gate that was ended before it answered. It denies with a
+// fixed text and allocates nothing, since a lack of memory is one cause of such an end.
+fn cut_short() {
+	C.fputs(c'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Blocked by require_code_review: the gate ended before it could decide whether this commit or push may go through. A program it needs may not have started. Retry. If it is denied again, check that git, and the v or vnew at the root of the checkout, start."}}\n',
+		C.stdout)
+	C.fflush(C.stdout)
+	C._exit(0)
+}
+
+// Out is what a program left: its exit code (-1 when it is not on PATH), its stdout and
 // its stderr.
 struct Out {
 	code int
@@ -165,6 +183,15 @@ fn ask(dir string, args []string) !string {
 		return no_answer(dir, args, o)
 	}
 	return o.text
+}
+
+// ask_path is ask for a call whose true answer is never empty, a folder of the repository.
+fn ask_path(dir string, args []string) !string {
+	path := ask(dir, args)!
+	if path == '' {
+		return error('`git ${args.join(' ')}` in ${dir} succeeded and printed nothing')
+	}
+	return path
 }
 
 // inside_work_tree returns what `git rev-parse --is-inside-work-tree` prints in `dir`, or 'none'
@@ -276,11 +303,15 @@ fn mark(dir string) int {
 }
 
 // gate returns the reason the call in `payload` is denied, or '' when it is allowed.
-// `plugin_root` is the folder that holds hooks/, skills/ and reference/.
+// `plugin_root` is the folder that holds hooks/, skills/ and reference/. For a commit or a push
+// it registers cut_short, which stays registered after it returns.
 fn gate(payload string, plugin_root string) string {
 	text := unescape(payload)
 	if !runs_git(text, ['commit', 'push']) {
 		return ''
+	}
+	at_exit(cut_short) or {
+		return 'Blocked by require_code_review: cannot watch for an early end of the gate: ${err.msg()}'
 	}
 	return gate_checks(payload, text, plugin_root) or {
 		'Blocked by require_code_review: cannot tell whether this commit or push may go through, since git did not answer: ${err.msg()}\nRetry. If it is denied again, run that git command by hand to see why.'
@@ -298,14 +329,8 @@ fn gate_checks(payload string, text string, plugin_root string) !string {
 	if inside != 'true' {
 		return 'Blocked by require_code_review: ${target} is in a git repository but has no work tree (a .git folder, a folder below one, or a bare repository). git push works from there, but there is no diff to check, so the gate cannot pass it. Run the commit or push from the work tree.'
 	}
-	repo_root := ask(target, ['rev-parse', '--show-toplevel'])!
-	if repo_root == '' {
-		return ''
-	}
-	git_dir := ask(target, ['rev-parse', '--absolute-git-dir'])!
-	if git_dir == '' {
-		return ''
-	}
+	repo_root := ask_path(target, ['rev-parse', '--show-toplevel'])!
+	git_dir := ask_path(target, ['rev-parse', '--absolute-git-dir'])!
 	plugin_is_git := inside_work_tree(plugin_root)! != 'none'
 	same_repo := is_same_repo(plugin_root, repo_root, plugin_is_git)!
 	if same_repo {
@@ -642,9 +667,9 @@ fn msys_tool(name string) string {
 fn is_same_repo(plugin_root string, repo_root string, plugin_is_git bool) !bool {
 	if plugin_is_git {
 		args := ['rev-parse', '--path-format=absolute', '--git-common-dir']
-		a := ask(plugin_root, args)!
-		b := ask(repo_root, args)!
-		if a != '' && a == b {
+		a := ask_path(plugin_root, args)!
+		b := ask_path(repo_root, args)!
+		if a == b {
 			return true
 		}
 	}
@@ -760,13 +785,14 @@ fn reference_end(s string, e int) int {
 }
 
 // closing_keyword_hits returns one line per closing keyword before a reference: for a push with
-// an upstream, in each unpushed commit message of `repo_root`; when those have none, in the
-// command `text` itself.
+// an upstream and a commit, in each unpushed commit message of `repo_root`; when those have none,
+// in the command `text` itself.
 fn closing_keyword_hits(text string, repo_root string) ![]string {
 	mut hits := []string{}
 	mut unpushed := ''
 	if runs_git(text, ['push']) {
-		if has_upstream(repo_root)! {
+		// A branch with no commit has nothing unpushed, though it can have an upstream.
+		if has_upstream(repo_root)! && has_commit(repo_root)! {
 			unpushed = ask(repo_root, ['log', '--format=%h %B%x00', '@{upstream}..HEAD'])!
 		}
 	}
@@ -859,7 +885,8 @@ fn reference_problems(plugin_root string, repo_root string, rev string) string {
 		return '- the reference check is not built (no ${check.replace('\\', '/')}); build it with: v hooks/build_trace.vsh'
 	}
 	// os.exec, not os.Process: a program that cannot be started comes back as a failed result
-	// here, where os.Process ends this gate, and a gate that ends denies nothing.
+	// here, where on Windows os.Process ends this gate, and the denial then could not name what
+	// failed.
 	o := os.exec([check, repo_root, rev])
 	if o.exit_code == 0 {
 		return ''
