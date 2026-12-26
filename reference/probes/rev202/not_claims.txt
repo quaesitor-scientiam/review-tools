@@ -1,0 +1,11 @@
+arm64-sum-match-array-len	the vlang branch the round reviewed, a name
+30a5d4c8b0..89f74d7ee3	the reviewed commit range, stated in claims.md
+Row = [3]int	program source, alias_element/main.v
+[2]Row	program source, alias_element/main.v
+[2]Def	program source, plain_field/main.v
+size = 4	program source, caller_small/main.v
+size = 1	program source, caller_small/m/m.v
+m.size = 8	program source, caller_large/m/m.v
+width = 1	program source, own_const/main.v
+width = 3	program source, own_const/m/m.v
+canonical_name.all_before('[').all_before_last('.')	vlang source at 89f74d7ee3, builder.v, read, not a value
