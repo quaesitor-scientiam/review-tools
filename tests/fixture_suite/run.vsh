@@ -9,8 +9,9 @@
 // The suite is copied into each scratch tree and built once there, so it reads that tree and
 // not this repository. The first two cases are controls, and the run stops when one is wrong.
 // It needs `v` and `git`, and no bash; on Linux and macOS also `mkfifo` and `sh`. The cases of the
-// runner smoke checks run on Linux and macOS only, and the case of a machine with no compiler
-// is left out where git lies in a folder that also holds `v`; each prints what it left out.
+// runner smoke checks run on Linux and macOS only (on Windows one case sees the runner's checks
+// fail in a tree with no runner), and the case of a machine with no compiler is left out where
+// git lies in a folder that also holds `v`; each prints what it left out.
 import os
 import time
 
@@ -84,19 +85,77 @@ fn put(path string, text string) {
 	}
 }
 
+// drop removes the variable `name`, given in upper case, from `env`. Windows may spell it
+// otherwise (Path), and a second entry PATH would not replace that one: the program started
+// would still read it. So every spelling is removed there.
+fn drop(mut env map[string]string, name string) {
+	for old in env.keys() {
+		if old == name || (is_windows && old.to_upper() == name) {
+			env.delete(old)
+		}
+	}
+}
+
 // env_with is this run's environment with `over` set in it and without DETECT_V, so the
 // suite takes `v` from PATH unless a case names another compiler.
 fn env_with(over map[string]string) map[string]string {
 	mut env := os.environ()
-	env.delete('DETECT_V')
-	env.delete('VERBOSE')
-	env.delete('FIXTURE_TIMEOUT')
-	env.delete('FIXTURE_WORK')
-	env.delete('FIXTURE_SMOKE_ONLY')
+	for name in ['DETECT_V', 'VERBOSE', 'FIXTURE_TIMEOUT', 'FIXTURE_WORK', 'FIXTURE_SMOKE_ONLY'] {
+		drop(mut env, name)
+	}
 	for name, value in over {
+		drop(mut env, name)
 		env[name] = value
 	}
 	return env
+}
+
+// env_names checks env_with: a variable it removes, set here first, is gone, and one given in
+// `over` is there once. Only Windows reads two spellings of a name as one, so there the
+// variables are set in lower case. It leaves them set, so it runs last.
+fn (mut t T) env_names() {
+	spellings := if is_windows {
+		['detect_v', 'verbose', 'fixture_timeout', 'fixture_work', 'fixture_smoke_only']
+	} else {
+		['DETECT_V', 'VERBOSE', 'FIXTURE_TIMEOUT', 'FIXTURE_WORK', 'FIXTURE_SMOKE_ONLY']
+	}
+	for name in spellings {
+		// Windows keeps the spelling of a variable that is already set.
+		os.unsetenv(name)
+		os.setenv(name, 'x', true)
+	}
+	before := os.environ()
+	unset := spellings.filter(it !in before)
+	t.check('env_names has set the settings of the suite', unset.len == 0, '${unset} not set')
+	bare := env_with({})
+	kept := spellings.filter(it in bare)
+	t.check('env_with removes the settings of the suite', kept.len == 0, '${kept} left')
+	// A child can inherit two spellings of one name on Windows, which os.setenv cannot make.
+	mut twice := {
+		'FIXTURE_CASE': '1'
+		'Fixture_Case': '2'
+		'fixture_case': '3'
+	}
+	drop(mut twice, 'FIXTURE_CASE')
+	others := if is_windows { []string{} } else { ['Fixture_Case', 'fixture_case'] }
+	t.check('drop removes every spelling of a name on Windows', twice.keys() == others,
+		'${twice.keys()} left, expected ${others}')
+	os.unsetenv('Fixture_Case')
+	os.setenv('Fixture_Case', 'kept', true)
+	env := env_with({
+		'FIXTURE_NEW':  'one'
+		'FIXTURE_CASE': 'two'
+	})
+	// Exact names only: whoever runs the suite may export another spelling, which is a
+	// variable of its own on Linux and macOS.
+	got := ['FIXTURE_CASE', 'FIXTURE_NEW', 'Fixture_Case'].filter(it in env).map('${it}=${env[it]}')
+	want := if is_windows {
+		['FIXTURE_CASE=two', 'FIXTURE_NEW=one']
+	} else {
+		['FIXTURE_CASE=two', 'FIXTURE_NEW=one', 'Fixture_Case=kept']
+	}
+	t.check('env_with sets a variable without a second spelling of it on Windows', got == want,
+		'${got}, expected ${want}')
 }
 
 fn (mut t T) check(name string, ok bool, detail string) {
@@ -419,8 +478,10 @@ fn (mut t T) coverage() {
 	t.has('a detector that calls git fails', o, '  [FAIL] detect_git.v: calls git (the runner owns all git access)')
 	t.lacks('the word in a comment or in another word is no call', o, 'detect_words.v:')
 	if is_windows {
-		t.has('on Windows the smoke checks are left out and counted', o, '=== fixtures: 2 passed, 4 failed, 1 skipped ===')
+		t.has('on Windows the smoke checks are left out and counted', o, '=== fixtures: 2 passed, 5 failed, 1 skipped ===')
 		t.has('on Windows the run says the smoke checks are left out', o, '  [SKIP] runner-smoke: not run on Windows (the checks plant shell scripts and use links, a FIFO and file modes)')
+		// This tree has no runner, so its Windows checks cannot be built.
+		t.has('on Windows runner checks that cannot be built fail', o, '  [FAIL] runner-smoke/windows: could not build the repo, the runner or the stand-in')
 	} else {
 		t.has('smoke checks whose repos cannot be built fail', o, '  [FAIL] runner-smoke: could not build repo')
 	}
@@ -507,6 +568,7 @@ t.verdicts()
 if t.fails == 0 {
 	t.coverage()
 	t.smoke()
+	t.env_names()
 }
 os.rmdir_all(t.work) or {}
 println('=== fixture_suite: ${t.n - t.fails} passed, ${t.fails} failed ===')
