@@ -1,0 +1,9 @@
+# vprobe mutate --list, rev 205, macOS: which appends the new kind plants. Source of f:
+#   m['k'] << x
+#   xs[i + 1] << x
+#   xs[i] << x
+#   xs[0] << x /* why */
+#   xs[0] << x // why
+# Planted (the other three are skipped):
+| 1 | ka5b057fc | p.v:7 | `xs[i] << x` -> `` (f: the append is dropped) |
+| 2 | kc42aef9b | p.v:9 | `xs[0] << x // why` -> `` (f: the append is dropped) |

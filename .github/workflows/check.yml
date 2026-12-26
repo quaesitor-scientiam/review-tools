@@ -91,6 +91,8 @@ jobs:
         run: v tests/leak_graph/run.vsh
       - name: Cases of the probes
         run: v tests/vprobe/run.vsh
+      - name: Unit tests of the probes
+        run: v test probes/
       # One smoke check is left out for root, which reads a file without read permission: only a
       # run as root shows that it is left out. After the other steps, since root's files stay.
       - name: Runner smoke checks as root
