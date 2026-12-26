@@ -10,7 +10,7 @@
 // one row for both and one without a ledger.
 //
 // Read are whole-line comments (joined over their lines), prose, and each line of code by
-// itself, with its trailing comment and its strings. A section is `§4.2`, `section 4.2`, `sec. 4.2`
+// itself, with its strings (and, where no scanner cuts the comments out, its trailing comment). A section is `§4.2`, `section 4.2`, `sec. 4.2`
 // or `appendix A.1`. Its document is the RFC that `of` or `in` names behind it, else the last
 // one named before it in the same block; a section of something else is listed with "no RFC
 // named". An RFC named without a section is listed too.
@@ -19,12 +19,13 @@
 // citation, however its lines are broken. With no base copy every sentence is new.
 //
 // This is an enumerate-and-verify aid: a listed line is a row to fill, not a bug. A trailing
-// comment is not joined with the comment lines below it.
+// `//` comment is not joined with the comment lines below it.
 //
 // Usage: detect_cited_sections [--rfc <rfc_text_file>] [--prose] <file> [base_copy_or_empty]
 // Exit: 1 = at least one citation listed; 0 = none; 2 = usage error.
 // With `--rfc` (rev 203) the new sentences are checked against that RFC text, and exit 1 means a
-// check flagged or a citation or quote was not checked; see the `--rfc mode` block below.
+// check flagged or something was not checked (a citation, a quote, text that was not read, or
+// the comments of a file with no reader); see the `--rfc mode` block below.
 module main
 
 import os
@@ -38,7 +39,7 @@ struct Unit {
 mut:
 	text    string
 	owner   []int
-	prose   bool // a block of comment lines or a paragraph, not a line of code
+	prose   bool // a comment (a block, or a trailing one) or a paragraph, not a line of code
 	scanned bool // a line of code whose comments were cut out by `scanned_units`
 }
 
@@ -46,7 +47,7 @@ mut:
 // `document` is empty when no RFC is named for the section.
 struct Citation {
 	at       int
-	end      int // the byte behind the section number, or behind the RFC name
+	end      int // the byte behind the list of section numbers, or behind the RFC name
 	document string
 	section  string
 	spot     int // the byte where the section number, or the number of the RFC, starts
@@ -62,7 +63,7 @@ struct Row {
 	from     int // the sentence, as bytes of the unit
 	end      int
 	before   string // the sentence up to the citation
-	after    string // the sentence from the citation on
+	after    string // the sentence behind the citation
 }
 
 // prose_of gives the text of a line that continues over line ends: a whole-line comment, or
@@ -410,7 +411,7 @@ fn is_digit_separator(src string, at int) bool {
 }
 
 // c_comments gives the comments of C source. A quote mark opens a literal that ends at the same
-// mark or at the end of the line.
+// mark, or at a line end that no `\` escapes.
 fn c_comments(src string) []Span {
 	mut spans := []Span{}
 	mut quote := u8(0)
@@ -461,8 +462,9 @@ fn comment_text(part string) string {
 	return text.trim_string_right('*/').trim_space()
 }
 
-// scanned_units splits source into its units by its comments: whole-line comments are joined, a
-// trailing comment stands alone, and the code of a line is a unit of its own.
+// scanned_units splits source into its units by its comments: whole-line comments are joined,
+// the first line of a trailing comment stands alone (the later lines of a trailing `/* */` are
+// read as whole-line comments), and the code of a line is a unit of its own.
 fn scanned_units(lines []string, spans []Span) []Unit {
 	mut units := []Unit{}
 	mut open := false
@@ -601,8 +603,8 @@ fn rfc_like(text string, at int) bool {
 	return end - at >= 3 && !text[at..end].contains('.')
 }
 
-// protocol_names are the names a version number stands behind. A name that is not here gets its
-// number listed, so a missing one costs a line and hides nothing.
+// protocol_names are the names a version number stands behind. In a sentence that cites a
+// section, a number behind another name is listed, unless `ends_a_word` takes it.
 const protocol_names = ['TLS', 'DTLS', 'SSL', 'HTTP']
 
 // version_major gives the digit before the dot when the number at `at` has the shape of a version:
@@ -621,7 +623,7 @@ fn version_major(text string, at int) ?u8 {
 
 // is_version reports whether the number at `at` is a version of a protocol: it has the shape of
 // one and stands behind one of protocol_names (`TLS 1.3`, `HTTP/1.1`), or behind a version with
-// the same major number and `and`, `or`, `,` or `/`.
+// the same major number, with a space, `and`, `or`, `,` or `/` between.
 fn is_version(text string, at int) bool {
 	major := version_major(text, at) or { return false }
 	mut i := at
@@ -653,7 +655,7 @@ fn is_version(text string, at int) bool {
 }
 
 // lone_letter gives the position behind the letter of an appendix at `at`: one capital that no
-// letter or digit stands beside.
+// letter, digit or `_` stands beside.
 fn lone_letter(text string, at int) ?int {
 	if at >= text.len || !text[at].is_capital() || (at > 0 && is_word_byte(text[at - 1]))
 		|| (at + 1 < text.len && is_word_byte(text[at + 1])) {
@@ -713,7 +715,8 @@ fn sentence_of(text string, at int) (int, int) {
 }
 
 // unread_numbers adds the section and RFC numbers of a unit that no citation took: those listed
-// behind a section word or `RFC`, and every number with a dot in a sentence that cites a section.
+// behind a section word or `RFC`, and in a sentence that cites a section every number with a
+// dot that no `.` precedes and that is not a protocol version.
 fn unread_numbers(text string, cites []Citation, mut found map[int]string) {
 	lower := text.to_lower_ascii()
 	taken := cites.map(it.spot)
@@ -725,7 +728,7 @@ fn unread_numbers(text string, cites []Citation, mut found map[int]string) {
 		} else if behind := word_at(lower, i, 'rfc') {
 			kind = 'RFC number'
 			plural := if stands_at(lower, behind, 's') { 1 } else { 0 }
-			// Only a whole number of three digits or more can be another RFC.
+			// Only a whole number of three digits or more is taken for another RFC here.
 			spots = listed_spots(text, lower, behind + plural, ' ,/&', ['and', 'or'], false).filter(rfc_like(text, it))
 		} else {
 			for word in ['sections', 'section', 'sec.', 'appendices', 'appendix'] {
@@ -815,7 +818,8 @@ fn ends_a_word(unit Unit, at int) bool {
 	return word != '' && word == word.to_lower_ascii() && word != 'appendices'
 }
 
-// unread_of lists what the units hold that no reader takes.
+// unread_of lists the numbers and quote marks that no reader takes, leaving out versions,
+// `pre-1.3` and short RFC numbers.
 fn unread_of(units []Unit) []Unread {
 	mut out := []Unread{}
 	for unit in units {
@@ -838,27 +842,32 @@ fn unread_of(units []Unit) []Unread {
 // ---- --rfc mode (rev 203) --------------------------------------------------------------------
 // With `--rfc <file>` each NEW sentence is checked against the text of one RFC:
 //  1. a section of that RFC that it cites has a heading in the file;
-//  2. a quoted string of four or more words is in the file (whitespace collapsed, a hyphen that
-//     ends a line joined to the next word), and inside a section of that RFC that its sentence
-//     cites; a cited section that has not the quote, or that has no heading, leaves it not checked;
+//  2. a quoted string of four or more words is in the file (whitespace collapsed, a hyphen
+//     between two letters that white space follows joined to the next word), and inside a section
+//     of that RFC that its sentence cites. A quote one cited section has and another has not, or
+//     one found in the file while a cited section has no heading, is not checked; one that no
+//     cited section has is flagged;
 //  3. the words of five or more letters, without the common words of `claim_stop_words`, of each
 //     clause of the cite's sentence that has a claim verb (`claim_verbs`), occur in the text of the
 //     cited section.
 // A citation or a quote that no check reached gets a line that says `not checked:` and why, the
-// RESULT line counts them, and the exit is 1. Those are a cite of another RFC, a cite that names
-// no RFC, an RFC named with no section, a cite with no such clause, a quote in a sentence that
-// cites another RFC, a quote in a string of a line of code that cites a section, a quote under
-// four words in a sentence that cites a section, and a comment block with an odd number of
-// double quote marks (the pairs cannot be told).
+// RESULT line counts them, and the exit is 1. Those include a cite of another RFC, a cite that
+// names no RFC, an RFC named with no section, a cite with no such clause and no checked quote, a
+// quote in a sentence that cites another RFC, a quote a cited section lacks or has no heading
+// for, a quote in a string of a line of code whose code cites a section, a quote under four words
+// in a sentence that cites a section, a comment block with an odd number of double quote marks
+// (the pairs cannot be told), text that was not read and a file with no reader.
 // A second look (`unread_of`) does not trust the reader. It lists as `not checked: not read:`
-// what reads as a number behind a section word or `RFC`, and a number with a dot in a sentence
-// that cites a section (but not a protocol version, `is_version`), when no citation took it, and
-// every sentence with a quote mark other than `"`, however few its words (in a line of code only
-// when the line cites a section). Left out on purpose, so not listed: a clause with no claim
+// what reads as a number behind a section word, or as an RFC number of three digits or more
+// behind `RFC`, and a number with a dot in a sentence that cites a section (but not a protocol
+// version, `is_version`, or one that ends a hyphenated word, `ends_a_word`), when no citation
+// took it, and every sentence with a quote mark other than `"`, however few its words (in a line
+// of code only when the code itself cites a section: in `.v` and `.c` files the trailing comment
+// is read apart and does not count). Left out on purpose, so not listed: a clause with no claim
 // verb; a quote in `"` under four words in a sentence that cites no section; text in apostrophes
-// or backticks, U+2019 included; a quote in code on a line that cites no section, which in a
-// `.sh` or `.yml` file takes in a trailing `#` comment. In a `.c` or `.h` file a `//` comment
-// that a `\` carries to the next line is not followed, so that line is read as code.
+// or backticks, U+2019 included; a quote in code whose sentence names neither a section nor an
+// RFC, which in a `.sh` or `.yml` file takes in a trailing `#` comment. In a `.c` or `.h` file a
+// `//` comment that a `\` carries to the next line is not followed, so that line is read as code.
 // A file that is none of V, C and text (`.md`, or `--prose`) gets one line `not checked: no comment
 // reader for ...`, so its run never exits 0: which of its lines are comments is a guess.
 // In `.v` and `.vsh` files the comments are found by V's scanner, and in `.c` and `.h` files by
@@ -869,8 +878,8 @@ fn unread_of(units []Unit) []Unread {
 // verbs of citing (`lists`, `holds`, `gives`) are in `claim_stop_words`; another verb the section
 // does not use is a false flag to read. A quote that crosses a page break is read without the
 // footer and header lines of the page (`is_page_furniture`). With a base copy, a citation or a quote is left
-// out when the base copy has it in the same sentence. A Markdown table is read as one sentence, so
-// an added row lists the whole table again.
+// out when the base copy has it in the same sentence. The rows of a Markdown table are read
+// joined unless a sentence end splits them, so an added row lists the rows joined to it again.
 // Missed on vlang/v branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23): a
 // test comment said "RFC 9846 section 6.2 gives each alert a number"; section 6.2 has the
 // descriptions and the numbers are in the enum of section 6.
@@ -881,14 +890,15 @@ const claim_stop_words = ['section', 'sections', 'which', 'their', 'these', 'tho
 	'while', 'being', 'shall', 'tells', 'named', 'names', 'again', 'lists', 'listed', 'holds',
 	'describes', 'specifies', 'contains', 'covers', 'shows', 'mentions', 'using']
 
-// Heading is one numbered heading of an RFC text: `6.2.  Error Alerts` or `Appendix A.  Title`.
+// Heading is one heading of an RFC text: numbered (`6.2.  Error Alerts`, `Appendix A.  Title`),
+// or unnumbered (`number` empty, `depth` 0).
 struct Heading {
 	number string
 	depth  int
 	line   int
 }
 
-// Rfc is the text of one RFC: its name (`RFC 9846`), its lines and its numbered headings.
+// Rfc is the text of one RFC: its name (`RFC 9846`), its lines without page furniture, and its headings.
 struct Rfc {
 	name     string
 	lines    []string
@@ -896,7 +906,7 @@ struct Rfc {
 }
 
 // heading_of reads a numbered heading. Only a line that starts in column 0 is one; the table of
-// contents and the body are indented.
+// contents and the text of the body are indented (figures may not be).
 fn heading_of(line string, at int) ?Heading {
 	if line == '' || line[0] == ` ` || line[0] == `\t` {
 		return none
@@ -940,11 +950,10 @@ fn rfc_name_of(lines []string) string {
 }
 
 // is_page_furniture tells the footer and the header that an RFC text carries at each page break
-// (`Eastlake  Standards Track  [Page 6]`, `RFC 6066  TLS Extension Definitions  January 2011`, which a
-// real RFC starts with a form feed). They stand inside a quoted sentence that crosses a page, so
+// (`Eastlake  Standards Track  [Page 6]`, `RFC 6066  TLS Extension Definitions  January 2011`). They stand inside a quoted sentence that crosses a page, so
 // they are left out.
 fn is_page_furniture(line string) bool {
-	// The header of a real RFC page starts with the form feed that ends the page before it.
+	// A header may start with the form feed that ends the page before it.
 	bare := line.trim_left('\f')
 	trimmed := bare.trim_space()
 	if trimmed.ends_with(']') && trimmed.contains('[Page ') {
@@ -1005,8 +1014,9 @@ fn joined_lines(lines []string) string {
 	return out.bytestr()
 }
 
-// normalize collapses every run of white space to one space and joins a hyphen that ends a line
-// to the next word (`pre-` and `shared` read `pre-shared`): an RFC text breaks lines at hyphens.
+// normalize collapses every run of white space to one space and joins a hyphen between two
+// letters that white space follows to the next word (`pre-` and `shared` read `pre-shared`): an
+// RFC text breaks lines at hyphens.
 fn normalize(text string) string {
 	words := text.fields().join(' ')
 	mut out := []u8{cap: words.len}
@@ -1060,9 +1070,10 @@ fn has_claim_verb(clause string) bool {
 // claim_words gives the words of five or more letters, leaving out `claim_stop_words`, of every
 // clause of the sentence that holds a claim verb (`claim_verbs`). The sentence is `before` and
 // `after` with the cite between them, without the text inside double quotes (the quote check reads
-// that), cut into clauses at `;`, `,`, `:`, a bracket and the words `and`, `but` and `or`. A clause without a claim verb is not read. None means
-// that no clause has a verb and a word, and the caller says so. The verb list is written from
-// the verbs of the cite sentences of vlang/v commit 73a48df3b4, not from a system list.
+// that), cut into clauses at `;`, `,`, `:`, `(`, `)`, the cite and the words `and`, `but` and `or`. A clause without a claim verb is not read. None means
+// that no clause has a verb and a word, and the caller then relies
+// on the sentence's checked quotes, or says so. The verb list was chosen by hand, not from a
+// system list.
 fn claim_words(before string, after string) []string {
 	mut sentence := ''
 	for i, part in (before + ' | ' + after).split('"') {
@@ -1197,7 +1208,9 @@ fn check_row(r Rfc, row Row, quotes []string) Verdict {
 // carried to them as `citations_of` does. `open` and `close` are the bytes of its two marks in
 // the unit.
 //
-// `skip` is set for an item that no check reaches: the reason is the text after `not checked: `.
+// `skip` is set when the item's own text gives the reason it is not checked, the text after
+// `not checked: `; `check_quote` rejects a quote beside another RFC later. A comment block with an
+// odd number of quote marks gets one such item with no quote.
 struct QuoteItem {
 	line   int
 	quote  string
@@ -1256,7 +1269,7 @@ fn comment_start(text string) int {
 // quote_items_of gives the quotes of one unit to check. A block of comment lines is read as a
 // whole; a line of code is read in two parts, its trailing comment (after the first `//` that
 // stands outside a string) like a block of comment lines, and the code before it, whose strings
-// are items with `skip` set when the sentence they stand in cites a section.
+// are items with `skip` set when the sentence they stand in names a section or an RFC.
 fn quote_items_of(unit Unit) []QuoteItem {
 	if unit.scanned && !unit.prose {
 		return paired_quotes(unit.text, unit.owner, literal_skip, 0)
@@ -1293,8 +1306,8 @@ fn unwrapped(text string, owner []int, from int, to int) string {
 // words, and each shorter one in a sentence that cites a section, to be reported as not checked.
 // With `literal` empty the text is a comment: an odd number of quote marks makes the pairs
 // unknowable, so one item with `skip` set stands for the whole text and no quote is read. With
-// `literal` set the text is code: a pair counts only when its sentence cites a section, and the
-// item carries `literal` as its `skip`. `offset` is where `text` starts in its unit.
+// `literal` set the text is code: four or more words count when the sentence names a section or
+// an RFC, fewer when it cites a section, and the item carries `literal` as its `skip`. `offset` is where `text` starts in its unit.
 fn paired_quotes(text string, owner []int, literal string, offset int) []QuoteItem {
 	ends := sentence_ends(text)
 	cites := citations_of(text)
@@ -1425,7 +1438,7 @@ fn check_quote(r Rfc, whole string, item QuoteItem) Verdict {
 
 // rfc_verdicts runs the checks over the new citations and the new quotes of a file. A citation of
 // another RFC, with no RFC or with no section gets a verdict with a note, and so does each quote
-// that no check reaches, and then what `unread_of` finds that the reader did not take.
+// that no check reaches or that is found but not checked, and then what `unread_of` finds that the reader did not take.
 fn rfc_verdicts(r Rfc, units []Unit, old map[string]bool) []Verdict {
 	mut out := []Verdict{}
 	mut items := []QuoteItem{}
@@ -1570,7 +1583,7 @@ fn main() {
 			}
 			println('  [${n + 1}] line ${v.line + 1}: ${v.text} | ${result}')
 		}
-		// A run that skipped something is not clean: the skipped lines are counted and the exit is 1.
+		// Every line printed as `not checked` is counted and makes the exit 1.
 		if flagged == 0 && unchecked == 0 {
 			println('RESULT: ${verdicts.len} check(s) against ${rfc.name}, none flagged.')
 			exit(0)
