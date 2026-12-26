@@ -832,6 +832,12 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    positions (the value itself, an element, a field), and run each against the reference. A cell
    that lacks the behaviour is reported, also when base lacks it too: say which, do not drop it.
    Missed on the same branch.
+   **The cells are written as a table, and a cell that differs is its own finding (rev 204).** The
+   Output block "Shapes table" has one row per element kind and position, filled from runs. A row
+   where head lacks the behaviour is listed as a finding of this rule, by that behaviour's name,
+   also when another finding's cause explains it, when its fix would mend it, or when the row
+   predates the change. The cause goes in its own column; it never replaces the row. Missed by a
+   blind pass on the same branch.
 
    State "none" in matched behavior / intentional divergence / unresolved
    divergence individually where genuinely empty — do not omit a column.
@@ -6871,6 +6877,10 @@ more than one implementation and no check in C")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
+
+Shapes table (Phase 0 step 7, rev 204), per behaviour the diff gives one shape of an input:
+<behaviour — element kind — position — reference result — base — head — cause — finding?>
+(or "the diff gives no behaviour to one shape of an input")
 
 Lookup contexts (Angles A and J, rev 202):
 <per call the diff adds or changes with a module, file or scope argument: who wrote each name in
