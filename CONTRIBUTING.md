@@ -136,7 +136,8 @@ their own. `.github/workflows/check.yml` runs on every PR: the rev against `main
 (`hooks/check_pr_rev.vsh`), the scripts' language (`hooks/check_scripts.vsh`),
 `hooks/check_reference.vsh`, the test cases of the rev, script, reference and claims checks
 (`tests/check_pr_rev`, `tests/check_scripts`, `tests/check_reference`, `tests/check_claims`), the
-cases of the pull request comments (`tests/pr_comments`), the detector fixtures and the probe
+cases of the pull request comments (`tests/pr_comments`), the cases of the leak detector's graphify
+mode (`tests/leak_graph`), the detector fixtures and the probe
 self-test (`tests/vprobe/run.vsh`, then its root mode as root) with a pinned V. It runs neither
 `hooks/check_claims.vsh` on the PR's rev, nor anything on Windows or macOS; run those by hand where
 they apply.

@@ -87,6 +87,8 @@ jobs:
           v tests/install_answer_rules/run.vsh
       - name: Cases of the pull request comments
         run: v tests/pr_comments/run.vsh
+      - name: Cases of the leak detector's graphify mode
+        run: v tests/leak_graph/run.vsh
       - name: Cases of the probes
         run: v tests/vprobe/run.vsh
       # One smoke check is left out for root, which reads a file without read permission: only a
@@ -141,3 +143,7 @@ jobs:
           test -x bin/require_code_review.exe
           test -x bin/check_reference.exe
           v tests/require_code_review/run.vsh
+      # Only here does the case of a root spelled in another case run (Windows only).
+      - name: Cases of the leak detector's graphify mode
+        shell: bash
+        run: v tests/leak_graph/run.vsh
