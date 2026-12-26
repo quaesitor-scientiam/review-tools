@@ -804,7 +804,7 @@ fn document_at(cites []Citation, at int) string {
 fn ends_a_word(unit Unit, at int) bool {
 	_ := version_major(unit.text, at) or { return false }
 	mut end := at
-	if end >= 2 && unit.text[end - 1] == ` ` && unit.owner[end - 2] != unit.owner[at] {
+	if end >= 2 && unit.owner[end - 2] != unit.owner[at] {
 		end--
 	}
 	if end < 2 || unit.text[end - 1] != `-` {
@@ -1293,7 +1293,7 @@ fn unwrapped(text string, owner []int, from int, to int) string {
 	for i < to {
 		out << text[i]
 		// The closing quote mark at `to` is neither a space nor a digit.
-		if text[i] == `-` && text[i - 1].is_letter() && text[i + 1] == ` ` && text[i + 2].is_digit()
+		if text[i] == `-` && text[i - 1].is_letter() && text[i + 2].is_digit()
 			&& owner[i + 2] != owner[i] {
 			i++
 		}
