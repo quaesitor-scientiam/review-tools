@@ -822,6 +822,17 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
      This is the actual finding column: every row with a non-empty entry
      here is a Phase 1 candidate, triaged in Phase 2 like anything else.
 
+   **A guard one side has and the other lacks is an unresolved row (rev 202).** "Same rule" is
+   not written over two functions that derive the same thing when one handles an input apart (a
+   fallback for a dotless name, an empty list, a nil) and the other does not: build that input
+   and run both. Missed on vlang branch `arm64-sum-match-array-len` (adversarial round 1,
+   2026-12-23).
+   **The sibling is also the other shape of the input (rev 202).** When the diff gives one shape
+   of an input a behaviour, cross the element kinds (a struct, an alias of one, an array) with the
+   positions (the value itself, an element, a field), and run each against the reference. A cell
+   that lacks the behaviour is reported, also when base lacks it too: say which, do not drop it.
+   Missed on the same branch.
+
    State "none" in matched behavior / intentional divergence / unresolved
    divergence individually where genuinely empty — do not omit a column.
 
@@ -1461,6 +1472,21 @@ platform makes this wrong?
   callable branch (`comptime.v:1540`, rev 96): `type Cb = fn (int) int` followed by
   `$zero(Cb)` failed, though the unnamed `$zero(fn (int) int)` worked; `/vreview` read the
   branch and the unnamed test only.
+- **A module or scope argument answers for every name in the string it is given (rev 202).** A
+  call that resolves a written type, path or constant in a module answers for all the names that
+  string holds. After substitution (a generic's arguments, a template, a macro) one string holds
+  names written by two parties. List each name by where it was written, and run a program in
+  which both places declare that name with different values, once with the first value the
+  smaller and once with it the larger: one of the two runs can print the right answer by luck.
+  Each kind of name gets its own pair of runs: a type, and a constant used inside a type (the
+  length in `[n]T`). A clash of types says nothing about a clash of constants, which can be
+  right on base while the type clash already fails there.
+  Missed on vlang branch `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
+- **A module cut out of a name is run on a name with no module (rev 202).** Cutting at the last
+  dot returns the whole name when there is no dot, so the lookup goes to a module that does not
+  exist, where a builtin or an already known type may still resolve. For each cut the diff adds
+  or starts to use, run the dotless name (the main module), plain and generic, with a part that
+  only a lookup in the right module finds: an alias, a constant. Missed on the same branch.
 - **A test of the nearest bracket gets rows with wrappers inside it (rev 160).** Code
   that classifies a token by the innermost open bracket or by the token beside it (is this `(`
   a call, is this `.` after an operator, is this name a field) gives another answer once a
@@ -1520,6 +1546,12 @@ platform makes this wrong?
 ### Angle B — Removed-behavior audit
 For every line the diff **deletes or replaces**: name the invariant it enforced,
 then find where the new code re-establishes it. If you can't, that's a candidate.
+- **A blanket write replaced by one built piece by piece is run over used storage (rev 202).**
+  A zero fill covers a value whatever its parts are; a loop that writes each part covers only
+  what the type's resolved layout says is there. Run each spelling of a part (named directly,
+  through an alias, nested, through an alias of a nested one) with the storage filled with
+  other values first: on fresh memory a short write can read as the zero it should be. Missed on
+  vlang branch `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
 - Removed guard → now-reachable bad state
 - Dropped error path → silent failure on a reachable code path
 - Narrowed validation leaving a gap
@@ -4240,6 +4272,58 @@ changes:
   `vschannel_write_error` keep only a timeout status (2 of 3 refuters). And alerts 40 and 51,
   which OpenSSL sends for a client certificate it rejects, arrive as `SEC_E_ILLEGAL_MESSAGE` and
   `SEC_E_DECRYPT_FAILURE`, which are not on the list, so the request is retried (3 of 3).
+- **A sentence reaches as far as its test table: route x moment x input (rev 201).** A README,
+  doc or test comment that says what happens names a set of cases, in words or by implication:
+  the routes (each transport and setting: pooled, one-shot, HTTP/2 on; read and write), the
+  moments (during the handshake, after the request, after part of the response) and the inputs
+  (each alert, each status). Write that set out as a table before the ledger rows, one axis per
+  kind, each axis taken from the code and from the registry, never from the sentence's own words:
+  1. **A family named by examples is the whole family.** "such as unknown_ca, bad_certificate"
+     names every member, read from the registry that defines them (IANA's TLS alert registry for
+     alerts: certificate_unobtainable, bad_certificate_status_response,
+     bad_certificate_hash_value and certificate_required are certificate alerts too). Each
+     member is a row: run, or out of the sentence with its reason.
+  2. **Every cell is a test row or a run written down in this pass,** or the sentence is narrowed
+     to the cells that are. A section that says it covers two moments needs each of its
+     sentences run at both; a sentence that contrasts routes ("on other routes the error only
+     says ...") needs each of those routes run with each kind of input.
+  3. **What the message says is a cell too.** "The error's code and message give the status" is
+     checked per route and per status: follow each status to every function that can build the
+     message (a request error may hand a status on to a connect error that writes its own text).
+  4. **A test comment that names its coverage is matched both ways.** For "the rows are the
+     alerts the README names", "each row backs a sentence", "on every route", "any other alert":
+     map each row to its sentence and each named item to its row, and read the quantifier
+     against the rows the table holds. A named item with no row, a row with no sentence, a route
+     where the claim does not hold, and "any" over a sample are findings.
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 4 on `bf85583ddc`,
+  2026-12-25, 5 of 7 findings, and one more found by the inline pass on the fix): the README said
+  that with `disable_connection_reuse` the error gives the Schannel status and elsewhere only
+  says the read failed, but an alert during the handshake kept its status on every route, and
+  `internal_error` on the one-shot route came back as "Failed to connect to host"; its "such as"
+  list of certificate alerts was false for alerts 111, 113, 114 and 116, which keep their status
+  and are retried; the alert table's comments said its rows were the README's alerts (no row for
+  `bad_certificate`, `certificate_revoked` or `certificate_expired`, a row for alert 49 the README
+  does not name)
+  and that a certificate alert gives code 11 on every route (pooled HTTP/2 gives code 0, as the
+  README says); and, in the fix, "any other alert" over the three the table runs.
+- **One error, one row per path that meets it (rev 201).** When the change classifies an error
+  on some paths (a read wrapper, a write wrapper, a pooled and a one-shot transport, a request
+  and a connect error), list every path from the low-level call up to the caller, and per path
+  what happens to the error: classified, kept as text, handed to another builder, or dropped
+  because data has already arrived (a response with some bytes read takes the error as the end of
+  its body). Run each path with the error arriving before any byte and after part of the response.
+  Paths that differ get the same handling or a sentence each; a "same on every route" sentence
+  over them is a finding. And each branch the change adds is reached: read the low-level call's
+  source for the statuses it can record. A branch no input can reach is removed or stated as
+  unreachable, and a comment or commit message that says the status arrives there is a finding.
+  Missed on the same branch and round (3 of 7 findings): `internal_error` on the one-shot route
+  went from `vschannel_request_error` to `vschannel_connect_error`, which drops the status; a
+  one-shot response that alert 48 cut off after 2 of 100 bytes came back as status 200 with the
+  short body, because `vschannel_finish_response` takes an error as one only when nothing was
+  read, while the pooled route gave code 11 (the user kept it as a stated limit); and
+  `vschannel_write` records only an `EncryptMessage` failure or a socket error, yet the change gave
+  `vschannel_write_error` a certificate branch and the commit message said alerts arrive "through
+  `vschannel_read` or `vschannel_write`".
 - **"X ignores Y" is checked against every reader of Y that the mode can reach (rev 194).** A
   sentence that a backend, mode or path does not use an option claims every route the call can
   take in that mode: a retry, a redo after a failed handshake, a fallback into another backend.
@@ -4312,6 +4396,14 @@ adds or changes:
   `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 2 of 3 refuters): the test of
   the retryable codes held five; the pass's mutant added one of those five, and adding
   `SEC_E_ILLEGAL_MESSAGE` or `SEC_E_DECRYPT_FAILURE` to the rejection list passed every test.
+- **A fix put on several paths is reverted on each one alone (rev 201).** When one change goes
+  into several wrappers, routes or call sites (the read and the write helper, the pooled and the
+  one-shot transport), plant the old body back into each of them alone and run the tests. A
+  revert that every test passes is a survivor: write the test that reaches that path, or show
+  that no input can (Angle I, "One error, one row per path", rev 201) and take the branch out.
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 4 on `bf85583ddc`,
+  2026-12-25): `vschannel_write_error` with its old timeout-only body passed all 7 tests of the
+  change; the pass's planted bugs were all in the read helper.
 - **A branch reached by falling out of several lists gets a row for each list (rev 178).** In
   `if name !in shifts && name !in rotates { read the suffix }` the branch serves every other
   spelling: the suffixed forms of each list. Clause drops and member drops do not cover it,
@@ -4335,6 +4427,17 @@ adds or changes:
   `$if !windows { }`, a shape the detector did not list, and `f.close()` before `os.rm` matters
   only on Windows, where removing an open file fails. A line whose effect differs by platform
   needs its test on the platform where it differs, or the user's decision to leave it untested.
+  **A function the diff splits has a planted bug at the call to the new part (rev 202).** Code
+  moved into a helper leaves the old callers depending on one new line. In each old caller put
+  its empty return (`return none`, `return ''`) in place of the call, and run the tests. This
+  is a changed line, so it is planted also when whole-function mutation is declined. Missed on
+  vlang branch `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
+  **A kill counts only under a command that CI or the default test run uses (rev 202).** A
+  test that fails only with a flag added by hand (another backend, `-prod`, a define) guards
+  nothing unless a CI step runs it with that flag: name the step (`file:line`), or the planted
+  bug is a survivor. This holds most for code the diff moved into a new function: the test of
+  the old path may run that path only under the flag. Missed on vlang branch
+  `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
   **The test goes through the changed line (rev 147).** A test of a helper the line calls does
   not cover the line: a branch that calls `close_and_remove` is covered on Windows by a test that
   reaches that branch on Windows, not by a test of `close_and_remove`. A planted bug that only a
@@ -5075,6 +5178,13 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   a guard around a write had no mutant. Missed on the same branch (adversarial round 2):
   `if in_flight { ld.timer_set_at = now }` forced on passed every test, though an ACK-only
   packet must not restart the anti-deadlock timer (RFC 9002 Appendix A.5).
+  **The argument that names a context is swapped for the ambient one (rev 202).** For each
+  module, file, scope or target argument the diff adds, or starts to give a new value, plant the
+  value the surrounding code holds (the current module, the current file). `vprobe` plants no
+  such bug. It must fail a test, whose fixture is built from a place where the two differ and
+  declares the looked-up name in both with different values: built where the value is declared,
+  they are the same and every test passes. Missed on vlang branch `arm64-sum-match-array-len`
+  (adversarial round 1, 2026-12-23).
 - **Every constant handed to a system call is a mutant, and a callback is swapped with the act
   beside it (rev 128).** Two more hand mutants that the generated list never holds. For each
   access right, share mode, flag or class value the diff passes to an OS or library call: one
@@ -6720,6 +6830,13 @@ per verdict a sentence names: the peers' sources read (alert tables, the specifi
 each alert listed, the status it arrives as; per comment about the class: one row per producer;
 per "X ignores Y" sentence: readers of Y in the whole module — reached from the mode's entry?> (or
 "the diff sorts no status values into a meaning and says no option is ignored")
+<per sentence about what happens (README, doc, test comment, rev 201): axes (routes, moments,
+inputs, each from the code or the registry) — cells: test row, run, or narrowed; per test comment
+naming its coverage: rows without a sentence, named items without a row; per path that meets a
+classified error: what it does with it, before any byte and after part of the response; per
+added branch: the input that reaches it, or "unreachable" with the source read; per path the fix
+went into: the revert planted and the test that killed it>
+(or "the diff states no behaviour over routes, moments or inputs")
 
 Default-build controls (Angle J, rev 194):
 <per implementation of the checked code (default, optional): test that accepts a good input —
@@ -6729,6 +6846,16 @@ more than one implementation and no check in C")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
+
+Lookup contexts (Angles A and J, rev 202):
+<per call the diff adds or changes with a module, file or scope argument: who wrote each name in
+the string it resolves, types and constants listed apart — the run with both places declaring
+it, smaller and larger — the dotless name, plain and generic — the argument swapped for the
+ambient one: test that failed and the command CI runs it with, or SURVIVED>
+(or "the diff adds no lookup that takes a context")
+<per helper the diff moves code into: each old caller — the empty return planted at its call —
+the test that failed under a CI command, or SURVIVED>
+
 Base-vs-head variation table (Angle J):
 <rule — shape — base result — head result — same / program justifying the change / finding> (or "N/A — reason")
 
