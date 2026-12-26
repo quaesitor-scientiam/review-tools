@@ -26,6 +26,7 @@ Thumbs.db
 /tools/install_answer_rules
 /tools/pr_comments
 /tests/pr_comments/run
+/tests/leak_graph/run
 /hooks/check_claims
 /tests/check_claims/run
 /reference/probes/rev169/sweep

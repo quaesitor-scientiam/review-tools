@@ -21,8 +21,16 @@
 //   that does not compile matches nothing (grep -E would error out and yield no hits either).
 //
 // Graphify integration IS ported: with GRAPHIFY_EXE and GRAPHIFY_GRAPH set it runs
-// `<exe> explain <fn> --graph <graph>`, parses the `called by` lines for `(path:line)`
-// entries and scans those files under GRAPHIFY_REPO_ROOT (default: current directory).
+// `<exe> explain <path>:<line> --graph <graph>` for the one declaration (path relative to
+// GRAPHIFY_REPO_ROOT, default: current directory), skips graphify's `note: ` lines, checks
+// that the answer is about that function at that file and line, parses its first `called by`
+// line for `(path:line)` entries and scans those files under GRAPHIFY_REPO_ROOT. When it
+// cannot (the file is outside the root, graphify fails, answers about another declaration,
+// for one at another line of a graph older than the file, or lists no callers) it prints why
+// and scans the file alone. Two known ways to land there: graphify also matches a file whose
+// path ends in `/<path>`, so another file with a declaration on the same line can be answered
+// about instead; and the root is compared as spelled after os.real_path, which keeps the case of
+// a WSL path under /mnt as typed. tests/leak_graph/run.vsh holds the cases.
 //
 // Regex notes: the field line is matched as ident, blanks, <regex>, blanks. V's `regex`
 // module returned no match for nested groups like the default pattern on this compiler
@@ -511,41 +519,75 @@ fn strip_mut(raw string) string {
 	return s.trim_right(' \t\n\v\f\r')
 }
 
-// graphify_callers returns the sorted unique caller paths from `graphify explain`, or
-// none when the tool printed no `called by` line.
-fn graphify_callers(exe string, graph string, func_name string) ?[]string {
-	res := os.exec([exe, 'explain', func_name, '--graph', graph])
+// graph_selector returns `path:line`, which names to `graphify explain` the one declaration at
+// `line` of `file`: the path relative to `repo_root`, with `/`. graphify matches no absolute
+// path and no `\`. It returns an error saying why when `file` is not inside `repo_root`.
+fn graph_selector(file string, repo_root string, line int) !string {
+	full := os.real_path(file).replace('\\', '/')
+	prefix := os.real_path(repo_root).replace('\\', '/').trim_right('/') + '/'
+	// real_path gives an existing path its case on disk on Windows (`s:\REPO` -> `S:\repo`).
+	if !full.starts_with(prefix) {
+		return error('${file} is not inside GRAPHIFY_REPO_ROOT ${repo_root}')
+	}
+	return '${full[prefix.len..]}:${line}'
+}
+
+// graphify_callers returns the sorted unique caller paths of the declaration `selector` names,
+// from the first `called by` line of `graphify explain`. It returns an error saying why the
+// answer cannot be used: graphify failed, the answer is about another declaration than
+// `func_name` at the selector's file and line, or it lists no callers. Asked by bare name,
+// graphify prints a block for each of a few declarations of that name, whose callers were
+// merged, or only a list for many.
+fn graphify_callers(exe string, graph string, selector string, func_name string) ![]string {
+	res := os.exec([exe, 'explain', selector, '--graph', graph])
+	// os.exec merges stderr into the output, where graphify puts each `note: ...` (a graph that
+	// may be out of date, a worktree extracted again) on a line of its own before the answer.
+	lines := res.output.replace('\r', '').split('\n').filter(it.trim_space() != ''
+		&& !it.starts_with('note: '))
+	first := lines[0] or { '' }
+	if res.exit_code != 0 {
+		return error('graphify explain ${selector} exited ${res.exit_code}: ${first}')
+	}
+	want_path := selector.all_before_last(':')
+	want_line := selector.all_after_last(':')
+	h_name := first.all_after(' ').all_before('  (')
+	h_at := first.all_after('  (').all_before(')')
+	if !(first.starts_with('fn ') || first.starts_with('method ')) || h_name != func_name
+		|| h_at.all_before_last(':') != want_path || h_at.all_after_last(':') != want_line {
+		return error('graphify explain ${selector} answered about `${first}`, not ${func_name} at ${selector}')
+	}
+	// Only the first `called by` line: any later one belongs to another declaration's block.
+	l := lines.filter(it.starts_with('called by'))[0] or {
+		return error('graphify prints no `called by` line for ${func_name} at ${selector}')
+	}
 	mut paths := map[string]bool{}
-	mut seen_line := false
-	for raw in res.output.split('\n') {
-		l := raw.trim_right('\r')
-		if !l.starts_with('called by') {
+	mut start := 0
+	for {
+		o := l.index_after('(', start) or { break }
+		c := l.index_after(')', o + 1) or { break }
+		inner := l[o + 1..c]
+		start = c + 1
+		if inner.contains('(') {
 			continue
 		}
-		seen_line = true
-		mut start := 0
-		for {
-			o := l.index_after('(', start) or { break }
-			c := l.index_after(')', o + 1) or { break }
-			inner := l[o + 1..c]
-			start = c + 1
-			if inner.contains('(') {
-				continue
-			}
-			colon := inner.last_index(':') or { continue }
-			num := inner[colon + 1..]
-			if num.len == 0 || !num.bytes().all(it >= `0` && it <= `9`) {
-				continue
-			}
-			paths[inner[..colon]] = true
+		colon := inner.last_index(':') or { continue }
+		num := inner[colon + 1..]
+		if num.len == 0 || !num.bytes().all(it >= `0` && it <= `9`) {
+			continue
 		}
-	}
-	if !seen_line {
-		return none
+		paths[inner[..colon]] = true
 	}
 	mut keys := paths.keys()
 	keys.sort()
 	return keys
+}
+
+// graph_callers_of returns the caller paths graphify knows for the function declared at
+// `line` of `file`, or an error saying why the graph cannot answer for it; the caller then
+// scans `file` alone.
+fn graph_callers_of(exe string, graph string, file string, repo_root string, line int, func_name string) ![]string {
+	selector := graph_selector(file, repo_root, line)!
+	return graphify_callers(exe, graph, selector, func_name)
 }
 
 fn main() {
@@ -626,7 +668,9 @@ fn main() {
 				mut scan_lines := [lines]
 				if graphify_exe != '' && graphify_graph != '' && repo_root != ''
 					&& os.exists(graphify_exe) {
-					if callers := graphify_callers(graphify_exe, graphify_graph, func_name) {
+					if callers := graph_callers_of(graphify_exe, graphify_graph, file, repo_root,
+						sig_ln, func_name)
+					{
 						scan_labels = []string{}
 						scan_lines = [][]string{}
 						for p in callers {
@@ -639,6 +683,8 @@ fn main() {
 							scan_lines << content.map(it.trim_right('\r'))
 						}
 						println('  (graphify: ${scan_labels.len} caller file(s) across the codebase, not just ${file})')
+					} else {
+						println('  (graphify: not used for ${func_name}: ${err.msg()})')
 					}
 				}
 				for idx, slines in scan_lines {
