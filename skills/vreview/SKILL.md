@@ -4240,6 +4240,58 @@ changes:
   `vschannel_write_error` keep only a timeout status (2 of 3 refuters). And alerts 40 and 51,
   which OpenSSL sends for a client certificate it rejects, arrive as `SEC_E_ILLEGAL_MESSAGE` and
   `SEC_E_DECRYPT_FAILURE`, which are not on the list, so the request is retried (3 of 3).
+- **A sentence reaches as far as its test table: route x moment x input (rev 201).** A README,
+  doc or test comment that says what happens names a set of cases, in words or by implication:
+  the routes (each transport and setting: pooled, one-shot, HTTP/2 on; read and write), the
+  moments (during the handshake, after the request, after part of the response) and the inputs
+  (each alert, each status). Write that set out as a table before the ledger rows, one axis per
+  kind, each axis taken from the code and from the registry, never from the sentence's own words:
+  1. **A family named by examples is the whole family.** "such as unknown_ca, bad_certificate"
+     names every member, read from the registry that defines them (IANA's TLS alert registry for
+     alerts: certificate_unobtainable, bad_certificate_status_response,
+     bad_certificate_hash_value and certificate_required are certificate alerts too). Each
+     member is a row: run, or out of the sentence with its reason.
+  2. **Every cell is a test row or a run written down in this pass,** or the sentence is narrowed
+     to the cells that are. A section that says it covers two moments needs each of its
+     sentences run at both; a sentence that contrasts routes ("on other routes the error only
+     says ...") needs each of those routes run with each kind of input.
+  3. **What the message says is a cell too.** "The error's code and message give the status" is
+     checked per route and per status: follow each status to every function that can build the
+     message (a request error may hand a status on to a connect error that writes its own text).
+  4. **A test comment that names its coverage is matched both ways.** For "the rows are the
+     alerts the README names", "each row backs a sentence", "on every route", "any other alert":
+     map each row to its sentence and each named item to its row, and read the quantifier
+     against the rows the table holds. A named item with no row, a row with no sentence, a route
+     where the claim does not hold, and "any" over a sample are findings.
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 4 on `bf85583ddc`,
+  2026-12-25, 5 of 7 findings, and one more found by the inline pass on the fix): the README said
+  that with `disable_connection_reuse` the error gives the Schannel status and elsewhere only
+  says the read failed, but an alert during the handshake kept its status on every route, and
+  `internal_error` on the one-shot route came back as "Failed to connect to host"; its "such as"
+  list of certificate alerts was false for alerts 111, 113, 114 and 116, which keep their status
+  and are retried; the alert table's comments said its rows were the README's alerts (no row for
+  `bad_certificate`, `certificate_revoked` or `certificate_expired`, a row for alert 49 the README
+  does not name)
+  and that a certificate alert gives code 11 on every route (pooled HTTP/2 gives code 0, as the
+  README says); and, in the fix, "any other alert" over the three the table runs.
+- **One error, one row per path that meets it (rev 201).** When the change classifies an error
+  on some paths (a read wrapper, a write wrapper, a pooled and a one-shot transport, a request
+  and a connect error), list every path from the low-level call up to the caller, and per path
+  what happens to the error: classified, kept as text, handed to another builder, or dropped
+  because data has already arrived (a response with some bytes read takes the error as the end of
+  its body). Run each path with the error arriving before any byte and after part of the response.
+  Paths that differ get the same handling or a sentence each; a "same on every route" sentence
+  over them is a finding. And each branch the change adds is reached: read the low-level call's
+  source for the statuses it can record. A branch no input can reach is removed or stated as
+  unreachable, and a comment or commit message that says the status arrives there is a finding.
+  Missed on the same branch and round (3 of 7 findings): `internal_error` on the one-shot route
+  went from `vschannel_request_error` to `vschannel_connect_error`, which drops the status; a
+  one-shot response that alert 48 cut off after 2 of 100 bytes came back as status 200 with the
+  short body, because `vschannel_finish_response` takes an error as one only when nothing was
+  read, while the pooled route gave code 11 (the user kept it as a stated limit); and
+  `vschannel_write` records only an `EncryptMessage` failure or a socket error, yet the change gave
+  `vschannel_write_error` a certificate branch and the commit message said alerts arrive "through
+  `vschannel_read` or `vschannel_write`".
 - **"X ignores Y" is checked against every reader of Y that the mode can reach (rev 194).** A
   sentence that a backend, mode or path does not use an option claims every route the call can
   take in that mode: a retry, a redo after a failed handshake, a fallback into another backend.
@@ -4312,6 +4364,14 @@ adds or changes:
   `claude/relaxed-shaw-1c8226` (adversarial round 2, 2026-12-24, 2 of 3 refuters): the test of
   the retryable codes held five; the pass's mutant added one of those five, and adding
   `SEC_E_ILLEGAL_MESSAGE` or `SEC_E_DECRYPT_FAILURE` to the rejection list passed every test.
+- **A fix put on several paths is reverted on each one alone (rev 201).** When one change goes
+  into several wrappers, routes or call sites (the read and the write helper, the pooled and the
+  one-shot transport), plant the old body back into each of them alone and run the tests. A
+  revert that every test passes is a survivor: write the test that reaches that path, or show
+  that no input can (Angle I, "One error, one row per path", rev 201) and take the branch out.
+  Missed on vlang branch `claude/relaxed-shaw-1c8226` (adversarial round 4 on `bf85583ddc`,
+  2026-12-25): `vschannel_write_error` with its old timeout-only body passed all 7 tests of the
+  change; the pass's planted bugs were all in the read helper.
 - **A branch reached by falling out of several lists gets a row for each list (rev 178).** In
   `if name !in shifts && name !in rotates { read the suffix }` the branch serves every other
   spelling: the suffixed forms of each list. Clause drops and member drops do not cover it,
@@ -6720,6 +6780,13 @@ per verdict a sentence names: the peers' sources read (alert tables, the specifi
 each alert listed, the status it arrives as; per comment about the class: one row per producer;
 per "X ignores Y" sentence: readers of Y in the whole module — reached from the mode's entry?> (or
 "the diff sorts no status values into a meaning and says no option is ignored")
+<per sentence about what happens (README, doc, test comment, rev 201): axes (routes, moments,
+inputs, each from the code or the registry) — cells: test row, run, or narrowed; per test comment
+naming its coverage: rows without a sentence, named items without a row; per path that meets a
+classified error: what it does with it, before any byte and after part of the response; per
+added branch: the input that reaches it, or "unreachable" with the source read; per path the fix
+went into: the revert planted and the test that killed it>
+(or "the diff states no behaviour over routes, moments or inputs")
 
 Default-build controls (Angle J, rev 194):
 <per implementation of the checked code (default, optional): test that accepts a good input —
