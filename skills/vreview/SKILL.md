@@ -5001,8 +5001,9 @@ adds or changes:
   number), each sentence end (`.`, `?` and `!`), an odd count of quote marks in one
   block with a later pair after it, a number that is only a prefix of another (6.1 beside 6.10), a
   word that stands only in a heading, a file with no name line, and each kind of skip; plant the
-  mutant that removes each and read which fixture fails. A skip that exits 0 and an untested
-  stop are findings. Missed on review-tools rev 203 (adversarial round 1, 2026-12-23, 14
+  mutant that removes each and read which fixture fails. A skip that exits 0 is a finding unless
+  the checker documents that it leaves that out; an untested stop is a finding. Missed on
+  review-tools rev 203 (adversarial round 1, 2026-12-23, 14
   confirmed: 13 by 3 of 3 refuters, one by 2 of 3): `--rfc` dropped a cite of another RFC, a cite
   with no RFC, and a quote in a trailing comment with "none flagged" and exit 0; the form
   `section 6.2: claim` read no words and printed ok; five stops and shapes had no fixture.
