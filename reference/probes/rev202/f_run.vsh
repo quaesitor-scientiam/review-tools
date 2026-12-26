@@ -88,6 +88,13 @@ fn run(bin string, tmp string, name string) string {
 	return 'exit ${r.exit_code}\n${rows.join('\n')}'
 }
 
+// fn_text is the source of the function `name` of `src`, to its closing brace in column 1.
+fn fn_text(src string, name string) string {
+	from := src.index('\nfn ${name}(') or { panic('no function ${name}') }
+	to := src.index_after('\n}\n', from) or { panic('no end of ${name}') }
+	return src[from..to + 3] + '\n'
+}
+
 mut fp := flag.new_flag_parser(os.args)
 old := fp.string('old', 0, '09d3c1b', 'commit of the old detector')
 fp.finalize()!
@@ -102,7 +109,8 @@ to := new_src.index('// lone_letter gives') or { panic('no end of the version ru
 sources := {
 	'old':   must(['git', '-C', root, 'show', '${old}:${rel}'])
 	'new':   new_src
-	'broad': new_src[..from] + broad_body + '\n' + new_src[to..]
+	// ends_a_word calls version_major, which stands in the part the variant replaces
+	'broad': new_src[..from] + broad_body + '\n' + fn_text(new_src, 'version_major') + new_src[to..]
 }
 for name, src in sources {
 	file := os.join_path(tmp, '${name}.v')

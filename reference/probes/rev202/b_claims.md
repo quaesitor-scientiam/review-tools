@@ -4,7 +4,9 @@
 out of its name line, and the detector after the round, and runs each on the fixtures that show a
 finding (macOS arm64). Output: `b_output_run.txt`. `b_mutants.vsh` plants the 50 wrong versions of
 `b_mutants.tsv` in a scratch tree and runs the fixtures of the detector there (`b_output_mutants.txt`):
-the unchanged detector passes 125, every one of the 50 fails at least one fixture. The whole suite
+the unchanged detector passes 125, every one of the 50 fails at least one fixture. The patterns are
+written against the detector as that round left it (commit `2115557`, where a run of its probe gave
+the same 50 on 2026-12-26). The reader has since been rewritten and some no longer apply (`NO CHANGE`). The whole suite
 (`v tests/run_fixtures.vsh`): 471 passed, 0 failed. `b_output_workflow_excerpts.txt` holds the
 confirmed list of the adversarial round as the workflow returned it.
 
