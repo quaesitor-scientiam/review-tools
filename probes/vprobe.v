@@ -134,6 +134,14 @@
 //                operator (`!=` as `<` and `>`, `<` as `<=`), and `x.len - N` in brackets two, N
 //                one less and one more; a `for` header, and a `.len` or a mask against
 //                0, give none (rev 185).
+//                A statement that only adds to a list (`a << x`) gives one with that statement
+//                dropped (a value that may do something, such as a call or an `or` block, still
+//                runs, as `_ = f()`), and `x in list` one as
+//                a look at the first entry (`x in list#[..1]`); on a map that does not compile,
+//                and the mutant is listed as not applicable, as is a dropped append that does not
+//                compile (rev 205).
+//                Not every such statement or look gives one: `append_statement` and
+//                `neighbour_edits` say which forms are left alone.
 //                `--list` prints them unrun.
 //   changed_from mutate: the same file at the revision the last mutation run covered (the merge
 //                base for the first run). Every function whose text differs is added to
@@ -2390,27 +2398,7 @@ fn literal_field(line string) ?string {
 			return none
 		}
 	}
-	// The brackets of the value close on this line; text in quotes does not count.
-	mut depth := 0
-	mut quote := u8(0)
-	for i := 0; i < value.len; i++ {
-		ch := value[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		match ch {
-			`'`, `"`, `\`` { quote = ch }
-			`(`, `[`, `{` { depth++ }
-			`)`, `]`, `}` { depth-- }
-			else {}
-		}
-	}
-	if depth != 0 || quote != 0 || value[value.len - 1] == `,` {
+	if !closes_on_line(value) || value[value.len - 1] == `,` {
 		return none
 	}
 	return code
@@ -2642,6 +2630,89 @@ fn state_check_mutants(path string, line_no int, line string, current string, st
 	return out
 }
 
+// closes_on_line says whether `code` closes as many brackets as it opens and leaves no quote open.
+// It counts them, so the kinds and the order are not compared. Text in quotes does not count.
+fn closes_on_line(code string) bool {
+	mut depth := 0
+	mut quote := u8(0)
+	for i := 0; i < code.len; i++ {
+		ch := code[i]
+		if quote > 0 {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		match ch {
+			`'`, `"`, `\`` { quote = ch }
+			`(`, `[`, `{` { depth++ }
+			`)`, `]`, `}` { depth-- }
+			else {}
+		}
+	}
+	if quote > 0 {
+		return false
+	}
+	return depth == 0
+}
+
+// without_comment returns `code` up to a comment at its end; a `//` in quotes is text.
+fn without_comment(code string) string {
+	mut quote := u8(0)
+	for i := 0; i < code.len; i++ {
+		ch := code[i]
+		if quote > 0 {
+			if ch == `\\` {
+				i++
+			} else if ch == quote {
+				quote = 0
+			}
+		} else if ch in [`'`, `"`, `\``] {
+			quote = ch
+		} else if code[i..].starts_with('//') {
+			return code[..i].trim_space()
+		}
+	}
+	return code
+}
+
+// append_statement returns the statement on `line` when all it does is add to a list (`a.b << x`).
+// A test that only reads what the function gives back passes without it: the line is dead, or
+// what it adds has no test (vlang/v branch claude/quic-tls-server-handshake, adversarial round 1,
+// 2026-12-18: the client's Finished was added to a transcript that nothing reads afterwards, rev
+// 205). Left alone: a shift whose answer is used on its own line, a value that goes on to a further
+// line, an append inside a block on one line (`.a { out << x }`), one whose left side holds more
+// than names, `.`, `[` and `]` (`m['k'] << x`), one before a `/* */` comment, and one whose value
+// holds a raw string that ends in a backslash, which is read as if it went on. A shift that is a
+// block's whole value, alone on its line, reads as an append and is planted, and so does one line of
+// a longer expression: cmd_mutate lists a drop that does not compile as not applicable.
+fn append_statement(line string) ?string {
+	code := without_comment(line.trim_space())
+	at := code.index(' << ') or { return none }
+	// A list is a name: `1 << n` is a shift.
+	if !(code[0].is_letter() || code[0] == `_`) {
+		return none
+	}
+	if !code[..at].bytes().all(is_ident_char(it) || it in [`.`, `[`, `]`]) {
+		return none
+	}
+	if code[code.len - 1] in [`,`, `+`, `-`, `*`, `/`, `|`, `&`] || !closes_on_line(code) {
+		return none
+	}
+	return line.trim_space()
+}
+
+// runs_something says whether `value`, what a dropped append added, may do something besides giving
+// a value: a call, a propagation (`!`, `?`), an `or` block or a channel receive. It then still runs,
+// as `_ = value`: without a read that moves a reader on, the loop around it may never end, and a
+// test that catches a lost skip says nothing about the append. The signs are looked for anywhere, in
+// quotes too, where `_ =` changes nothing.
+fn runs_something(value string) bool {
+	return value.contains_any('(!?') || value.contains(' or {') || value.contains('<-')
+}
+
 // neighbour_operators names, for each comparison, the operators beside it: the equal case moved in or
 // out, or one side of the number added or dropped.
 const neighbour_operators = {
@@ -2664,14 +2735,17 @@ struct NeighbourEdit {
 // integer literal or a `.len` with the operators beside its own, and each `x.len - N` inside
 // brackets with N one less and one more. A test that sends one wrong length, or one wrong end, passes
 // with these planted (vlang/v branch claude/quic-tls-server-handshake, adversarial round 2,
-// 2026-12-19, rev 185). Left alone: a `for` header, which can then run without end; a `.len`
-// or a mask (`x & 0x80`) against 0, where the edit changes nothing or gives one fixed answer, which
-// other kinds plant (a mask with the sign bit aside); a negative number (`n != -1`); comments and
-// quoted text (a raw string that ends in a backslash is read as if it went on); and operators
-// without a space on both sides, which vfmt does not write.
+// 2026-12-19, rev 185). And each look for a value in a list (`x in list`) as a look at its first
+// entry (`x in list#[..1]`), which passes when every test lists the wanted value first or alone
+// (the same branch, round 1, 2026-12-18, rev 205). Left alone: the first line of a `for` header,
+// which can then run without end; a `.len` or a mask (`x & 0x80`) against 0, where the edit changes
+// nothing or gives one fixed answer, which other kinds plant (a mask with the sign bit aside); a
+// negative number (`n != -1`); a list that is no plain name (`x in [1, 2]`, `x in f(y)`); a range
+// (`x in lo .. hi`); comments and quoted text (a raw string that ends in a backslash is read as if
+// it went on); and operators without a space on both sides, which vfmt does not write.
 fn neighbour_edits(line string) []NeighbourEdit {
 	code := line.trim_space()
-	if code.starts_with('for ') || code.contains(': for ') {
+	if code.starts_with('for ') || code.starts_with('$for ') || code.contains(': for ') {
 		return []
 	}
 	mut out := []NeighbourEdit{}
@@ -2728,6 +2802,16 @@ fn neighbour_edits(line string) []NeighbourEdit {
 					}
 				}
 				bare := left.trim_left('(!')
+				if op in ['in', '!in'] && is_list_name(right)
+					&& (end >= line.len || line[end] in [` `, `)`, `,`, `]`, `}`])
+					&& !line[end..].starts_with(' ..') {
+					// The list is cut, not the left side, which can be longer than this word
+					// (`a + b in xs`), and no entry is compared with `==`, which a sum type or an
+					// option refuses.
+					edit := neighbour_edit(line, start - op.len - 1, end, '${op} ${right}#[..1]',
+						'the look is at the first entry only')
+					out << edit
+				}
 				left_len := left.ends_with('.len')
 				right_len := right.ends_with('.len')
 				before := line[..word_start]
@@ -2754,9 +2838,23 @@ fn neighbour_edits(line string) []NeighbourEdit {
 // edit takes the line up to `to`, which occurs once.
 fn neighbour_edit(line string, from int, to int, text string, what string) NeighbourEdit {
 	if line.count(line[from..to]) < 2 {
-		return NeighbourEdit{line[from..to], text, what}
+		return NeighbourEdit{
+			find:    line[from..to]
+			replace: text
+			what:    what
+		}
 	}
-	return NeighbourEdit{line[..to], line[..from] + text, what}
+	return NeighbourEdit{
+		find:    line[..to]
+		replace: line[..from] + text
+		what:    what
+	}
+}
+
+// is_list_name says whether `s`, which holds letters, digits, `_` and dots, is a name, with the names
+// it is a field of (`h.list`), and no number or range.
+fn is_list_name(s string) bool {
+	return s.split('.').all(it != '' && !it[0].is_digit())
 }
 
 // is_integer says whether `s` is an integer literal: a digit, then digits, letters and `_`.
@@ -2780,7 +2878,9 @@ fn is_decimal(s string) bool {
 // member of an enum of the file that has three or more members, one per other member, so the
 // check is tried in each state (rev 163); and one per call that only respells a string
 // (`s.to_lower()`), with the string left as it came (rev 177); and each comparison with a number or
-// a length as its neighbours, and each `x.len - N` in brackets with N one off (rev 185).
+// a length as its neighbours, and each `x.len - N` in brackets with N one off (rev 185); and one
+// per statement that only adds to a list, dropped (see `runs_something`), and one per look
+// for a value in a list, as a look at its first entry (rev 205).
 fn generate_mutants(path string, names []string) []Mutant {
 	text := os.read_file(path) or {
 		fail('cannot read ${path}: ${err}')
@@ -2891,6 +2991,17 @@ fn generate_mutants(path string, names []string) []Mutant {
 				find:    drop.find
 				replace: drop.replace
 				note:    '${current}: ${drop.call} is left out'
+			}
+		}
+		if append := append_statement(line) {
+			// The whole trimmed line, so it occurs on the line once.
+			value := without_comment(append).all_after(' << ')
+			out << Mutant{
+				file:    path
+				line:    i + 1
+				find:    append
+				replace: if runs_something(value) { '_ = ${value}' } else { '' }
+				note:    '${current}: the append is dropped'
 			}
 		}
 		for edit in neighbour_edits(line) {
@@ -3958,6 +4069,16 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 			// A generated loop cut over a map or an iterator cannot be sliced: nothing to test.
 			verdict = 'NOT APPLICABLE (the iterable cannot be sliced: a map or an iterator)'
 			not_applicable++
+		} else if verdict.starts_with('INVALID: does not')
+			&& spec.mutants[i].note.ends_with(': the look is at the first entry only') {
+			// The name is a map, which has no slice: nothing to test.
+			verdict = 'NOT APPLICABLE (the look at the first entry does not compile: a map?)'
+			not_applicable++
+		} else if verdict.starts_with('INVALID: does not')
+			&& spec.mutants[i].note.ends_with(': the append is dropped') {
+			// One line of a longer expression (`x := a |`, then `b << 8`) cannot go alone.
+			verdict = 'NOT APPLICABLE (the dropped append does not compile: part of an expression?)'
+			not_applicable++
 		} else if verdict != '' {
 			untested++
 		}
@@ -4004,7 +4125,7 @@ fn cmd_mutate(given Spec, list_only bool, spec_path string) int {
 	println('')
 	println('${survived} survived. A survivor is a line no test checks; a mutant killed only by a test of something else is a gap too.')
 	if not_applicable > 0 {
-		println('${not_applicable} generated loop cuts do not apply: the loop goes over a map or an iterator.')
+		println('${not_applicable} generated mutants do not apply: a loop cut over a map or an iterator, or a look at a first entry or a dropped append that does not compile.')
 	}
 	if untested > 0 {
 		println('${untested} could not be tested (the INVALID and TIMEOUT rows): they are neither killed nor survived. Correct them and rerun.')

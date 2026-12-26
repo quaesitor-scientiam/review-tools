@@ -1,0 +1,2 @@
+list << x	the general form of the statement `vprobe mutate` drops; no value is stated for it
+2>/dev/null	a shell redirect the stream bullet tells the reviewer to type; it states no value

@@ -76,7 +76,8 @@ All four parts, every rev:
    appended inside that angle's `angle-checks` div. It must end with `(rev N)`.
 4. **Angle panel:** for each new bullet, an entry in that angle's `checks:` array in `angleData`,
    `'<strong>Title (rev N).</strong> Body.'`. Single-quoted JS strings: write `'` as `&rsquo;`
-   and `"` as `&ldquo;`/`&rdquo;` or `&quot;`; the previous entry needs a trailing comma.
+   and `"` as `&ldquo;`/`&rdquo;` or `&quot;`. Every entry ends with a comma, the last one too, so
+   that two branches that each append one still join into a valid list.
 
 A rule about the process rather than an angle (Phase R, logging, the gate) gets an `<li>` in
 the Phase R panel ending `(rev N)` in place of 3 and 4.
@@ -102,7 +103,8 @@ A new required artifact also gets a `recipe-step` div next to the related ones (
 Escape a pipe inside a cell, code included, as `\|` (`x \|\| y`), or it splits the cell.
 
 `reference/code-review-misses-data.js`: one entry in `MISS_ROWS` per Markdown row, appended
-before the closing `];`, as a JSON string (`json.dumps(..., ensure_ascii=False)`) of:
+before the closing `];`, as a JSON string (`json.dumps(..., ensure_ascii=False)`) followed by a
+comma, the last entry too, of:
 
 ```html
 <tr>

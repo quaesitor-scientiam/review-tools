@@ -55,6 +55,7 @@ Thumbs.db
 /reference/probes/rev188/mutants
 /reference/probes/rev188/sharing
 /reference/probes/rev189/run
+/reference/probes/rev205/server_handshake_round1
 /hooks/check_scripts
 /tests/check_scripts/run
 /reference/probes/rev191/run
