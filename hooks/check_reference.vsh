@@ -16,7 +16,8 @@
 // Started by the commit gate (require_code_review.v) before a commit or push in the repo, as the
 // program hooks/build_trace.vsh builds from this file; runnable by hand before committing. It
 // needs git, and says so when there is none; the JavaScript parse checks and the <div> count run
-// when node is on PATH.
+// when node is on PATH, and a node that ends with a failure is a problem. A diff is read as git
+// compares the files: no colour, diff program, textconv or binary attribute applies to it.
 //
 // A line that the change adds to a skill may have at most 100 characters (rev 164); lines
 // already longer are left as they are.
@@ -34,6 +35,8 @@ const md_rel = 'reference/code-review-misses.md'
 const js_rel = 'reference/code-review-misses-data.js'
 // An added line of a skill may have at most this many characters (rev 164).
 const line_limit = 100
+// The options of `git diff` that keep its output the comparison of the files' own lines.
+const plain_diff = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '--inter-hunk-context=0']
 const changelog_open = '<div class="changelog-body"><strong>rev '
 const item_ends = ['</strong>', '</div>', '</li>', '.', "'"]
 const node_program = '
@@ -70,14 +73,37 @@ fn run(exe string, args []string) (int, string, string) {
 	return code, text, errors
 }
 
-// git runs git in `root` and returns its exit code and its stdout; -1 and no text when git is
-// not on PATH.
-fn git(root string, args []string) (int, string) {
-	exe := os.find_abs_path_of_executable('git') or { return -1, '' }
-	mut all := ['-C', root]
+// git runs git in `root` under LC_ALL=C, with no GIT_TRACE variable, which would write to stderr,
+// and returns its exit code, its stdout and its stderr; -1 and no words when git is not on PATH.
+fn git(root string, args []string) (int, string, string) {
+	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
+	os.setenv('LC_ALL', 'C', true)
+	for name in os.environ().keys().filter(it.starts_with('GIT_TRACE')) {
+		os.unsetenv(name)
+	}
+	// --literal-pathspecs: a path here is a file's name, not a pattern.
+	mut all := ['-C', root, '--literal-pathspecs']
 	all << args
-	code, text, _ := run(exe, all)
-	return code, text
+	code, text, errors := run(exe, all)
+	return code, text, errors
+}
+
+// failed is the error for a git call that told nothing: the call, its exit code and its words.
+fn failed(args []string, code int, errors string) IError {
+	if code == -1 {
+		return error('git is not on PATH')
+	}
+	words := errors.trim_space().replace('\n', ' ')
+	return error('`git ${args.join(' ')}` ended with exit ${code}: ${words}')
+}
+
+// diff_of returns what a `git diff` with `args` prints. It exits 0 when it could compare.
+fn diff_of(root string, args []string) !string {
+	code, text, errors := git(root, args)
+	if code != 0 {
+		return failed(args, code, errors)
+	}
+	return text
 }
 
 // digits_at returns how many bytes of `text` from `at` on are digits, or dashes too when
@@ -195,23 +221,52 @@ fn rev_problems(page string, rev string) []string {
 	return out
 }
 
-// change_base returns the commit that the change of the checkout at `root` is measured from, for
-// a `git diff <commit> -- <files>`, which compares that commit with the files in the folder: the
-// commit where the branch left its upstream, so that the diff holds the unpushed commits and the
-// uncommitted change, staged or not, as one change. When the branch has no upstream, or git finds
-// no such commit, it is the commit where the branch left the default branch of `origin`, which a
-// clone has on record as refs/remotes/origin/HEAD. When git finds no such commit either (no
-// remote of that name, or no record), it is `HEAD`, which leaves the uncommitted change alone.
-// It is '' when git is not on PATH.
-fn change_base(root string) string {
+// no_base_words are git's ways to say that `merge-base` has nothing to start from: the branch has
+// no upstream commit, or `origin` has no default branch on record.
+const no_base_words = ['no upstream configured for branch', 'HEAD does not point to a branch',
+	'not stored as a remote-tracking branch', 'Not a valid object name @{upstream}',
+	'Not a valid object name refs/remotes/origin/HEAD']
+
+// change_base returns the commit that the change under review starts from: where the branch of
+// `root` left its upstream, so that the diff holds the unpushed commits and the uncommitted change,
+// staged or not, as one change. When the branch has no upstream, or git finds no such commit, it
+// is the commit where the branch left the default branch of `origin`, which a clone has on record
+// as refs/remotes/origin/HEAD. When git finds no such commit either (no remote of that name, or no
+// record), it is `HEAD`, which leaves the uncommitted change alone. It is '' when there is nothing
+// to compare: `root` is in no work tree, or its branch has no commit yet. A git call that fails is
+// an error.
+fn change_base(root string) !string {
+	inside := ['rev-parse', '--is-inside-work-tree']
+	code, text, errors := git(root, inside)
+	if code == 128 && errors.contains('not a git repository') {
+		return ''
+	}
+	if code != 0 {
+		return failed(inside, code, errors)
+	}
+	if text.trim_space() != 'true' {
+		return ''
+	}
+	head := ['log', '-1', '--format=%T']
+	head_code, _, head_errors := git(root, head)
+	if head_code == 128 && head_errors.contains('does not have any commits yet') {
+		return ''
+	}
+	if head_code != 0 {
+		return failed(head, head_code, head_errors)
+	}
 	for from in ['@{upstream}', 'refs/remotes/origin/HEAD'] {
-		code, text := git(root, ['merge-base', from, 'HEAD'])
-		if code == -1 {
-			return ''
-		}
-		base := text.trim_space()
-		if code == 0 && base != '' {
+		args := ['merge-base', from, 'HEAD']
+		base_code, out, said := git(root, args)
+		base := out.trim_space()
+		if base_code == 0 && base != '' {
 			return base
+		}
+		// Exit 1 and no word: the two have no commit in common.
+		no_start := (base_code == 1 && said == '') || (base_code == 128
+			&& no_base_words.any(said.contains(it)))
+		if !no_start {
+			return failed(args, base_code, said)
 		}
 	}
 	return 'HEAD'
@@ -221,16 +276,23 @@ fn change_base(root string) string {
 // Markdown table that is not four cells, and a different number of rows gained by the two
 // copies. The change is the one change_base describes: the unpushed commits together with the
 // uncommitted change, or the uncommitted change alone where it finds no commit the branch left
-// from. A diff git cannot make reads as empty: nothing is compared then. With no git on PATH
-// that is the problem it returns.
+// from. A git call that fails, or no git on PATH, is the problem it returns. On Windows a git
+// that cannot be started ends the whole program instead, with a nonzero exit.
 fn corpus_problems(root string) []string {
 	mut out := []string{}
-	base := change_base(root)
+	unread := 'so the corpus rows were not compared'
+	base := change_base(root) or { return ['${err.msg()}, ${unread}'] }
 	if base == '' {
-		return ['git is not on PATH, so the corpus rows were not compared']
+		return []
 	}
-	_, md_diff := git(root, ['diff', base, '--', md_rel])
-	_, js_diff := git(root, ['diff', base, '--', js_rel])
+	mut diffs := []string{}
+	for file in [md_rel, js_rel] {
+		mut args := ['diff']
+		args << plain_diff
+		args << [base, '--', file]
+		diffs << diff_of(root, args) or { return ['${err.msg()}, ${unread}'] }
+	}
+	md_diff, js_diff := diffs[0], diffs[1]
 	mut md_net := 0
 	for line in md_diff.split('\n') {
 		if is_row(line, '+') {
@@ -263,42 +325,42 @@ fn corpus_problems(root string) []string {
 // edited is an added line; a long line left as it was is not counted. Like corpus_problems it
 // reads the change change_base describes: the unpushed commits together with the uncommitted
 // change, or the uncommitted change alone where it finds no commit the branch left from. It
-// finds nothing in a file git does not track.
+// finds nothing in a file git does not track. A git call that fails, or no git on PATH, is the
+// problem it returns; a git that cannot be started is as in corpus_problems.
 fn long_line_problems(root string) []string {
 	skills := skill_files(root)
 	if skills.len == 0 {
 		return []
 	}
-	base := change_base(root)
+	unread := 'so the lines added to the skills were not measured'
+	base := change_base(root) or { return ['${err.msg()}, ${unread}'] }
 	if base == '' {
-		return ['git is not on PATH, so the lines added to the skills were not measured']
+		return []
 	}
-	mut diff_args := ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/',
-		base, '--']
-	diff_args << skills
-	_, diff := git(root, diff_args)
 	mut out := []string{}
-	mut file := ''
-	mut number := 0
-	// A file's header runs from `diff --git` to its first `@@`; only there is `+++ ` a header
-	// line, as an added line can start with `++ ` too.
-	mut in_header := false
-	for line in diff.split('\n') {
-		if line.starts_with('diff --git ') {
-			in_header = true
-			file = ''
-		} else if in_header && line.starts_with('+++ ') {
-			file = if line.starts_with('+++ b/') { line[6..] } else { '' }
-		} else if line.starts_with('@@ ') {
-			in_header = false
-			// `@@ -a,b +c,d @@`: the first added line is line c of the new file.
-			number = line.all_after(' +').all_before(' ').all_before(',').int()
-		} else if !in_header && line.starts_with('+') {
-			n := line[1..].trim_right('\r').runes().len
-			if file in skills && n > line_limit {
-				out << '${file}:${number} is ${n} characters, over the ${line_limit} an added line of a skill may have: ${first_runes(line[1..], 80)}'
+	// One file at a time, so that no name is read out of a diff, where git may quote it.
+	for file in skills {
+		mut args := ['diff', '-U0']
+		args << plain_diff
+		args << [base, '--', file]
+		diff := diff_of(root, args) or { return ['${err.msg()}, ${unread}'] }
+		mut number := 0
+		// The header runs to the first `@@`; only past it is `+` an added line.
+		mut in_header := true
+		for line in diff.split('\n') {
+			if line.starts_with('diff --git ') {
+				in_header = true
+			} else if line.starts_with('@@ ') {
+				in_header = false
+				// `@@ -a,b +c,d @@`: the first added line is line c of the new file.
+				number = line.all_after(' +').all_before(' ').all_before(',').int()
+			} else if !in_header && line.starts_with('+') {
+				n := line[1..].trim_right('\r').runes().len
+				if n > line_limit {
+					out << '${file}:${number} is ${n} characters, over the ${line_limit} an added line of a skill may have: ${first_runes(line[1..], 80)}'
+				}
+				number++
 			}
-			number++
 		}
 	}
 	return out
@@ -367,7 +429,10 @@ mut problems := check(root, want_rev).map('- ' + it)
 if node := os.find_abs_path_of_executable('node') {
 	// Captured, not written to a temp file: a fixed name in a shared folder follows a link
 	// planted there.
-	_, said, errors := run(node, ['-e', node_program, root + '/' + js_rel, root + '/' + html_rel])
+	code, said, errors := run(node, ['-e', node_program, root + '/' + js_rel, root + '/' + html_rel])
+	if code != 0 {
+		problems << '- `node` ended with exit ${code}, so the page and the data file were not checked'
+	}
 	told := (said + errors).trim_right('\n')
 	if told != '' {
 		problems << told

@@ -22,6 +22,8 @@ env:
   VC_COMMIT: 4bb0135a7d3af7dfe0a422172f0989271b05cb9f
   TCC_COMMIT: 60d606e37e6afe1ac5801fd88c55036a56b7caae
   V_C_ERROR_BUG_REPORT_DISABLED: '1'
+  # The vlang/tccbin commit (branch thirdparty-windows-amd64) for the Windows job.
+  TCC_WINDOWS_COMMIT: c2f1eaf22973877b336b8064271d725aa15a420a
 
 jobs:
   check:
@@ -104,3 +106,38 @@ jobs:
             printf 'The steps above left these in the checkout; add a line to .gitignore or clean up:\n%s\n' "$left"
             exit 1
           fi
+
+  # What the commit gate does when a program cannot be started is Windows behaviour, and the cases
+  # for it are skipped everywhere else.
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Keep the line endings of the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build V
+        shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/v" && cd "$RUNNER_TEMP/v"
+          git fetch -q --depth 1 https://github.com/vlang/v "$V_COMMIT"
+          git checkout -q FETCH_HEAD
+          git init -q vc
+          git -C vc fetch -q --depth 1 https://github.com/vlang/vc "$VC_COMMIT"
+          git -C vc checkout -q FETCH_HEAD
+          git init -q thirdparty/tcc
+          git -C thirdparty/tcc fetch -q --depth 1 https://github.com/vlang/tccbin "$TCC_WINDOWS_COMMIT"
+          git -C thirdparty/tcc checkout -q FETCH_HEAD
+          cmd //c 'makev.bat --local'
+          ./v.exe version
+          cygpath -w "$PWD" >> "$GITHUB_PATH"
+      - name: Build the hooks and test the commit gate
+        shell: bash
+        run: |
+          v hooks/build_trace.vsh
+          test -x bin/require_code_review.exe
+          test -x bin/check_reference.exe
+          v tests/require_code_review/run.vsh
