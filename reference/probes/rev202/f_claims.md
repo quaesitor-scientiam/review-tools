@@ -6,10 +6,10 @@ with the first version rule put back, and runs them on small inputs (macOS arm64
 
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |
-| Rev 202 exits 0 on a false quote in a bare line of a block comment (rule, page, corpus) | yes | `== block old: exit 0`; `block new` has a `FLAG` |
-| Rev 202 exits 0 on a false quote behind a V string that holds a double quote (rule, page, corpus) | yes | `== vstring old: exit 0`, 0 checks |
-| Rev 202 exits 0 on a curly-quoted false quote and on one under four words (rule, page, corpus) | yes | `== curly old: exit 0`, `== short old: exit 0` |
-| Rev 202 exits 0 on the later numbers of `section 6.2 and 9.9`, `6.2/9.9` and `6.2, 9.9 and 8.8` (rule, corpus) | yes | `== list old`, `== slash old`, `== commas old`: exit 0 |
+| Before that fix the detector exits 0 on a false quote in a bare line of a block comment (rule, page, corpus) | yes | `== block old: exit 0`; `block new` has a `FLAG` |
+| Before that fix the detector exits 0 on a false quote behind a V string that holds a double quote (rule, page, corpus) | yes | `== vstring old: exit 0`, 0 checks |
+| Before that fix the detector exits 0 on a curly-quoted false quote and on one under four words (rule, page, corpus) | yes | `== curly old: exit 0`, `== short old: exit 0` |
+| Before that fix the detector exits 0 on the later numbers of `section 6.2 and 9.9`, `6.2/9.9` and `6.2, 9.9 and 8.8` (rule, corpus) | yes | `== list old`, `== slash old`, `== commas old`: exit 0 |
 | Rev 202 reports 0 checks for `RFCs 9846 and 5246` (corpus) | yes | `== plural old: exit 0` |
 | A quote under two cited sections that one holds was ok for both (corpus) | yes | `== two old`: two ok rows, exit 0 |
 | After the RFC of an earlier sentence changed, the quote was not checked and its row said it was (corpus) | yes | `== carried old: exit 0`, no `quote` row |

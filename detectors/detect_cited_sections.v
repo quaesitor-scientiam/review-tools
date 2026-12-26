@@ -795,6 +795,26 @@ fn document_at(cites []Citation, at int) string {
 	return document
 }
 
+// ends_a_word reports whether a number like a version at `at` of the unit closes a word of small
+// letters and a hyphen, as `1.3` does in `pre-1.3`, or in `pre-` with `1.3` on the next line.
+// `TLS-7.1`, `Ab-2.0` and `appendices-3.1` stay listed.
+fn ends_a_word(unit Unit, at int) bool {
+	_ := version_major(unit.text, at) or { return false }
+	mut end := at
+	if end >= 2 && unit.text[end - 1] == ` ` && unit.owner[end - 2] != unit.owner[at] {
+		end--
+	}
+	if end < 2 || unit.text[end - 1] != `-` {
+		return false
+	}
+	mut from := end - 1
+	for from > 0 && unit.text[from - 1].is_letter() {
+		from--
+	}
+	word := unit.text[from..end - 1]
+	return word != '' && word == word.to_lower_ascii() && word != 'appendices'
+}
+
 // unread_of lists what the units hold that no reader takes.
 fn unread_of(units []Unit) []Unread {
 	mut out := []Unread{}
@@ -803,6 +823,9 @@ fn unread_of(units []Unit) []Unread {
 		mut found := map[int]string{}
 		unread_numbers(unit.text, cites, mut found)
 		for spot, what in found {
+			if ends_a_word(unit, spot) {
+				continue
+			}
 			first, last := sentence_of(unit.text, spot)
 			out << Unread{unit.owner[spot], what, unit.text[first..last].trim_space(), document_at(cites,
 				spot)}
