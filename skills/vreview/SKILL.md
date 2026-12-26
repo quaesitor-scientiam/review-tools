@@ -3621,6 +3621,25 @@ wire-parsing code.
   patterns because the returned key holds it is the one a stray copy of goes unseen. Found by the
   blind pass on the same commit: the key creation test never searched for the seed, and a seed
   clone freed without a wipe passed.
+- **G15 Every function of a type that can hold a secret is read for copies, called or not (rev
+  203).** Run this when the diff wipes a secret, or a doc or comment says that one is wiped. In V
+  a slice of a fixed array (`a[..]`, `a[..n]`, `a[n..]`) is a new heap array that nobody wipes,
+  inside `unsafe {}` too, where a slice of a heap array is a view. A slice written as a `mut`
+  argument (`f(mut a[..])`) is a view of the fixed array instead, and its row says so. (1) List the
+  types and fixed arrays the secret passes through, struct fields included. (2) Open every
+  non-test file that declares or takes one, whole, not its diff, and grep it for `[..`, `..]` and
+  for a range between two indexes. (3) Write the "Secret slices" output lines: one row per hit on a
+  fixed array, and one row per method of each listed type, "no slice" where it has none. A hit's
+  row says which secret the value can hold for any caller the signature allows, what the generated
+  C does there (`new_array_from_c_array`, `memdup`), and who wipes that copy.
+  **A copy nobody wipes is a finding at the library line, one finding per function.** These are not
+  reasons to drop it or to file it under the tests: only a test calls the function; this diff
+  passes it public values only; the line is older than the diff; no code calls it. A test that wipes
+  or works around such a copy is evidence for the library finding, not the finding. A generated C
+  file holds only the functions its program reaches: compile a caller of each function first.
+  Missed on vlang branch `claude/key-wiping-ed25519` (adversarial round 3, 2026-12-24), and again
+  by the blind pass of rev 200, whose rule stood under Angle J: it reported one method's copy as a
+  problem of the test that called it, and did not name the other method.
 
 ### Angle H — Absence search (what MUST exist but doesn't)
 
@@ -4656,10 +4675,10 @@ adds or changes:
   that handles only the first entry, or reads every entry at one offset, fails it. Missed on the
   same branch (adversarial round 2), with a whole-block decision from a partial overlap.
   *Slicing a fixed array copies it (rev 200).* `a[..]` on a `[N]u8` that holds a secret makes a heap
-  copy nobody wipes, in the library (`Scalar.bytes`, `Scalar.equal`) and in the test. Grep the
-  changed and the called code for `[..]` on fixed arrays, and read the generated C for
-  `new_array_from_c_array`. A comment that says where a secret lives ("on the stack") is checked
-  in the generated C too: V `memdup`s a local whose field address is taken. A pass under
+  copy nobody wipes, in a test too: grep the test for it. Where the copy is made in the library
+  function the test calls, the finding is the library's (Angle G, G15). A comment that says where
+  a secret lives ("on the stack") is checked in the generated C too: V `memdup`s a local whose field
+  address is taken. A pass under
   `-ownership` does not show that a test reuses no moved value: the check misses a move of an
   array that a function declared below its caller returns, serially too, and the parallel build
   checks functions in another order, so one test file passed there and failed with
@@ -6766,6 +6785,12 @@ Memory modes (Angle J, rev 193): <for a diff that wipes, releases or reuses memo
   after a copy is freed, copy after the original is freed, both freed, an `-autofree` scoped copy)
   — what the other handle did — the doc sentence that states it, or a finding> (or "N/A — the diff
   changes no memory lifetime").
+
+Secret slices (Angle G, rev 203): <for a diff that wipes a secret, or whose docs say one is wiped:
+  the types and fixed arrays the secret passes through; the non-test files read whole; one row per
+  slice of such a fixed array and one per method of each type — file:line, function — the secret
+  it can hold for any caller — the generated C there — who wipes the copy, "no slice", or a
+  finding at that line> (or "N/A — no secret is wiped").
 
 Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —
