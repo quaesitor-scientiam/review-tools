@@ -822,6 +822,17 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
      This is the actual finding column: every row with a non-empty entry
      here is a Phase 1 candidate, triaged in Phase 2 like anything else.
 
+   **A guard one side has and the other lacks is an unresolved row (rev 202).** "Same rule" is
+   not written over two functions that derive the same thing when one handles an input apart (a
+   fallback for a dotless name, an empty list, a nil) and the other does not: build that input
+   and run both. Missed on vlang branch `arm64-sum-match-array-len` (adversarial round 1,
+   2026-12-23).
+   **The sibling is also the other shape of the input (rev 202).** When the diff gives one shape
+   of an input a behaviour, cross the element kinds (a struct, an alias of one, an array) with the
+   positions (the value itself, an element, a field), and run each against the reference. A cell
+   that lacks the behaviour is reported, also when base lacks it too: say which, do not drop it.
+   Missed on the same branch.
+
    State "none" in matched behavior / intentional divergence / unresolved
    divergence individually where genuinely empty — do not omit a column.
 
@@ -1461,6 +1472,21 @@ platform makes this wrong?
   callable branch (`comptime.v:1540`, rev 96): `type Cb = fn (int) int` followed by
   `$zero(Cb)` failed, though the unnamed `$zero(fn (int) int)` worked; `/vreview` read the
   branch and the unnamed test only.
+- **A module or scope argument answers for every name in the string it is given (rev 202).** A
+  call that resolves a written type, path or constant in a module answers for all the names that
+  string holds. After substitution (a generic's arguments, a template, a macro) one string holds
+  names written by two parties. List each name by where it was written, and run a program in
+  which both places declare that name with different values, once with the first value the
+  smaller and once with it the larger: one of the two runs can print the right answer by luck.
+  Each kind of name gets its own pair of runs: a type, and a constant used inside a type (the
+  length in `[n]T`). A clash of types says nothing about a clash of constants, which can be
+  right on base while the type clash already fails there.
+  Missed on vlang branch `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
+- **A module cut out of a name is run on a name with no module (rev 202).** Cutting at the last
+  dot returns the whole name when there is no dot, so the lookup goes to a module that does not
+  exist, where a builtin or an already known type may still resolve. For each cut the diff adds
+  or starts to use, run the dotless name (the main module), plain and generic, with a part that
+  only a lookup in the right module finds: an alias, a constant. Missed on the same branch.
 - **A test of the nearest bracket gets rows with wrappers inside it (rev 160).** Code
   that classifies a token by the innermost open bracket or by the token beside it (is this `(`
   a call, is this `.` after an operator, is this name a field) gives another answer once a
@@ -1520,6 +1546,12 @@ platform makes this wrong?
 ### Angle B — Removed-behavior audit
 For every line the diff **deletes or replaces**: name the invariant it enforced,
 then find where the new code re-establishes it. If you can't, that's a candidate.
+- **A blanket write replaced by one built piece by piece is run over used storage (rev 202).**
+  A zero fill covers a value whatever its parts are; a loop that writes each part covers only
+  what the type's resolved layout says is there. Run each spelling of a part (named directly,
+  through an alias, nested, through an alias of a nested one) with the storage filled with
+  other values first: on fresh memory a short write can read as the zero it should be. Missed on
+  vlang branch `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
 - Removed guard → now-reachable bad state
 - Dropped error path → silent failure on a reachable code path
 - Narrowed validation leaving a gap
@@ -4395,6 +4427,17 @@ adds or changes:
   `$if !windows { }`, a shape the detector did not list, and `f.close()` before `os.rm` matters
   only on Windows, where removing an open file fails. A line whose effect differs by platform
   needs its test on the platform where it differs, or the user's decision to leave it untested.
+  **A function the diff splits has a planted bug at the call to the new part (rev 202).** Code
+  moved into a helper leaves the old callers depending on one new line. In each old caller put
+  its empty return (`return none`, `return ''`) in place of the call, and run the tests. This
+  is a changed line, so it is planted also when whole-function mutation is declined. Missed on
+  vlang branch `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
+  **A kill counts only under a command that CI or the default test run uses (rev 202).** A
+  test that fails only with a flag added by hand (another backend, `-prod`, a define) guards
+  nothing unless a CI step runs it with that flag: name the step (`file:line`), or the planted
+  bug is a survivor. This holds most for code the diff moved into a new function: the test of
+  the old path may run that path only under the flag. Missed on vlang branch
+  `arm64-sum-match-array-len` (adversarial round 1, 2026-12-23).
   **The test goes through the changed line (rev 147).** A test of a helper the line calls does
   not cover the line: a branch that calls `close_and_remove` is covered on Windows by a test that
   reaches that branch on Windows, not by a test of `close_and_remove`. A planted bug that only a
@@ -5135,6 +5178,13 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   a guard around a write had no mutant. Missed on the same branch (adversarial round 2):
   `if in_flight { ld.timer_set_at = now }` forced on passed every test, though an ACK-only
   packet must not restart the anti-deadlock timer (RFC 9002 Appendix A.5).
+  **The argument that names a context is swapped for the ambient one (rev 202).** For each
+  module, file, scope or target argument the diff adds, or starts to give a new value, plant the
+  value the surrounding code holds (the current module, the current file). `vprobe` plants no
+  such bug. It must fail a test, whose fixture is built from a place where the two differ and
+  declares the looked-up name in both with different values: built where the value is declared,
+  they are the same and every test passes. Missed on vlang branch `arm64-sum-match-array-len`
+  (adversarial round 1, 2026-12-23).
 - **Every constant handed to a system call is a mutant, and a callback is swapped with the act
   beside it (rev 128).** Two more hand mutants that the generated list never holds. For each
   access right, share mode, flag or class value the diff passes to an OS or library call: one
@@ -6796,6 +6846,16 @@ more than one implementation and no check in C")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
+
+Lookup contexts (Angles A and J, rev 202):
+<per call the diff adds or changes with a module, file or scope argument: who wrote each name in
+the string it resolves, types and constants listed apart — the run with both places declaring
+it, smaller and larger — the dotless name, plain and generic — the argument swapped for the
+ambient one: test that failed and the command CI runs it with, or SURVIVED>
+(or "the diff adds no lookup that takes a context")
+<per helper the diff moves code into: each old caller — the empty return planted at its call —
+the test that failed under a CI command, or SURVIVED>
+
 Base-vs-head variation table (Angle J):
 <rule — shape — base result — head result — same / program justifying the change / finding> (or "N/A — reason")
 
