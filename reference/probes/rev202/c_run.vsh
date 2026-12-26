@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 201 probe: the forms a real RFC text holds that the rev 201 detector (commit a25934e) did not
+// rev 202 probe: the forms a real RFC text holds that the rev 202 detector (commit a25934e) did not
 // handle, listed from the text with the commands of the rule, then the old and the current
 // detector on the fixtures of three of them.
 //

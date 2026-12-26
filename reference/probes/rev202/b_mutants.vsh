@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 201 probe: plants each wrong version of `detect_cited_sections.v` listed in `b_mutants.tsv`
+// rev 202 probe: plants each wrong version of `detect_cited_sections.v` listed in `b_mutants.tsv`
 // (name, a tab, a `perl -0pi -e` expression) in a scratch copy of the tree and runs the fixtures
 // of the detector there. A mutant is KILLED when at least one fixture fails.
 //
@@ -29,7 +29,7 @@ fn main() {
 	}
 	here := os.dir(@FILE)
 	root := os.dir(os.dir(os.dir(here)))
-	tree := os.join_path(out_dir, 'rev201_mutant_tree')
+	tree := os.join_path(out_dir, 'rev202_mutant_tree')
 	os.rmdir_all(tree) or {}
 	os.mkdir_all(os.join_path(tree, 'tests'))!
 	os.mkdir_all(os.join_path(tree, 'detectors'))!

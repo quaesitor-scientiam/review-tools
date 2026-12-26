@@ -1,6 +1,6 @@
-# rev 201 claims
+# rev 202 claims
 
-`b_run.vsh` builds the detector of rev 201 (commit `a25934e`), the same with `.all_before(' ')` taken
+`b_run.vsh` builds the detector of rev 202 (commit `a25934e`), the same with `.all_before(' ')` taken
 out of its name line, and the detector after the round, and runs each on the fixtures that show a
 finding (macOS arm64). Output: `b_output_run.txt`. `b_mutants.vsh` plants the 50 wrong versions of
 `b_mutants.tsv` in a scratch tree and runs the fixtures of the detector there (`b_output_mutants.txt`):
@@ -10,9 +10,9 @@ confirmed list of the adversarial round as the workflow returned it.
 
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |
-| `RFC 9846 section 6.1: zebra quokka numbers.` printed ok on rev 201 and is flagged now (corpus, SKILL.md) | yes | `b_output_run.txt`, `rfc_colon_form_bad`: old exit 0 `ok (words found; ...)`, new exit 1 `FLAG` |
-| A cite of another RFC printed `RESULT: 0 check(s) against RFC 9846, none flagged.` on rev 201 (corpus) | yes | `b_output_run.txt`, `rfc_cite_other_rfc_not_checked`: old exit 0; new exit 1 `not checked: cites RFC 9001, the file is RFC 9846` |
-| An odd number of quote marks made the prose a quote on rev 201 (corpus) | yes | `b_output_run.txt`, `rfc_odd_quote_marks_not_checked`: old `quote "disk. RFC 9846 section 6.1:" \| FLAG` |
+| `RFC 9846 section 6.1: zebra quokka numbers.` printed ok on rev 202 and is flagged now (corpus, SKILL.md) | yes | `b_output_run.txt`, `rfc_colon_form_bad`: old exit 0 `ok (words found; ...)`, new exit 1 `FLAG` |
+| A cite of another RFC printed `RESULT: 0 check(s) against RFC 9846, none flagged.` on rev 202 (corpus) | yes | `b_output_run.txt`, `rfc_cite_other_rfc_not_checked`: old exit 0; new exit 1 `not checked: cites RFC 9001, the file is RFC 9846` |
+| An odd number of quote marks made the prose a quote on rev 202 (corpus) | yes | `b_output_run.txt`, `rfc_odd_quote_marks_not_checked`: old `quote "disk. RFC 9846 section 6.1:" \| FLAG` |
 | Without `.all_before(' ')` every cite is dropped and the run reports 0 checks (corpus) | yes | `b_output_run.txt`, `rfc_header_spaces_after_number`, third block |
 | The round confirmed 14 of 14 candidates, 13 by 3 of 3 refuters and one by 2 of 3 (corpus, page) | yes | `b_output_workflow_excerpts.txt`, `votes KKK` 13 times and `votes KRK` once |
 | Each of the 50 planted wrong versions fails a fixture | yes | `b_output_mutants.txt`, 50 lines `KILLED` |
