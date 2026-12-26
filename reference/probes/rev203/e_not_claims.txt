@@ -1,0 +1,3 @@
+pre-	a word broken at the end of a line in the text of an RFC, not a value
+reference/probes/rev203/e_run.vsh	the path of the probe of this rev, not a claim about output
+section 6.1 and 6.2	a sentence form named as an open item; the run that shows it reads only the first section is reference/probes/rev203/d_output_run.txt

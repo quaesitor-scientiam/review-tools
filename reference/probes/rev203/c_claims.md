@@ -1,6 +1,6 @@
-# rev 202 claims
+# rev 203 claims
 
-`c_run.vsh` lists, from a text of an RFC, the forms the rev 202 detector (commit `a25934e`) did not
+`c_run.vsh` lists, from a text of an RFC, the forms the rev 203 detector (commit `a25934e`) did not
 handle, and runs the detector of that commit and the current one on four fixtures (macOS arm64).
 Output: `c_output_run.txt`. The blind pass itself is a subagent report and is not in this folder; its
 numbers (8 of 14 caught, one in part) are counted from that report by hand in the table of the
@@ -15,11 +15,11 @@ heading (`Author's Address`), a message in a file that does not end in `.md` rea
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |
 | The forms are listed from a copy with a command (rule, corpus) | yes | `c_output_run.txt`, the two `census` lines: sample 1, 1, 1; RFC 9846 has 39 hyphen-ended lines and unnumbered column-0 lines |
-| A quote broken at a hyphen was flagged by the rev 202 detector (corpus) | yes | `c_output_run.txt`, `rfc_hyphen_quote_good`: old exit 1 `FLAG ... not in the cited section`, current exit 0 |
-| An unnumbered heading ended no section on rev 202 (corpus) | yes | `c_output_run.txt`, `rfc_unnumbered_heading_ends_section_bad`: old exit 0, current exit 1 |
-| `RFC 9846 section 6.2 (Error Alerts) says zebras are fatal.` printed ok on rev 202 (corpus, rule) | yes | `c_output_claims.txt`: `rev 202: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebras` |
-| `zebra alerts are in RFC 9846 section 6.2 and fatal.` printed ok on rev 202 (corpus, rule) | yes | `c_output_claims.txt`: `rev 202: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebra` |
-| `nature` passed on `signatures` on rev 202 (page, corpus) | yes | `c_output_claims.txt`, the `defines nature` line: `rev 202: exit 0`, `now: exit 1` |
+| A quote broken at a hyphen was flagged by the rev 203 detector (corpus) | yes | `c_output_run.txt`, `rfc_hyphen_quote_good`: old exit 1 `FLAG ... not in the cited section`, current exit 0 |
+| An unnumbered heading ended no section on rev 203 (corpus) | yes | `c_output_run.txt`, `rfc_unnumbered_heading_ends_section_bad`: old exit 0, current exit 1 |
+| `RFC 9846 section 6.2 (Error Alerts) says zebras are fatal.` printed ok on rev 203 (corpus, rule) | yes | `c_output_claims.txt`: `rev 203: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebras` |
+| `zebra alerts are in RFC 9846 section 6.2 and fatal.` printed ok on rev 203 (corpus, rule) | yes | `c_output_claims.txt`: `rev 203: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebra` |
+| `nature` passed on `signatures` on rev 203 (page, corpus) | yes | `c_output_claims.txt`, the `defines nature` line: `rev 203: exit 0`, `now: exit 1` |
 
 `c_claims.vsh` builds the detector of commit `2115557` from `git show` and the working tree's detector,
 then runs both on five one-line comments (macOS arm64). Controls: `lists the error alerts` exits 0 on

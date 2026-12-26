@@ -1,6 +1,6 @@
 #!/usr/bin/env -S v
 
-// rev 202 probe, second part: five one-line comments run through the detector of rev 202 (commit
+// rev 203 probe, second part: five one-line comments run through the detector of rev 203 (commit
 // 2115557) and through the working tree's detector, with the text of RFC 9846.
 //
 // trace: the line `// RFC 9846 section 6.2 lists the zebra alerts.` has the claim verb `lists`
@@ -8,7 +8,7 @@
 // `zebra`, so both detectors print FLAG with `zebra` and exit 1.
 // controls: known-pass = `lists the error alerts` exits 0 on both detectors; known-fail = the
 // `zebra` line exits 1 on both. The two zebra forms with a bracket and with `and` exit 0 on the
-// detector of rev 202 and 1 on the current one.
+// detector of rev 203 and 1 on the current one.
 //
 // Usage: v run c_claims.vsh [--rfc <rfc text>] [--old-commit 2115557]
 import os
@@ -44,8 +44,8 @@ fn run(exe string, rfc string, file string) string {
 fn main() {
 	mut fp := flag.new_flag_parser(os.args)
 	rfc := fp.string('rfc', 0, '/private/tmp/claude-501/s/479681599718/scratchpad/rfc9846.txt', 'text of RFC 9846')
-	old_commit := fp.string('old-commit', 0, '2115557', 'commit of the rev 202 detector')
-	work := os.join_path(os.temp_dir(), 'rev202_claims_${os.getpid()}')
+	old_commit := fp.string('old-commit', 0, '2115557', 'commit of the rev 203 detector')
+	work := os.join_path(os.temp_dir(), 'rev203_claims_${os.getpid()}')
 	os.mkdir_all(work)!
 	defer {
 		os.rmdir_all(work) or {}
@@ -59,7 +59,7 @@ fn main() {
 		f := os.join_path(work, 'line${i}.v')
 		os.write_file(f, line + '\n')!
 		println(line)
-		println('  rev 202: ${run(os.join_path(work, 'old'), rfc, f)}')
+		println('  rev 203: ${run(os.join_path(work, 'old'), rfc, f)}')
 		println('  now:     ${run(os.join_path(work, 'new'), rfc, f)}')
 	}
 }

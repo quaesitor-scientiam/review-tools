@@ -23,7 +23,7 @@
 //
 // Usage: detect_cited_sections [--rfc <rfc_text_file>] [--prose] <file> [base_copy_or_empty]
 // Exit: 1 = at least one citation listed; 0 = none; 2 = usage error.
-// With `--rfc` (rev 202) the new sentences are checked against that RFC text, and exit 1 means a
+// With `--rfc` (rev 203) the new sentences are checked against that RFC text, and exit 1 means a
 // check flagged or a citation or quote was not checked; see the `--rfc mode` block below.
 module main
 
@@ -222,7 +222,7 @@ const section_words = ['sections', 'section', 'sec.', 'appendix']
 
 // sections_at reads the sections named at `at`: `§4.2`, `§§4.1 and 4.2`, `section 4.2`. The list is
 // empty when the sign or the word stands there without a number. The byte of each number is given
-// with it (rev 202).
+// with it (rev 203).
 fn sections_at(text string, lower string, at int) ?([]string, []int, int) {
 	sign := '§'
 	if stands_at(text, at, sign) {
@@ -835,7 +835,7 @@ fn unread_of(units []Unit) []Unread {
 	return out
 }
 
-// ---- --rfc mode (rev 202) --------------------------------------------------------------------
+// ---- --rfc mode (rev 203) --------------------------------------------------------------------
 // With `--rfc <file>` each NEW sentence is checked against the text of one RFC:
 //  1. a section of that RFC that it cites has a heading in the file;
 //  2. a quoted string of four or more words is in the file (whitespace collapsed, a hyphen that
@@ -1440,7 +1440,7 @@ fn rfc_verdicts(r Rfc, units []Unit, old map[string]bool) []Verdict {
 			out << check_row(r, row, by_unit[row.unit].filter(it.covers(r, row)).map(it.quote))
 			continue
 		}
-		// No check reaches this citation: say so, with the reason (rev 202, round 1).
+		// No check reaches this citation: say so, with the reason (rev 203, round 1).
 		reason := if c.document != '' && c.document != r.name {
 			'cites ${c.document}, the file is ${r.name}'
 		} else if c.document == '' {
