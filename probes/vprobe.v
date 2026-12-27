@@ -221,6 +221,9 @@ import regex
 import time
 import hash.fnv1a
 import strconv
+import v.pref
+import v.scanner
+import v.token
 
 const user_kinds = ['own_file', 'own_dir', 'own_empty_dir', 'link_to_file', 'link_to_dir']
 const root_kinds = ['other_file', 'other_dir', 'other_link_to_file', 'other_link_to_dir', 'root_file',
@@ -1754,6 +1757,55 @@ fn fn_name(header string) string {
 	return rest[..end]
 }
 
+// code_view returns `line`, at the same length, with the inside of every quoted literal made of `_`
+// and of every comment made of spaces, and whether a quote is left open. The quotes and `//`, `/*` and
+// `*/` stay, and an interpolation is part of its string. A caller searches the view and cuts from
+// `line`. V's own scanner reads the line, on its own: a line inside a string or a comment that starts
+// on an earlier line is read as code.
+fn code_view(line string) (string, bool) {
+	mut view := line.bytes()
+	mut files := token.FileSet.new()
+	mut file := files.add_file('line.v', line.len)
+	file.index_lines(line)
+	mut s := scanner.new_scanner(&pref.Preferences{}, .scan_comments)
+	s.init(file, line)
+	mut quote := -1 // where the literal being read opens
+	for {
+		tok := s.scan()
+		if tok == .eof {
+			break
+		}
+		if tok == .comment {
+			text := line[s.pos..s.offset]
+			closed := text.len >= 4 && text.starts_with('/*') && text.ends_with('*/')
+			for i in s.pos + 2 .. s.offset - if closed { 2 } else { 0 } {
+				view[i] = ` `
+			}
+			continue
+		}
+		if quote < 0 && tok in [.string, .char] {
+			// A raw or C string starts at its letter.
+			quote = if line[s.pos] in [`'`, `\x22`, `\x60`] { s.pos } else { s.pos + 1 }
+		}
+		if quote >= 0 && !s.in_str_inter && !s.in_str_incomplete {
+			closed := line[s.offset - 1] == line[quote]
+			for i in quote + 1 .. s.offset - if closed { 1 } else { 0 } {
+				view[i] = `_`
+			}
+			quote = -1
+		}
+	}
+	// An interpolation that does not end on the line.
+	if quote >= 0 {
+		for i in quote + 1 .. line.len {
+			view[i] = `_`
+		}
+	}
+	open := quote >= 0 || s.diagnostics.any((it.message.starts_with('unterminated')
+		|| it.message.starts_with('unfinished')) && !it.message.contains('comment'))
+	return view.bytestr(), open
+}
+
 // clause_drops returns, for a line whose condition joins clauses with `&&` or `||`, the texts
 // whose removal drops one clause each, those of a group in parentheses or brackets included.
 fn clause_drops(line string) []string {
@@ -1766,9 +1818,6 @@ fn clause_drops(line string) []string {
 // starts and ends on the line.
 fn top_clause_drops(line string) ([]string, int, int) {
 	code := line.trim_space()
-	if code == '' || code.starts_with('//') {
-		return []string{}, 0, 0
-	}
 	start := line.len - line.trim_left(' \t').len
 	lead := code.starts_with('&& ') || code.starts_with('|| ')
 	mut s := start
@@ -1804,24 +1853,14 @@ fn top_clause_drops(line string) ([]string, int, int) {
 	}
 	mut ops := []int{}
 	mut depth := 0
-	mut quote := u8(0)
+	view, _ := code_view(line)
 	for i := s; i < e; i++ {
-		ch := line[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch in [`'`, `"`, `\``] {
-			quote = ch
-		} else if ch in [`(`, `[`] {
+		ch := view[i]
+		if ch in [`(`, `[`] {
 			depth++
 		} else if ch in [`)`, `]`] {
 			depth--
-		} else if depth == 0 && i + 4 <= e && line[i..i + 4] in [' && ', ' || '] && i > s {
+		} else if depth == 0 && i + 4 <= e && view[i..i + 4] in [' && ', ' || '] && i > s {
 			ops << i
 		}
 	}
@@ -1845,29 +1884,19 @@ fn top_clause_drops(line string) ([]string, int, int) {
 fn block_start(line string, from int) int {
 	mut depth := 0
 	mut braces := 0
-	mut quote := u8(0)
+	view, _ := code_view(line)
 	for i := from; i < line.len; i++ {
-		ch := line[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch in [`'`, `"`, `\``] {
-			quote = ch
-		} else if ch in [`(`, `[`] {
+		ch := view[i]
+		if ch in [`(`, `[`] {
 			depth++
 		} else if ch in [`)`, `]`] {
 			depth--
 		} else if ch == `{` {
-			word := line[from..i].trim_right(' ').fields()
+			word := view[from..i].fields()
 			last := if word.len > 0 { word.last().trim_left('!(') } else { '' }
 			if braces > 0 || last in ['unsafe', 'or'] {
 				braces++
-			} else if depth == 0 && line[i - 1] == ` ` {
+			} else if depth == 0 && view[i - 1] == ` ` {
 				return i - 1
 			}
 		} else if ch == `}` && braces > 0 {
@@ -1893,22 +1922,12 @@ mut:
 // in it.
 fn group_drops(line string, from int, to int) []string {
 	mut drops := []string{}
-	mut quote := u8(0)
+	view, _ := code_view(line)
 	mut opened := []Group{}
 	mut groups := []Group{}
 	for i := from; i < to; i++ {
-		ch := line[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch in [`'`, `"`, `\``] {
-			quote = ch
-		} else if ch in [`(`, `[`, `{`] {
+		ch := view[i]
+		if ch in [`(`, `[`, `{`] {
 			opened << Group{
 				open:   ch
 				starts: [i + 1]
@@ -1923,11 +1942,11 @@ fn group_drops(line string, from int, to int) []string {
 			top := opened.len - 1
 			if ch == `,` {
 				opened[top].starts << i + 1
-			} else if ch == `|` && line[opened[top].starts.last()..i].trim_space() == '' {
+			} else if ch == `|` && view[opened[top].starts.last()..i].trim_space() == '' {
 				// The parameters of a lambda, `|a, b|`, come before its condition.
-				i = line.index_after('|', i + 1) or { to }
+				i = view.index_after('|', i + 1) or { to }
 				opened[top].starts[opened[top].starts.len - 1] = i + 1
-			} else if i + 4 <= to && line[i..i + 4] in [' && ', ' || '] {
+			} else if view[i..].starts_with(' && ') || view[i..].starts_with(' || ') {
 				opened[top].ops << i
 			}
 		}
@@ -1979,32 +1998,19 @@ fn part_drops(line string, from int, to int, ops []int) []string {
 // bracket and string. Several values (`a == b, c`) are not one answer to replace.
 fn top_level_comparison(expr string) bool {
 	mut depth := 0
-	mut quote := u8(0)
 	mut found := false
-	for i := 0; i < expr.len; i++ {
-		ch := expr[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch in [`'`, `"`, `\``] {
-			quote = ch
-		} else if ch in [`(`, `[`] {
+	view, _ := code_view(expr)
+	for i := 0; i < view.len; i++ {
+		ch := view[i]
+		if ch in [`(`, `[`] {
 			depth++
 		} else if ch in [`)`, `]`] {
 			depth--
 		} else if depth == 0 && ch == `,` {
 			return false
-		} else if depth == 0 && ch == ` ` {
-			for op in [' == ', ' != ', ' !in ', ' in ', ' < ', ' > ', ' <= ', ' >= ', ' is ', ' !is '] {
-				if i + op.len <= expr.len && expr[i..i + op.len] == op {
-					found = true
-				}
-			}
+		} else if depth == 0 && [' == ', ' != ', ' !in ', ' in ', ' < ', ' > ', ' <= ', ' >= ',
+			' is ', ' !is '].any(view[i..].starts_with(it)) {
+			found = true
 		}
 	}
 	return found
@@ -2185,7 +2191,7 @@ fn changed_constants(base_path string, path string) []ConstDecl {
 		out << ConstDecl{
 			line: i + 1
 			name: decl.all_before(' = ').trim_space()
-			raw:  decl.all_after(' = ').all_before('//').trim_space()
+			raw:  without_comment(decl.all_after(' = ')).trim_space()
 		}
 	}
 	return out
@@ -2460,30 +2466,13 @@ struct RespellingDrop {
 // the edit that leaves the value as it came. No condition-based kind lists them: a test whose one
 // unusual spelling gives the same answer with and without the call passes either way (vlang/v
 // branch asm-intel-ptr-shift-width, adversarial round 1, 2026-12-15: `DWORD` read as no 64-bit
-// size, which is also the answer for `dword`). Text in quotes is left alone, so a call inside an
-// interpolation is not listed, and neither is a call that closes on another line, or one after a
-// raw string that ends in a backslash (`r'\'`), which is read as if it went on.
+// size, which is also the answer for `dword`). Text in quotes and comments is left alone, so a call
+// inside an interpolation is not listed, and neither is a call that closes on another line.
 fn respelling_drops(line string) []RespellingDrop {
 	mut out := []RespellingDrop{}
-	mut quote := u8(0)
-	for i := 0; i < line.len; i++ {
-		ch := line[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch in [`'`, `"`, `\``] {
-			quote = ch
-			continue
-		}
-		if line[i..].starts_with('//') {
-			break
-		}
-		if ch != `.` {
+	view, _ := code_view(line)
+	for i := 0; i < view.len; i++ {
+		if view[i] != `.` {
 			continue
 		}
 		mut open := i + 1
@@ -2576,10 +2565,10 @@ fn file_enum_members(lines []string) map[string][]string {
 // `==` (the check also holds in every state but `.o`) and `x == .o` for `!=`. A check tested in
 // two of three states passes with the third added. Missed on vlang/v PR 28164's h3 client fixes
 // (adversarial round of 2026-12-06): `r.mode == .frame_header` passed every test as
-// `r.mode != .data_payload`. A comment line, text after `//`, and a comparison whose text occurs
-// twice on the line give none.
+// `r.mode != .data_payload`. A comment line, text after a `//` comment, and a comparison whose text
+// occurs twice on the line give none.
 fn state_check_mutants(path string, line_no int, line string, current string, states map[string][]string) []Mutant {
-	code := line.all_before('//')
+	code := without_comment(line)
 	mut out := []Mutant{}
 	for op in [' == .', ' != .'] {
 		mut from := 0
@@ -2631,51 +2620,34 @@ fn state_check_mutants(path string, line_no int, line string, current string, st
 }
 
 // closes_on_line says whether `code` closes as many brackets as it opens and leaves no quote open.
-// It counts them, so the kinds and the order are not compared. Text in quotes does not count.
+// It counts them, so the kinds and the order are not compared. Text in quotes and comments does not
+// count.
 fn closes_on_line(code string) bool {
+	view, open := code_view(code)
+	if open {
+		return false
+	}
 	mut depth := 0
-	mut quote := u8(0)
-	for i := 0; i < code.len; i++ {
-		ch := code[i]
-		if quote > 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
+	for ch in view {
 		match ch {
-			`'`, `"`, `\`` { quote = ch }
 			`(`, `[`, `{` { depth++ }
 			`)`, `]`, `}` { depth-- }
 			else {}
 		}
 	}
-	if quote > 0 {
-		return false
-	}
 	return depth == 0
 }
 
-// without_comment returns `code` up to a comment at its end; a `//` in quotes is text.
+// without_comment returns `code` up to a `//` comment at its end; a `//` in quotes or in a `/* */`
+// comment is text.
 fn without_comment(code string) string {
-	mut quote := u8(0)
-	for i := 0; i < code.len; i++ {
-		ch := code[i]
-		if quote > 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-		} else if ch in [`'`, `"`, `\``] {
-			quote = ch
-		} else if code[i..].starts_with('//') {
-			return code[..i].trim_space()
-		}
+	view, _ := code_view(code)
+	at := view.last_index('//') or { return code }
+	// A `//` right after a `*` is where one block comment ends and the next starts.
+	if at > 0 && view[at - 1] == `*` {
+		return code
 	}
-	return code
+	return code[..at].trim_space()
 }
 
 // append_statement returns the statement on `line` when all it does is add to a list (`a.b << x`).
@@ -2684,8 +2656,7 @@ fn without_comment(code string) string {
 // 2026-12-18: the client's Finished was added to a transcript that nothing reads afterwards, rev
 // 205). Left alone: a shift whose answer is used on its own line, a value that goes on to a further
 // line, an append inside a block on one line (`.a { out << x }`), one whose left side holds more
-// than names, `.`, `[` and `]` (`m['k'] << x`), one before a `/* */` comment, and one whose value
-// holds a raw string that ends in a backslash, which is read as if it went on. A shift that is a
+// than names, `.`, `[` and `]` (`m['k'] << x`), and one before a `/* */` comment. A shift that is a
 // block's whole value, alone on its line, reads as an append and is planted, and so does one line of
 // a longer expression: cmd_mutate lists a drop that does not compile as not applicable.
 fn append_statement(line string) ?string {
@@ -2741,34 +2712,19 @@ struct NeighbourEdit {
 // which can then run without end; a `.len` or a mask (`x & 0x80`) against 0, where the edit changes
 // nothing or gives one fixed answer, which other kinds plant (a mask with the sign bit aside); a
 // negative number (`n != -1`); a list that is no plain name (`x in [1, 2]`, `x in f(y)`); a range
-// (`x in lo .. hi`); comments and quoted text (a raw string that ends in a backslash is read as if
-// it went on); and operators without a space on both sides, which vfmt does not write.
+// (`x in lo .. hi`); comments and quoted text; and operators without a space on both sides, which
+// vfmt does not write.
 fn neighbour_edits(line string) []NeighbourEdit {
 	code := line.trim_space()
 	if code.starts_with('for ') || code.starts_with('$for ') || code.contains(': for ') {
 		return []
 	}
 	mut out := []NeighbourEdit{}
-	mut quote := u8(0)
+	view, _ := code_view(line)
 	mut depth := 0
-	mut word := 0 // where the text since the last space or tab outside quotes starts
-	for i := 0; i < line.len; i++ {
-		ch := line[i]
-		if quote > 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if line[i..].starts_with('//') {
-			break
-		}
-		match ch {
-			`'`, `"`, `\`` {
-				quote = ch
-			}
+	mut word := 0 // where the text since the last space or tab outside quotes and comments starts
+	for i := 0; i < view.len; i++ {
+		match view[i] {
 			`[` {
 				depth++
 			}
@@ -2780,7 +2736,7 @@ fn neighbour_edits(line string) []NeighbourEdit {
 			}
 			` ` {
 				left := line[word..i]
-				op := line[i + 1..].all_before(' ')
+				op := view[i + 1..].all_before(' ')
 				start := i + op.len + 2
 				word_start := word
 				word = i + 1
@@ -4213,28 +4169,17 @@ fn is_ident_char(c u8) bool {
 }
 
 // matching_paren returns the index of the parenthesis that closes the one at `open`, or -1 when it
-// is not on this line.
+// is not on this line. It reads from `open`, so a call inside a `${...}` of a string is matched too.
 fn matching_paren(line string, open int) int {
 	mut depth := 0
-	mut quote := u8(0)
-	for i := open; i < line.len; i++ {
-		ch := line[i]
-		if quote != 0 {
-			if ch == `\\` {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		if ch in [`'`, `"`, `\``] {
-			quote = ch
-		} else if ch in [`(`, `[`] {
+	view, _ := code_view(line[open..])
+	for i, ch in view.bytes() {
+		if ch in [`(`, `[`] {
 			depth++
 		} else if ch in [`)`, `]`] {
 			depth--
 			if depth == 0 {
-				return i
+				return open + i
 			}
 		}
 	}
@@ -4256,7 +4201,8 @@ fn find_calls(line string, name string) []CallSite {
 				args := line[open + 1..close]
 				mut arg1 := args
 				mut depth := 0
-				for k, ch in args.bytes() {
+				view, _ := code_view(args)
+				for k, ch in view.bytes() {
 					if ch in [`(`, `[`] {
 						depth++
 					} else if ch in [`)`, `]`] {

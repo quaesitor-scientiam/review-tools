@@ -1133,8 +1133,6 @@ fn test_append_statement_takes_only_a_statement_that_adds_to_a_list() {
 		'\t.x { a << b }',
 		'\telse { a << b }',
 		'\ta << ',
-		// A raw string that ends in a backslash is read as if it went on.
-		"\ta << r'x\\'",
 	] {
 		assert append_statement(line) == none, line
 	}
@@ -1257,4 +1255,177 @@ fn test_closes_on_line_counts_brackets_and_quotes_apart() {
 	for code in ['f(a', 'a)', "'a", "'a\\'", ") 'x", '[1, (2]'] {
 		assert !closes_on_line(code), code
 	}
+}
+
+// The tests from here to the end are of `code_view` and of its callers: text that a loop over
+// quotes alone misreads (a raw string that ends in a backslash, a `/* */` comment, a quote or `//`
+// inside an interpolation or a string), and the edges of what each caller takes.
+
+fn test_append_statement_reads_a_raw_string_that_ends_in_a_backslash() {
+	assert append_statement("\ta << r'x\\'") or { '' } == "a << r'x\\'"
+}
+
+fn test_clause_drops_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert clause_drops("\tif s == r'\\' && a {") == ["s == r'\\' && ", ' && a']
+}
+
+fn test_block_start_finds_the_block_after_a_raw_string_that_ends_in_a_backslash() {
+	assert clause_drops("\tx := if s == r'\\' && a { 1 } else { 2 }") == [
+		"s == r'\\' && ",
+		' && a',
+	]
+}
+
+fn test_group_drops_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert clause_drops("\tf(r'\\', a && b)") == ['a && ', ' && b']
+}
+
+fn test_top_level_comparison_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert top_level_comparison("r'\\' == s")
+	assert !top_level_comparison('a /* b == c */')
+}
+
+fn test_respelling_drops_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert respelling_drops("\tx := r'\\' + s.to_lower()").map(it.call) == ['.to_lower()']
+	assert respelling_drops('\tx := a /* s.to_lower() */').map(it.call) == []
+}
+
+fn test_closes_on_line_reads_raw_strings_and_comments() {
+	assert closes_on_line("f(r'\\')")
+	assert closes_on_line('a /* ( */')
+}
+
+fn test_without_comment_reads_a_raw_string_that_ends_in_a_backslash() {
+	assert without_comment("a << r'\\' // c") == "a << r'\\'"
+	assert without_comment('a << x /* // */') == 'a << x /* // */'
+	// Where one block comment ends and the next starts, or a `//` comment follows one.
+	assert without_comment('a /* y *//* z */ b') == 'a /* y *//* z */ b'
+	assert without_comment('a /* y */// c') == 'a /* y */'
+}
+
+fn test_neighbour_edits_reads_raw_strings_and_comments() {
+	assert edits_of("\tif s == r'\\' && n > 0 {") == ['n > 0|n >= 0']
+	assert edits_of('\tx := a /* n > 0 */') == []
+}
+
+fn test_matching_paren_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert matching_paren("f(r'\\')", 1) == 6
+}
+
+fn test_find_calls_does_not_split_an_argument_at_a_quoted_comma() {
+	assert find_calls("x := f('a,b', c)", 'f').map(it.arg1) == ["'a,b'"]
+}
+
+fn test_state_check_mutants_reads_slashes_in_a_string_as_text() {
+	states := {
+		'data': ['head', 'data', 'end']
+	}
+	ms := state_check_mutants('p.v', 3, "\tif s == 'a//' && r.mode == .data {", 'f', states)
+	assert ms.map(it.find) == ['r.mode == .data', 'r.mode == .data']
+	// A check inside an interpolation is a check.
+	assert state_check_mutants('p.v', 3, "\tx := '\${r.mode == .data}'", 'f', states).len == 2
+}
+
+fn test_a_call_inside_an_interpolation_is_found() {
+	line := "x := 'a \${f(g(1, 2), c)} b'"
+	assert matching_paren(line, line.index_u8(`(`)) == line.len - 5
+	assert find_calls(line, 'f').map(it.arg1) == ['g(1, 2)']
+}
+
+fn test_changed_constants_keeps_slashes_in_a_string() {
+	dir := os.join_path(os.vtmp_dir(), 'vprobe_const_${os.getpid()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	base := os.join_path(dir, 'base.v')
+	head := os.join_path(dir, 'head.v')
+	os.write_file(base, 'module main\n')!
+	os.write_file(head, "module main\n\nconst url = 'http://x' // c\n")!
+	assert changed_constants(base, head).map(it.raw) == ["'http://x'"]
+}
+
+fn test_code_view_blanks_the_inside_of_quotes_and_comments() {
+	for line, want in {
+		'':                        ''
+		'a + b':                   'a + b'
+		"s == 'a b' && c":         "s == '___' && c"
+		'"x" + `y`':               '"_" + `_`'
+		"r'\\' && a":              "r'_' && a"
+		"c'x' + 1":                "c'_' + 1"
+		'\'a \${f("}")} b\' + y':  "'_____________' + y"
+		"'a \${'b \${c} d'} e' x": "'_________________' x"
+		'a // b "c"':              'a //      '
+		'a /* x && */ b':          'a /*      */ b'
+		'x /* a /* b */ c */ y':   'x /*             */ y'
+		"'// not' /* 'q' */":      "'______' /*     */"
+		"'' + a":                  "'' + a"
+		'a /*/':                   'a /* '
+		'a // b */':               'a //     '
+		"'a \${'b'} c' + d":       "'__________' + d"
+	} {
+		view, open := code_view(line)
+		assert view == want, line
+		assert !open, line
+	}
+	// A quote that is left open, and a comment that is.
+	for line, want in {
+		"a + 'bc":     "a + '__"
+		"'a\\'":       "'__'"
+		"x := 'a \${": "x := '____"
+		'`a':          '`_'
+	} {
+		view, open := code_view(line)
+		assert view == want, line
+		assert open, line
+	}
+	view, open := code_view('a /* b')
+	assert view == 'a /*  '
+	assert !open
+}
+
+fn test_code_view_reads_an_empty_comment_and_a_literal_that_opens_the_line() {
+	view, open := code_view('a /**/ b')
+	assert view == 'a /**/ b'
+	assert !open
+	inner, left_open := code_view("'a \${")
+	assert inner == "'____"
+	assert left_open
+}
+
+fn test_clause_drops_at_the_edges_of_a_condition() {
+	// A blank after the block's brace, an operator with nothing before it, one with nothing after.
+	assert clause_drops('\tif a && b {  ') == ['a && ', ' && b']
+	assert clause_drops('\treturn  && b') == []
+	assert clause_drops('\treturn a && ') == ['a && ', ' && ']
+	// A bracket closed that the condition did not open hides the block.
+	assert block_start('if a) {', 3) == 'if a) {'.len
+}
+
+fn test_top_level_comparison_counts_brackets_and_takes_each_operator() {
+	assert top_level_comparison('f(a, b) == c')
+	assert !top_level_comparison('f(a == b)')
+	assert !top_level_comparison('a) == b')
+	assert top_level_comparison('a == b), c')
+	assert top_level_comparison('a != b')
+	assert top_level_comparison('a !is B')
+}
+
+fn test_changed_constants_trims_an_aligned_name_and_a_spaced_value() {
+	base := tmp_file('trim_base.v', '')
+	head := tmp_file('trim_head.v', 'const (\n\tc    = 8\n)\nconst d =  5\n')
+	defer {
+		os.rm(base) or {}
+		os.rm(head) or {}
+	}
+	got := changed_constants(base, head)
+	assert got.map(it.name) == ['c', 'd']
+	assert got.map(it.raw) == ['8', '5']
+}
+
+fn test_find_calls_takes_only_a_whole_call_of_that_name() {
+	calls := find_calls('f( a ) + xf(b) + a_f(c) + s.f(d)', 'f')
+	assert calls.map(it.arg1) == ['a']
+	assert calls.map(it.name) == ['f']
+	assert find_calls('x := f(a', 'f') == []CallSite{}
 }
