@@ -81,6 +81,14 @@ fn (mut r Run) expect(name string, want string, p string, home string) {
 	f := os.join_path(work, 'payload.json')
 	os.write_file(f, p) or { panic(err) }
 	mut env := os.environ()
+	// Windows reads names without regard to case, so every other spelling of HOME goes there.
+	if os.user_os() == 'windows' {
+		for old in env.keys() {
+			if old.to_upper() == 'HOME' {
+				env.delete(old)
+			}
+		}
+	}
 	env['HOME'] = home
 	mut process := os.new_process(hook)
 	process.set_environment(env)

@@ -43,6 +43,20 @@ mut:
 	fails   int
 	results []string
 	env     map[string]string // added to the gate's environment
+	raw     map[string]string // added after env by exact name, so two spellings can both be there
+}
+
+// set_in sets `name` in `env`. On Windows, which reads names without regard to case, every
+// other spelling of it goes first. Elsewhere another spelling is another variable and stays.
+fn set_in(mut env map[string]string, name string, value string) {
+	if os.user_os() == 'windows' {
+		for old in env.keys() {
+			if old.to_upper() == name.to_upper() {
+				env.delete(old)
+			}
+		}
+	}
+	env[name] = value
 }
 
 // sh runs `script` in bash with `args` as $1.., from `dir`, and returns its exit code and output.
@@ -107,14 +121,16 @@ fn (t &T) verdict(plugin string, p string, cwd string) (string, string, int) {
 	f := t.work + '/payload.json'
 	os.write_file(f, p) or { panic(err) }
 	mut env := os.environ()
-	env['HOME'] = t.home
+	set_in(mut env, 'HOME', t.home)
 	for k, v in t.env {
-		// Windows may spell it Path.
-		for old in env.keys() {
-			if old.to_upper() == k {
-				env.delete(old)
-			}
-		}
+		set_in(mut env, k, v)
+	}
+	// The run's own value of each name goes first, or it could stand ahead of them.
+	for k in t.raw.keys() {
+		set_in(mut env, k, '')
+		env.delete(k)
+	}
+	for k, v in t.raw {
 		env[k] = v
 	}
 	mut process := os.new_process(plugin + '/bin/require_code_review.exe')
@@ -324,6 +340,18 @@ fn main() {
 				eprintln('fatal: broken by the test')
 				exit(128)
 			}
+		}
+		// `locale:<call>` answers that call in another language unless LC_ALL is C.
+		if part.starts_with('locale:') && line.contains(part.all_after('locale:'))
+			&& os.getenv('LC_ALL') != 'C' {
+			eprintln('fatal: keine Antwort in LC_ALL=' + os.getenv('LC_ALL'))
+			exit(128)
+		}
+		// `keeps:<call>` fails that call when the variable lc_all did not arrive as it was set.
+		if part.starts_with('keeps:') && line.contains(part.all_after('keeps:'))
+			&& os.getenv('lc_all') != 'de_DE' {
+			eprintln('fatal: lc_all did not arrive')
+			exit(128)
 		}
 		// `say:<code>:<words>:<call>` ends that call with the code and the words.
 		say := part.split(':')
@@ -1164,6 +1192,33 @@ t.must(unborn, 'git add a.txt')
 t.expect('n_no_commit_yet', 'allow', unborn, 'git commit -m x')
 t.must(t.plugin, 'git checkout -q -b pnoup')
 t.expect('n_no_upstream', 'allow', t.plugin, 'git push')
+// The gate asks git for English words with LC_ALL=C. The parent here has the variable too, in
+// the same spelling and in another one, which on Windows is the same variable.
+// A name set after it keeps it from being the last one the gate looks at.
+for spelling in ['LC_ALL', 'lc_all'] {
+	t.stand_in('locale:log -1 --format=%T')
+	t.env[spelling] = 'de_DE'
+	t.env['ZZ_AFTER'] = '1'
+	t.expect('n_env_no_commit_${spelling}', 'allow', unborn, 'git commit -m x')
+	t.stand_in('locale:rev-parse --verify @{upstream}')
+	t.env[spelling] = 'de_DE'
+	t.env['ZZ_AFTER'] = '1'
+	t.expect('n_env_no_upstream_${spelling}', 'allow', t.plugin, 'git push')
+}
+// The parent can hold two other spellings at once, and both have to go.
+t.stand_in('locale:log -1 --format=%T')
+t.raw = {
+	'lc_all': 'de_DE'
+	'Lc_All': 'de_DE'
+}
+t.expect('n_env_two_spellings', 'allow', unborn, 'git commit -m x')
+t.raw.clear()
+if os.user_os() != 'windows' {
+	t.stand_in('keeps:log -1 --format=%T')
+	t.env['lc_all'] = 'de_DE'
+	t.expect('n_env_other_name_kept', 'allow', unborn, 'git commit -m x')
+}
+t.env.clear()
 // Tracing adds lines to stderr around the answer.
 t.env = {
 	'GIT_TRACE': '1'

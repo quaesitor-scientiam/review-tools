@@ -117,7 +117,9 @@ struct Out {
 // run starts `cmd` with `args` and returns its exit code, stdout and stderr. The text is for
 // names, ids and paths: on Windows it is not the program's bytes (a byte that is no UTF-8 comes
 // back as U+FFFD), so a diff is never read this way (see diff_bytes). Each entry of `env` is set
-// for this program alone, over the gate's own environment.
+// for this program alone, over the gate's own environment. Windows reads names without regard to
+// case, so there every other spelling of such a name is removed first, or the program could read
+// the old value.
 fn run(cmd string, args []string, env map[string]string) Out {
 	exe := if os.is_abs_path(cmd) {
 		cmd
@@ -129,6 +131,13 @@ fn run(cmd string, args []string, env map[string]string) Out {
 	if env.len > 0 {
 		mut all := os.environ()
 		for k, v in env {
+			$if windows {
+				for old in all.keys() {
+					if old.to_upper() == k.to_upper() {
+						all.delete(old)
+					}
+				}
+			}
 			all[k] = v
 		}
 		p.set_environment(all)
