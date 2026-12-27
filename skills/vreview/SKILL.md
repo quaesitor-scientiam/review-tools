@@ -1577,12 +1577,29 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   branch it left. Missed on graphify#161 (2 findings): adding `.lock_expr` to the
   tuple path lost the `#i` path that typed `a, b := rlock s { s.pair() }`.
   The same holds when a call is replaced by a new one (a plain `rmdir_all` by a lock-aware
-  wipe, rev 102): list every property of the old call, not only its purpose (it removes the
-  target itself, continues past a failure, lists items under `--verbose`, handles every target
-  kind its call site passes, such as a moved-aside or legacy folder), and give each a
-  base-vs-head row. Missed on vlang/v#31848 (adversarial round 1, 2026-11-08, 4 findings):
-  moved-aside folders were never removed again, a failing nested root stopped the rest of the
-  folder from being cleared, and `--verbose` stopped listing what was cleared around a root.
+  wipe, rev 102), and a library by another build of it (rev 208, next bullet): list every
+  property of the old call, not only its purpose (it removes the target itself, continues past a
+  failure, lists items under `--verbose`, handles every target kind its call site passes, such
+  as a moved-aside or legacy folder), and give each a base-vs-head row. Missed on vlang/v#31848
+  (adversarial round 1, 2026-11-08, 4 findings): moved-aside folders were never removed again, a
+  failing nested root stopped the rest of the folder from being cleared, and `--verbose` stopped
+  listing what was cleared around a root.
+- **Another build of the same library is a replaced call: each side behaviour gets a row (rev
+  208).** When the diff gives a platform another build of a library it already used (a source
+  build for a prebuilt archive, a bundled copy for the system's, other compile defines), the bug
+  it fixes is one difference among many. List the others from both builds' configuration: the
+  defines each one gets (the `-D` flags of the build files, the archive's build script), and the
+  library's documented settings those reach. Where it writes reports and logs (a file beside the
+  program, stderr, a message box, a file an environment variable names); its defaults (for Boehm,
+  interior pointers and parallel marking); its threading. Each gets a row: run on base and on
+  head, or a decision the user gave. A comment in the touched files that names a difference
+  ("instead of in a modal message box and an `<exe>.gc.log` file") is a row to run, not an
+  answer. A difference the change keeps gets a test and a sentence in the commit message.
+  Missed on vlang branch `claude/heuristic-feistel-84e293` (adversarial round 1, 2026-12-25): tcc
+  on Windows went from the prebuilt `libgc.a` to the collector built from source with
+  `-DNO_MSGBOX_ON_ERROR=1 -DCONSOLE_LOG=1`. Its reports moved from a `.gc.log` file beside the
+  program to stderr, or the file `GC_LOG_FILE` names. No pass asked what else differs between
+  the two builds, and no test showed where the reports go.
 - **A call moved ahead of the check that chose base's error is crossed with each cause of its
   failure (rev 165).** When the diff makes a call that can fail (an open, a lock, a read) run
   before the check that decided the error base reported (not a directory, not found, not
@@ -4194,7 +4211,8 @@ changes:
   `gc-large-blocks` (adversarial round 4, 2026-11-28): the rewrite cut to "cite the source line"
   kept "a refused block is the abort at gc.c:18672"; `GC_alloc_large` also refuses by returning
   NULL at `:18674`, and the pass had opened only `:18672`.
-  **A fix to one sentence is a search for its twins (rev 144).** When a fix changes what one
+  **A fix to one sentence is a search for its twins (rev 144), and so is a change of what a
+  platform gets (rev 208, below).** When a fix changes what one
   sentence, message or comment says (adds an exception, rewords an outcome), grep the docs, the
   help text, the output messages and the comments for the phrase it changed and for the outcome
   it qualifies (`the wipe fails`, `left as it is`), and give each hit a row checked against the
@@ -4205,6 +4223,21 @@ changes:
   and the twin text, for a lock file that cannot be opened, kept the old claim.
   On a rerun, every comment line the fix adds or edits gets a row too. The detector reads
   whole-line `//` comments only; a trailing comment after code needs a row by hand.
+  **A change of what a platform gets is a search for the old choice (rev 208).** When the diff
+  changes which build, library, archive or backend a platform, compiler or flag combination gets
+  (a prebuilt archive swapped for a source build, a system library for a bundled one), the
+  sentences that described the old choice sit in lines the diff does not touch, and no detector
+  lists them. Name the old choice each way a text can: its path, `prebuilt`, the library's name
+  beside the platform and the compiler ("linked on Windows with tcc"). Grep for each in the
+  touched files, in the files that share their build tag (`*_d_gcboehm.c.v`), in the tests and in
+  the docs. Each hit gets a ledger row read against the new choice and against each combination
+  the change leaves on the old one (`-d dynamic_boehm` still links the archive). A sentence now
+  true of other builds than it names is a finding. These rows are written by hand and counted
+  apart under the ledger: "grepped, N hits, N rows". Missed on vlang branch
+  `claude/heuristic-feistel-84e293` (adversarial round 1, 2026-12-25): the change made tcc on
+  Windows compile the Boehm collector from source. `gc_startup_d_gcboehm.c.v` and two tests under
+  `vlib/v/tests`, none of them in the diff, still said the prebuilt libgc is "linked on Windows
+  with tcc".
   **User docs get rows too (rev 111).** Pass each touched `.md` file with its base copy: the
   detector then lists every new prose line, whether or not it names a tool, since a docs
   sentence about a check describes the check's model of another tool. A sentence whose effect
