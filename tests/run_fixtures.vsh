@@ -548,8 +548,11 @@ fn count_of(dir string, prefix string) int {
 // added on feature, holds the known_bad lenient-parse text; vlib/h2a and vlib/h2b each
 // hold the arm-parity known_bad pair and a file that sorts before it. Two more repos have no
 // master: one has main, the other only trunk and feature and an origin/HEAD that names
-// origin/trunk.
+// origin/trunk. The repo of --base is base_repo's.
 fn (s &Suite) smoke_repos() bool {
+	if !s.base_repo() {
+		return false
+	}
 	r := '${s.work}/runner-smoke'
 	m := '${s.work}/runner-smoke-main'
 	o := '${s.work}/runner-smoke-origin'
@@ -578,6 +581,78 @@ fn (s &Suite) smoke_repos() bool {
 		&& git(o, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk'])
 		&& git(o, ['checkout', '-q', '-b', 'feature'])
 		&& add('${o}/doc/docs.md', 'Docs line added on feature.\n') && commit_all(o, 'feature')
+}
+
+// base_repo builds the repo of the --base checks. main holds first.v and then unpushed.v,
+// with `pushed` at the first of the two. `moved` is first.v plus merged.v, as a remote's main
+// that the local one is behind, and feature, cut from it, adds mine.v. `unrelated` shares no
+// history with them. HEAD is left on feature.
+fn (s &Suite) base_repo() bool {
+	b := '${s.work}/runner-smoke-base'
+	return fresh(b) && git(b, ['init', '-q', '-b', 'main', '.'])
+		&& put('${b}/first.v', 'module x\n') && commit_all(b, 'first')
+		&& git(b, ['branch', 'pushed'])
+		&& git(b, ['checkout', '-q', '-b', 'moved'])
+		&& put('${b}/merged.v', 'module x\n') && commit_all(b, 'merged')
+		&& git(b, ['checkout', '-q', 'main'])
+		&& put('${b}/unpushed.v', 'module x\n') && commit_all(b, 'unpushed')
+		&& git(b, ['checkout', '-q', '--orphan', 'unrelated']) && commit_all(b, 'unrelated')
+		&& git(b, ['checkout', '-q', '-b', 'feature', 'moved'])
+		&& put('${b}/mine.v', 'module x\n') && commit_all(b, 'mine')
+}
+
+// base_cases checks that --base chooses the targets of a run that names none, and that a
+// --base the run cannot use ends it.
+fn (mut s Suite) base_cases(p string) {
+	s.r = '${s.work}/runner-smoke-base'
+	lp := ['--only', 'lenient_parse']
+	with_base := fn [lp] (rev string) []string {
+		mut args := lp.clone()
+		args << ['--base', rev]
+		return args
+	}
+	one := r'run_detectors: 1 target file\(s\), base '
+	// The local main lacks merged.v, which --base moved already has.
+	s.smoke('${p}/base-limits-the-targets-to-the-branch', 0, one, with_base('moved'))
+	s.smoke('${p}/base-target-is-the-branch-file', 0, r'target: mine\.v', with_base('moved'))
+	for bad in ['no_such_rev', ''] {
+		name := if bad == '' { 'empty' } else { 'unknown' }
+		msg := r'--base: unknown revision'
+		s.smoke('${p}/${name}-base-ends-the-run', 2, msg, ['--base=${bad}'])
+		s.smoke('${p}/${name}-base-with-files-ends-the-run', 2, msg, ['--base=${bad}', 'mine.v'])
+	}
+	// git's rev-parse takes ^HEAD, and no file can be read through it.
+	s.smoke('${p}/excluded-base-with-files-ends-the-run', 2, r'--base: unknown revision', [
+		'--base=^HEAD',
+		'mine.v',
+	])
+	s.smoke('${p}/unrelated-base-ends-the-run', 2, 'no diff from unrelated to HEAD', with_base('unrelated'))
+	s.smoke('${p}/unrelated-base-with-files-scans-them', 0, one, ['--only', 'lenient_parse', '--base',
+		'unrelated', 'mine.v'])
+	s.smoke('${p}/tree-base-ends-the-run-without-files', 2, r'no diff from moved\^\{tree\} to HEAD',
+		with_base('moved^{tree}'))
+	s.smoke('${p}/tree-base-with-files-scans-them', 0, one, ['--only', 'lenient_parse', '--base',
+		'moved^{tree}', 'mine.v'])
+	// merged.v and mine.v are both in the branch diff from `pushed`.
+	s.smoke('${p}/base-takes-every-branch-file', 0, r'run_detectors: 2 target file\(s\), base ',
+		with_base('pushed'))
+	// On main with a commit that `pushed` has not.
+	if !git(s.r, ['checkout', '-q', 'main']) {
+		s.bad('runner-smoke/${p}/base-repo-main', 'could not check out main')
+		return
+	}
+	s.smoke('${p}/base-sees-unpushed-commits-on-main', 0, r'target: unpushed\.v', with_base('pushed'))
+	s.smoke('${p}/unpushed-commit-is-the-one-target', 0, one, with_base('pushed'))
+	if !add('${s.r}/first.v', '// edited\n') {
+		s.bad('runner-smoke/${p}/base-repo-edit', 'could not edit first.v')
+		return
+	}
+	s.smoke('${p}/base-keeps-unpushed-beside-an-edit', 0, r'target: unpushed\.v', with_base('pushed'))
+	s.smoke('${p}/base-takes-the-edit-too', 0, r'run_detectors: 2 target file\(s\), base ',
+		with_base('pushed'))
+	// With a file to scan, only the failed diff itself can end the run.
+	s.smoke('${p}/unrelated-base-ends-the-run-beside-an-edit', 2, 'no diff from unrelated to HEAD',
+		with_base('unrelated'))
 }
 
 // fresh makes `dir` anew, with a doc folder in it.
@@ -631,6 +706,7 @@ fn (mut s Suite) runner_cases() {
 	s.smoke('${p}/no-master-or-main-falls-back-to-origin-head', 1, docs_flag, [])
 	s.smoke('${p}/no-master-header-names-origin-head', 1, r'base [0-9a-f]+ \(merge base of origin/trunk and HEAD\)',
 		[])
+	s.base_cases(p)
 	s.r = '${w}/runner-smoke'
 	s.smoke('${p}/no-arg-flags-changed-file', 1, flag_lp, [])
 	s.smoke('${p}/at-master-passes', 0, '@ master', ['--at', 'master', 'vlib/x/parse.v'])
