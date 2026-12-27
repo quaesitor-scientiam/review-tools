@@ -5453,8 +5453,7 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   applicable), and a statement that only appends (`list << x`), dropped; a value with a call,
   `or` block, `!`, `?` or `<-` still runs. It skips an append in a block on one line, to a left
   side with anything but names, `.`, `[` and `]` (`m['k'] << x`, `xs[i + 1] << x`), before a
-  `/* */` comment, and one whose value goes on to a further line (`out << Foo{`), or holds a raw
-  string that ends in a backslash:
+  `/* */` comment, and one whose value goes on to a further line (`out << Foo{`):
   plant those by hand. One line of a longer expression (`b << 8` under `x := a |`) reads as an
   append; its drop does not compile and is listed as not applicable, as is any drop that does
   not. Text in a string or in a `/* */` comment over several lines is planted too and is no
