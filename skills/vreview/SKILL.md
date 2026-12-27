@@ -4021,6 +4021,17 @@ changes:
   Missed on the review-tools fix of the gate test's short-hash width (adversarial round,
   2026-12-24, confirmed by 3 of 3): the message gave the number of places that read a hash as
   the number of cases that compare one.
+- **A sentence that says which inputs base got wrong is run on the ones it may get right (rev
+  206).** "Any other value gave a wrong result" in a commit message, PR body or comment covers
+  every value but the exceptions it names. Write what base computes with the bad value left in
+  (which factor, mask or shift it goes through), and find the values for which that has no
+  effect: zero, the neutral element, a multiple of the factor, a point of small order. Run each on
+  base, beside one ordinary value that must come out wrong. One that comes out right goes into the
+  sentence as an exception, or the sentence says "could".
+  Missed on vlang/v branch `claude/project-thread-bcqg7y` (adversarial round 1, 2026-12-27, not
+  refuted): the message said that a receiver holding any point but the identity gave a wrong sum.
+  Base multiplied the old point by a power of two, so every point of order two, four or eight
+  dropped out and the sum was right. The pass ran three receivers and none of those.
 - **A cause is settled on the state the failing run had (rev 197).** When two readers of one
   thing disagree (a test and the program under test, two tools, two runs), list every difference
   between them: the program each one starts (`command -v` in each one's own environment),
@@ -5453,6 +5464,23 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   by 3 of 3 refuters, one set aside by a finder): no test listed TLS 1.3 after another version, none
   sent a chain of two certificates, and the client's Finished was added to a transcript that nothing
   read afterwards.
+- **Each place a function leaves its result is asserted, in every twin and way out (rev 206).** A
+  function that sets a `mut` receiver or argument and returns a value has two results. Write a
+  table before the mutation run: one row per function the test calls (the twin the diff does not
+  change included), one column per result, one row more per way out (no items, an early return).
+  Each cell is the assert that reads it. A call whose value the test throws away is an empty cell:
+  a missing-test finding, also when the code is right. Per cell, plant a wrong value of the same
+  type there and nowhere else, by hand (`vprobe mutate` does not change a returned name).
+  Missed on vlang/v branch `claude/project-thread-bcqg7y` (adversarial round 1, 2026-12-27, not
+  refuted): the test read the value `multi_scalar_mult` returns and not the one its twin
+  `vartime_multiscalar_mult` returns. The twin returning the identity passed every test.
+- **"May be one of the items" is tested at an index other than the first (rev 206).** Where a
+  comment, a doc or a test says that the output may also be one of the inputs, the test takes each
+  index, or the first and the last. The wrong version to plant does the write too early by one
+  item, not by the whole loop: after the first item was read, before the second.
+  Missed on the same branch (same round, not refuted): the receiver was tested as the first point
+  only. A reset placed after the first table was built passed every test and gave a wrong sum
+  for the second point. The pass had planted the reset ahead of the whole loop, which is caught.
 - **The rows of "Inputs tried" come from three lists, printed before the mutation run (rev 205).**
   Run them from the checkout, with the PR base, and fill the rows before anything slow starts:
   ```sh
