@@ -1,4 +1,4 @@
 --rfc
 rfc.txt
 --prose
-message.sh
+message.yml
