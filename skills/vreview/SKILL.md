@@ -4588,6 +4588,31 @@ adds or changes:
   dial closing its socket before the library freed the same number, all eight tests passed, as
   the hooked close was the first one; and a socket made inheritable whose flag was cleared on
   the next line passed the mbedtls and the SChannel test, which looked at connected sockets.
+  **Leftover state is tested through every route that leaves it (rev 207).** When a fix clears
+  or ignores something an object still holds from an earlier call (a socket number, a pointer,
+  a flag) at the place that would misuse it, the tests reach that place from the leftover. List
+  the routes that leave it: each call that stores the value, crossed with each way that call
+  can end with the value still stored (it failed; it worked and the object was shut down).
+  Each route gets a test that then makes the guarded use. Then plant the fix moved into the
+  exit of the one route the first test took (the clear placed only where that call fails). A
+  test file that stays green reaches the leftover by one route only.
+  Missed on vlang/v PR 36091 (adversarial round 2, 2026-12-25, 2 of 2 refuters): the fix cleared
+  a stored socket number at the start of `dial`, and every test left the number there with a
+  connect that failed. With the clear moved to the failure exit of the connect, all tests
+  passed, while a connect or a dial that worked and was shut down, followed by a dial that
+  failed, closed a socket that was no longer the object's.
+  **A value a test needs unused is picked after the test's own takers (rev 207).** A test
+  that picks something that has to stay free (a port nothing listens on, a file name that does
+  not exist, an unused id) and then makes an object that takes one from the same pool (a
+  listener on a port the system chooses, a temporary file) can hand the picked value to its own
+  object, and then passes or hangs for another reason than the one it names. For each such
+  pick, list what the test creates between the pick and its use, counting an argument that is
+  evaluated before the helper it is passed to runs. Move the pick behind those, while they
+  still hold theirs. The search covers every helper of the file, not the test first named.
+  Missed on vlang/v PR 36091 (maintainer review, 2026-12-26): a test of a refused connection
+  picked its closed port as a call argument, and the helper then bound a listener on a port
+  the system chose. The maintainer named one test; a second helper had the same order. The
+  clash itself was not reproduced by a probe on Windows or Linux.
   **The planted bugs are generated, and a constant is one (rev 148).** The mutation log's command
   is `vprobe mutate` with `changed_from` for every changed `.v` file. Bugs picked by hand go into
   the spec's `mutants` beside the generated ones, never in their place: a pass whose planted bugs
