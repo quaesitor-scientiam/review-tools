@@ -138,7 +138,10 @@ memory, because memory does not sync.
 
    Paste the probe's flagged rows into the artifact and name the command. Each flagged row
    then gets one of three dispositions, written beside it: a finding, a change the PR
-   description and the docs already state, or a limit to disclose. "The docs state it"
+   description and the docs already state, or a limit to disclose. A dropped line that no test
+   notices ("the append is dropped") is never a limit (rev 205): a named test now catches it, or
+   the line goes. `vprobe` accepts a `limit` row for one, so read the dispositions file for it.
+   A comment or a plan that promises a later reader is no reader. "The docs state it"
    quotes the sentence, and the sentence has to cover that row's kind of place, object and
    account: one about folders several accounts share does not cover a private folder. A
    row where base removed or succeeded and head keeps or fails is a finding until such a
@@ -920,6 +923,13 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       of several")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
+- [ ] Inputs tried (rev 205), filled before the mutation run from the three lists of Angle J
+      (lines: <n>, <n>, <n>): <E: per earlier version, its valid first message; per pair of checks
+      with different errors, an input that fails both: the error asked for and got. G16: per
+      property, the input that only looks like it. I: per sentence about an input, the run that
+      reaches its line; per promise, the grid of limits and forms. J: per refusal a column per
+      state; per list the test that needs its second entry> (or "none: no versions, property,
+      promise, state or list in the diff", each named)
 - [ ] Integration build (Phase 0 step 1, rev 161): <the PR's base from `gh pr view`, the fetched tip, the build command run on HEAD merged into it, its exit; a conflict or a failed build is a finding>
 - [ ] Required checks (Angle J, rev 134): <per check the project's guide or CI requires for the changed area: command, where it ran, summary line; per failing file the test, assert and message on base and head; a check not run with its reason and the user's answer> (or "none required — the guide and CI files read")
 - [ ] Exclusions declared: <what and why> (or "none — full scope covered")
@@ -1567,12 +1577,29 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   branch it left. Missed on graphify#161 (2 findings): adding `.lock_expr` to the
   tuple path lost the `#i` path that typed `a, b := rlock s { s.pair() }`.
   The same holds when a call is replaced by a new one (a plain `rmdir_all` by a lock-aware
-  wipe, rev 102): list every property of the old call, not only its purpose (it removes the
-  target itself, continues past a failure, lists items under `--verbose`, handles every target
-  kind its call site passes, such as a moved-aside or legacy folder), and give each a
-  base-vs-head row. Missed on vlang/v#31848 (adversarial round 1, 2026-11-08, 4 findings):
-  moved-aside folders were never removed again, a failing nested root stopped the rest of the
-  folder from being cleared, and `--verbose` stopped listing what was cleared around a root.
+  wipe, rev 102), and a library by another build of it (rev 208, next bullet): list every
+  property of the old call, not only its purpose (it removes the target itself, continues past a
+  failure, lists items under `--verbose`, handles every target kind its call site passes, such
+  as a moved-aside or legacy folder), and give each a base-vs-head row. Missed on vlang/v#31848
+  (adversarial round 1, 2026-11-08, 4 findings): moved-aside folders were never removed again, a
+  failing nested root stopped the rest of the folder from being cleared, and `--verbose` stopped
+  listing what was cleared around a root.
+- **Another build of the same library is a replaced call: each side behaviour gets a row (rev
+  208).** When the diff gives a platform another build of a library it already used (a source
+  build for a prebuilt archive, a bundled copy for the system's, other compile defines), the bug
+  it fixes is one difference among many. List the others from both builds' configuration: the
+  defines each one gets (the `-D` flags of the build files, the archive's build script), and the
+  library's documented settings those reach. Where it writes reports and logs (a file beside the
+  program, stderr, a message box, a file an environment variable names); its defaults (for Boehm,
+  interior pointers and parallel marking); its threading. Each gets a row: run on base and on
+  head, or a decision the user gave. A comment in the touched files that names a difference
+  ("instead of in a modal message box and an `<exe>.gc.log` file") is a row to run, not an
+  answer. A difference the change keeps gets a test and a sentence in the commit message.
+  Missed on vlang branch `claude/heuristic-feistel-84e293` (adversarial round 1, 2026-12-25): tcc
+  on Windows went from the prebuilt `libgc.a` to the collector built from source with
+  `-DNO_MSGBOX_ON_ERROR=1 -DCONSOLE_LOG=1`. Its reports moved from a `.gc.log` file beside the
+  program to stderr, or the file `GC_LOG_FILE` names. No pass asked what else differs between
+  the two builds, and no test showed where the reports go.
 - **A call moved ahead of the check that chose base's error is crossed with each cause of its
   failure (rev 165).** When the diff makes a call that can fail (an open, a lock, a read) run
   before the check that decided the error base reported (not a directory, not found, not
@@ -1679,6 +1706,26 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   each): large ordinary programs took about a fifth more memory, which the text showed in one row
   of a table and did not say; and the release of scratch memory, stated without a condition, does
   nothing in a compiler built with `-no-prealloc`, where the new memory test fails.
+- **A failure that stops failing lets its caller go on (rev 205).** A fix for an error on base
+  also removes what that error did: it ended the run before the steps after it. For each
+  failure the change turns into a success, go up to every caller and list the steps that run
+  from there to the end of the program, above all those that rename, remove, overwrite, install
+  or report success. For each step, write what it expects the repaired part to have made, and
+  which options, modes and defaults make that part produce something else or nothing.
+  - **Run the whole command on base and head for each of those cases,** with the option that
+    motivated the fix given alone, and with each other option that picks the output left out.
+    A command the reviewer always types with an explicit output path never reaches the default
+    one. Compare the files after the run as well as the exit code and the text: which files
+    are gone, moved or new. Both builds failing is not "the same" when only head moved a file.
+  - **"The normal route does that too" is no answer.** It compares two routes of head. The row
+    compares the failing case on base with the same case on head. Where the normal route has
+    the same defect on base, report both: the old one, and that the change opens a second way.
+  Missed on vlang/v branch `vself-generate-c-project-error` (adversarial round 1, 2026-12-19;
+  a finder set it aside as "same path as the non-fallback build, so not new" without running
+  it). The fix let the bootstrap of `v self` finish with `-generate-c-project`. Without `-o`
+  the caller then installed a compiler nobody had built: it moved the user's `v` to `v_old` and
+  panicked, where base had stopped with an error and left `v` alone. Every run of the pass had
+  given `-o`.
 - **A writer that replaces a file another run reads lists the process stopping (rev 146).** When a
   change rewrites how a file is written (one write becomes a stream, a builder becomes chunks), list
   the failures of the old and the new writer side by side, and put the process stopping at each step
@@ -2575,6 +2622,18 @@ incremental review:
   server, eventually causing REFUSED_STREAM or connection stalls. Missed on #27413
   commit 85267dd17b: `send_body_on_stream` returned cleanly on `server_ended`
   without RST_STREAM, so the server held the stream open indefinitely.
+- **An older version's valid message, and a message with two faults (rev 205).** For code that
+  reads the first message of a protocol that has versions, build one message that was valid in each
+  earlier version the specification names, from that version's own text: without the fields it did
+  not have, with the values it allowed and the new version forbids. Where the version is not
+  supported, each is refused with the error the specification names for that, not with the error of
+  some other check. Then take every two checks that give different errors and stand one after the
+  other, and send one input that fails both. The row quotes which error the specification asks for
+  and shows the one that came out; a check that runs before the version is known is the usual cause.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, 2 of
+  3 refuters): a ClientHello from before TLS 1.3 got decode_error when it had no extensions,
+  illegal_parameter when it offered compression, and unexpected_message when it had a session ID,
+  never protocol_version. The tests changed one field of a TLS 1.3 message at a time.
 
 ### Angle F — Concurrency / race matrix
 
@@ -3556,7 +3615,6 @@ wire-parsing code.
   diff made `PrivateKey.free` wipe the key, and a clean pass had called `new_from_seed`
   correct because it clones. One finder wrote "Every constructor makes len == cap == 32 ... By
   reading" and set it aside; running that row showed the 32 bytes.
-
 - **G14 A new write goes only to memory the function owns (rev 189).** When the diff adds a write
   to a buffer that the function did not allocate itself (a wipe, a sort, a reuse in place), write
   one row per thing that can own the buffer. For one that a callback, a function value or a method
@@ -3646,6 +3704,19 @@ wire-parsing code.
   Missed on vlang branch `claude/key-wiping-ed25519` (adversarial round 3, 2026-12-24), and again
   by the blind pass of rev 200, whose rule stood under Angle J: it reported one method's copy as a
   problem of the test that called it, and did not name the other method.
+
+- **G16 A check named after a property is run on an input that only looks like it (rev 205).** For
+  each test in security code whose name, comment or branch speaks of a property ("same origin",
+  "local", "trusted", "owned by us", "signed by X"), write what the code compares and what the
+  property means, from the specification or the library's doc. Where the two differ, build the
+  object that passes the comparison and lacks the property, and the one that has the property and
+  fails the comparison, and run both. A comparison of names, lengths or flags for a property that
+  rests on a key or a signature is a finding without further argument. The library's own comment
+  about the shortcut is evidence, not an excuse.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, 3 of
+  3 refuters): "self-signed" was decided by equal subject and issuer names, which exempts a
+  certificate from the signature check, so a SHA-1 certificate that another key had signed passed
+  when both carried one name.
 
 ### Angle H — Absence search (what MUST exist but doesn't)
 
@@ -3967,6 +4038,17 @@ changes:
   Missed on the review-tools fix of the gate test's short-hash width (adversarial round,
   2026-12-24, confirmed by 3 of 3): the message gave the number of places that read a hash as
   the number of cases that compare one.
+- **A sentence that says which inputs base got wrong is run on the ones it may get right (rev
+  206).** "Any other value gave a wrong result" in a commit message, PR body or comment covers
+  every value but the exceptions it names. Write what base computes with the bad value left in
+  (which factor, mask or shift it goes through), and find the values for which that has no
+  effect: zero, the neutral element, a multiple of the factor, a point of small order. Run each on
+  base, beside one ordinary value that must come out wrong. One that comes out right goes into the
+  sentence as an exception, or the sentence says "could".
+  Missed on vlang/v branch `claude/project-thread-bcqg7y` (adversarial round 1, 2026-12-27, not
+  refuted): the message said that a receiver holding any point but the identity gave a wrong sum.
+  Base multiplied the old point by a power of two, so every point of order two, four or eight
+  dropped out and the sum was right. The pass ran three receivers and none of those.
 - **A cause is settled on the state the failing run had (rev 197).** When two readers of one
   thing disagree (a test and the program under test, two tools, two runs), list every difference
   between them: the program each one starts (`command -v` in each one's own environment),
@@ -4038,6 +4120,23 @@ changes:
   aside by a finder, settled by reading both): "RFC 9001 §8.1 and RFC 7301 §3.2: the server's
   order decides". Only RFC 7301 says that. The ledger of the pass before had the row, with the
   evidence "sections read".
+- **A sentence about an input names an input that reaches its line (rev 205).** When a comment or a
+  doc says what the code does with some input ("a key given twice keeps its last value", "an empty
+  line is skipped here"), its ledger row holds that input and a run from the program's
+  outermost entry to that line. An earlier check that refuses the input makes the sentence false
+  there: a finding, also when the line alone would do what it says.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, 3 of
+  3 refuters): the doc of `select_key_share` said what happens with two shares for one group, which
+  the parser had already refused.
+- **A promise in a doc is run at each field's limits (rev 205).** "Rejects settings that
+  cannot work", "reads all records": list the fields or forms the sentence covers. For each field,
+  run the smallest and the largest value that the format can carry, and the two beyond them
+  (an empty value, one longer than its length field can say). For a format that holds several of a
+  thing, run each way it can hold them: one per container, several in one, other data
+  between them. The row is the grid, one result per cell; one wrong cell makes the sentence false.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, two
+  suspicions the finders had set aside, confirmed by running them): `new` took ALPN names of 0 and
+  256 bytes, and one PEM block with two certificates in it was loaded as one.
 - **Every new comment that says what another tool does gets a probe (rev 101).** Run
   `detect_external_behavior_claims` (in the batch; it lists the comment lines the diff adds
   that name V, its parser or checker, the C backend, GCC, Clang, TCC or MSVC, or say the code
@@ -4112,7 +4211,8 @@ changes:
   `gc-large-blocks` (adversarial round 4, 2026-11-28): the rewrite cut to "cite the source line"
   kept "a refused block is the abort at gc.c:18672"; `GC_alloc_large` also refuses by returning
   NULL at `:18674`, and the pass had opened only `:18672`.
-  **A fix to one sentence is a search for its twins (rev 144).** When a fix changes what one
+  **A fix to one sentence is a search for its twins (rev 144), and so is a change of what a
+  platform gets (rev 208, below).** When a fix changes what one
   sentence, message or comment says (adds an exception, rewords an outcome), grep the docs, the
   help text, the output messages and the comments for the phrase it changed and for the outcome
   it qualifies (`the wipe fails`, `left as it is`), and give each hit a row checked against the
@@ -4123,6 +4223,21 @@ changes:
   and the twin text, for a lock file that cannot be opened, kept the old claim.
   On a rerun, every comment line the fix adds or edits gets a row too. The detector reads
   whole-line `//` comments only; a trailing comment after code needs a row by hand.
+  **A change of what a platform gets is a search for the old choice (rev 208).** When the diff
+  changes which build, library, archive or backend a platform, compiler or flag combination gets
+  (a prebuilt archive swapped for a source build, a system library for a bundled one), the
+  sentences that described the old choice sit in lines the diff does not touch, and no detector
+  lists them. Name the old choice each way a text can: its path, `prebuilt`, the library's name
+  beside the platform and the compiler ("linked on Windows with tcc"). Grep for each in the
+  touched files, in the files that share their build tag (`*_d_gcboehm.c.v`), in the tests and in
+  the docs. Each hit gets a ledger row read against the new choice and against each combination
+  the change leaves on the old one (`-d dynamic_boehm` still links the archive). A sentence now
+  true of other builds than it names is a finding. These rows are written by hand and counted
+  apart under the ledger: "grepped, N hits, N rows". Missed on vlang branch
+  `claude/heuristic-feistel-84e293` (adversarial round 1, 2026-12-25): the change made tcc on
+  Windows compile the Boehm collector from source. `gc_startup_d_gcboehm.c.v` and two tests under
+  `vlib/v/tests`, none of them in the diff, still said the prebuilt libgc is "linked on Windows
+  with tcc".
   **User docs get rows too (rev 111).** Pass each touched `.md` file with its base copy: the
   detector then lists every new prose line, whether or not it names a tool, since a docs
   sentence about a check describes the check's model of another tool. A sentence whose effect
@@ -4506,6 +4621,31 @@ adds or changes:
   dial closing its socket before the library freed the same number, all eight tests passed, as
   the hooked close was the first one; and a socket made inheritable whose flag was cleared on
   the next line passed the mbedtls and the SChannel test, which looked at connected sockets.
+  **Leftover state is tested through every route that leaves it (rev 207).** When a fix clears
+  or ignores something an object still holds from an earlier call (a socket number, a pointer,
+  a flag) at the place that would misuse it, the tests reach that place from the leftover. List
+  the routes that leave it: each call that stores the value, crossed with each way that call
+  can end with the value still stored (it failed; it worked and the object was shut down).
+  Each route gets a test that then makes the guarded use. Then plant the fix moved into the
+  exit of the one route the first test took (the clear placed only where that call fails). A
+  test file that stays green reaches the leftover by one route only.
+  Missed on vlang/v PR 36091 (adversarial round 2, 2026-12-25, 2 of 2 refuters): the fix cleared
+  a stored socket number at the start of `dial`, and every test left the number there with a
+  connect that failed. With the clear moved to the failure exit of the connect, all tests
+  passed, while a connect or a dial that worked and was shut down, followed by a dial that
+  failed, closed a socket that was no longer the object's.
+  **A value a test needs unused is picked after the test's own takers (rev 207).** A test
+  that picks something that has to stay free (a port nothing listens on, a file name that does
+  not exist, an unused id) and then makes an object that takes one from the same pool (a
+  listener on a port the system chooses, a temporary file) can hand the picked value to its own
+  object, and then passes or hangs for another reason than the one it names. For each such
+  pick, list what the test creates between the pick and its use, counting an argument that is
+  evaluated before the helper it is passed to runs. Move the pick behind those, while they
+  still hold theirs. The search covers every helper of the file, not the test first named.
+  Missed on vlang/v PR 36091 (maintainer review, 2026-12-26): a test of a refused connection
+  picked its closed port as a call argument, and the helper then bound a listener on a port
+  the system chose. The maintainer named one test; a second helper had the same order. The
+  clash itself was not reproduced by a probe on Windows or Linux.
   **The planted bugs are generated, and a constant is one (rev 148).** The mutation log's command
   is `vprobe mutate` with `changed_from` for every changed `.v` file. Bugs picked by hand go into
   the spec's `mutants` beside the generated ones, never in their place: a pass whose planted bugs
@@ -4826,6 +4966,18 @@ adds or changes:
   recorded as a GAP ("needs a builtin collision"), and a mutant renaming the
   method instead of the free function passed; four lines asserting on the
   generated C pinned it.
+- **The stream a message goes to is an observable (rev 205).** A test that reads the output of a
+  command as one text cannot tell stdout from stderr, and `os.exec` in V returns the two as
+  one. For each line the diff prints, or moves, plant by hand the same line on the other
+  stream (`eprintln` for `println` and back). When no test fails, the change claims a stream
+  that nothing checks, which is a missing test: run the command with one stream sent away
+  (`2>/dev/null`, or a process with both pipes read apart) and assert on each. This holds also
+  when the commit message or a comment names no stream: callers that capture stdout see the
+  difference. Siblings that read both as one are no reason to leave it out. Missed on vlang/v
+  branch `vself-generate-c-project-error` (adversarial round 1, 2026-12-19, confirmed by 2 of 3):
+  the first error and the line announcing the fallback went to stderr, and either one sent to
+  stdout passed the new test. The log had mutants that dropped either line, and none that moved
+  one.
 - **Assert that the incidental path was taken.** When the fixture reaches the
   code under test only through a property incidental to the test (a name
   prefix, a size threshold, a module that happens to keep conventional
@@ -5341,6 +5493,76 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   `walk_links_test.v` were changed from Windows to Windows or Linux. On a Linux file system
   whose listing says no kind the walk looks every entry up by name, as its own docs say, and
   both tests fail there; the new test file of the same commit already allowed for that case.
+- **Each refusal is crossed with each state that reaches it (rev 205).** A function that runs in
+  more than one state (a first and a second message of a kind, before and after a retry, a resumed
+  connection) has its checks tested in each. Write a table: one row per check, one column per state,
+  each cell the test that sends the bad input in that state. One mutant per column: the checks are
+  skipped in that state alone. What a message brings in is crossed too: for each value stored from
+  it, a second message with another value, and a test that reads which of the two was kept.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, 3 of
+  3 refuters): every bad offer was sent in a first ClientHello. With the checks left out for the one
+  after a HelloRetryRequest, and with the first one's transport parameters kept, all tests passed.
+- **A list is tested with two entries, the wanted one not first (rev 205).** For each list the code
+  walks, searches or sends (the peer's offers, names, entries to write), a test has two entries
+  and its result needs the second: the wanted value stands last, and the second entry is looked for
+  in the output. Plant by hand: only the first entry is sent or copied. `vprobe mutate` plants two
+  forms since rev 205: `x in list` as a look at the first entry (only where the list is a name,
+  not `[1, 2]`, `f(y)` or `xs[1..]`; on a map it does not compile and is listed as not
+  applicable), and a statement that only appends (`list << x`), dropped; a value with a call,
+  `or` block, `!`, `?` or `<-` still runs. It skips an append in a block on one line, to a left
+  side with anything but names, `.`, `[` and `]` (`m['k'] << x`, `xs[i + 1] << x`), before a
+  `/* */` comment, and one whose value goes on to a further line (`out << Foo{`):
+  plant those by hand. One line of a longer expression (`b << 8` under `x := a |`) reads as an
+  append; its drop does not compile and is listed as not applicable, as is any drop that does
+  not. Text in a string or in a `/* */` comment over several lines is planted too and is no
+  statement: its disposition says so. A shift that is a block's value, alone on its line, reads
+  as an append and is planted too. A dropped append that survives is a missing test, or a value
+  that nothing reads: search for the reader; where there is none, the line goes.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, two
+  by 3 of 3 refuters, one set aside by a finder): no test listed TLS 1.3 after another version, none
+  sent a chain of two certificates, and the client's Finished was added to a transcript that nothing
+  read afterwards.
+- **Each place a function leaves its result is asserted, in every twin and way out (rev 206).** A
+  function that sets a `mut` receiver or argument and returns a value has two results. Write a
+  table before the mutation run: one row per function the test calls (the twin the diff does not
+  change included), one column per result, one row more per way out (no items, an early return).
+  Each cell is the assert that reads it. A call whose value the test throws away is an empty cell:
+  a missing-test finding, also when the code is right. Per cell, plant a wrong value of the same
+  type there and nowhere else, by hand (`vprobe mutate` does not change a returned name).
+  Missed on vlang/v branch `claude/project-thread-bcqg7y` (adversarial round 1, 2026-12-27, not
+  refuted): the test read the value `multi_scalar_mult` returns and not the one its twin
+  `vartime_multiscalar_mult` returns. The twin returning the identity passed every test.
+- **"May be one of the items" is tested at an index other than the first (rev 206).** Where a
+  comment, a doc or a test says that the output may also be one of the inputs, the test takes each
+  index, or the first and the last. The wrong version to plant does the write too early by one
+  item, not by the whole loop: after the first item was read, before the second.
+  Missed on the same branch (same round, not refuted): the receiver was tested as the first point
+  only. A reset placed after the first table was built passed every test and gave a wrong sum
+  for the second point. The pass had planted the reset ahead of the whole loop, which is caught.
+- **The rows of "Inputs tried" come from three lists, printed before the mutation run (rev 205).**
+  Run them from the checkout, with the PR base, and fill the rows before anything slow starts:
+  ```sh
+  words='every|each|all |only|refuse|reject|accept|return|skip|keep|first|last|two|both'
+  git diff -U0 <base> -- '*.v' '*.vsh' '*.h' ':!*_test.v' | grep -niE \
+    "^\+(.*//|\s*\*).*($words)"
+  git diff -U0 <base> -- '*.v' '*.vsh' ':!*_test.v' | grep -nE \
+    '^\+.*(\[\]([^u]|u(16|32|64))|[a-z_0-9.)] !?in [a-z])' | grep -vE '^[0-9]+:\+[[:space:]]*//'
+  git diff -U0 <base> -- '*.v' '*.vsh' ':!*_test.v' | grep -nE '^\+.*(\.state|State \{)'
+  ```
+  The first lists doc sentences. Read each with the whole comment it stands in: one that says what
+  happens to some input, or that promises something of all of a kind, gets its Angle I row with a
+  run; the others are only counted. The second lists the places that hold, take, return or search a
+  list: each list gets its row above, once, with the test whose result needs the second entry. The
+  third lists the states (add by hand a state kept under another name): a function that goes on in
+  more than one gets the table above, and one hand mutant per state, every check skipped in that
+  state alone. `vprobe` plants none of those.
+  Write the three line counts and the number of rows. A cell without a test is a missing-test
+  finding, also when a probe shows the code right. A value that nothing reads is a finding too: "a
+  later change will read it" is not a disposition. A pass without this artifact is unfinished and
+  says so.
+  Missed on vlang/v branch `claude/quic-tls-server-handshake` (first blind pass of rev 205): it ran
+  every generated mutant, skipped the comment ledger and this artifact, missed five of the ten
+  findings and found one in part. It filed the append that nothing reads as a stated limit.
 - **What the system gives per item is forced per item: all, none, and one (rev 140).** Read
   in the call's own documentation whether the value the fallback exists for is a property of
   the place or of each item (`d_type` is per entry: a server may send the kind of some entries
@@ -6802,6 +7024,18 @@ Chosen values (Angle J, rev 185):
 <file:line — the expression that picks one entry — each list it is drawn from, before any filter —
 that list's first entry planted as the result, and where the result is passed on — the test that
 fails, or SURVIVED (= finding)> (or "no changed line picks one entry out of several")
+
+Inputs tried (rev 205), one row each, with the command that ran it; lines listed, rows:
+doc sentences <n>, <n>; list places <n>, <n>; states <n>, <n>:
+<E: earlier version — its valid first message — error the specification names — error got>
+<E: two checks with different errors — the input that fails both — error asked for —
+error got>
+<G16: the property — what the code compares — the input that only looks like it — result>
+<I: the sentence about an input — the input — reaches the line? ; the promise —
+field or form — smallest, largest, one beyond each — result per cell>
+<J: the check — state 1: test, state 2: test or GAP ; the value stored — test with a second one>
+<J: the list — the test whose result needs the second entry, or GAP — first-entry mutant>
+(per kind "none — why" where the diff has none)
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")

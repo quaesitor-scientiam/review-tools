@@ -50,7 +50,8 @@ itself on throwaway repos (no-arg change detection, `--at <rev>`, path
 normalisation; and for rev 120, `.md` files changed on the branch and in the
 working tree that must reach the claims detector with their base copies, a changed
 file of another kind that no-arg mode leaves out, `--at` with two targets, and
-`--base`). Since rev 122 it also covers the `--only`, `--base=` and `--at=` forms,
+`--base`). It also checks that `--base` chooses the targets and that a revision it cannot
+use ends the run. Since rev 122 it also covers the `--only`, `--base=` and `--at=` forms,
 the sibling files `--at` extracts, a missing named target and one no detector takes,
 the base when there is no `master` (`main`, then `origin/HEAD`), a cold cache that
 builds only the needed detector, builds planted in the shared temp folder (never
