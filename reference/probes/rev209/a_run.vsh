@@ -7,7 +7,8 @@
 // recorded run (head 73a48df3b4, base 18d83f6eea) line 1672 of the head file reads "RFC 9846 section
 // 6.2 gives each alert a number", the claim word `number` is not in section 6.2, so the run flags it
 // and exits 1. The same file with the two comment lines replaced by the corrected wording ("section 6
-// gives each alert its value in the AlertDescription enum") has no FLAG line. Since rev 209 round 1
+// gives the alert values in the AlertDescription enum") has no FLAG line. The wording "gives each
+// alert its value" is flagged too: section 6 has `values` and not the word `value`. Since rev 209 round 1
 // the detector also prints a `not checked:` line for each cite of another RFC and exits 1 for it, so
 // the controls count the FLAG lines, not the exit code.
 // controls: known-fail = the head file as committed (1 FLAG line, the line 1672 comment);
@@ -21,7 +22,7 @@ import flag
 const head_commit = '73a48df3b4'
 const base_commit = '18d83f6eea'
 const test_path = 'vlib/net/quic/tls13_server_handshake_test.v'
-const corrected_first = '\t// RFC 9846 section 6 gives each alert its value in the AlertDescription enum; a QUIC CONNECTION_CLOSE carries'
+const corrected_first = '\t// RFC 9846 section 6 gives the alert values in the AlertDescription enum; a QUIC CONNECTION_CLOSE carries'
 const corrected_second = '\t// it as 0x0100 plus that value (RFC 9001 section 4.8).'
 
 fn show(vlang string, commit string) string {

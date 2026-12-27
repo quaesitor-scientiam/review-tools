@@ -7,7 +7,8 @@
 // trace: the one-line comment `// RFC 9846 section 6.1 closure.` cites 6.1; the text has 6.10 and
 // no 6.1, so the detector prints FLAG `no heading 6.1 in the file` (exit 1). The comment
 // `// RFC 9846 section 6.10 is zebra quokka.` cites 6.10, whose text has `zebra` and `quokka`, so
-// it prints ok (exit 0). `section 6.1 and 6.2` prints one row, for 6.1 only.
+// it prints ok (exit 0). `section 6.1 and 6.2` prints a row for 6.1
+// and lists 6.2 as not checked.
 // controls: known-pass = the 6.10 comment exits 0; known-fail = the 6.1 comment exits 1.
 //
 // Usage: v run d_run.vsh [--rfc <rfc text>] [--old-commit a25934e]

@@ -11,7 +11,11 @@ detector: `tests/detect_cited_sections/known_bad/rfc_*` and `known_good/rfc_cite
 | The guard `name_len == 0 && name_type == 0` covers the name types 2 to 255 and `name_type != 1` survived (corpus, SKILL.md J) | yes | `a_output_workflow_excerpts.txt`, first and second excerpt |
 | `session_id_len == 1` survived both test files (corpus, SKILL.md J) | yes | third excerpt |
 | The rows read `err.msg()` and none `err.code()` (corpus, SKILL.md J) | yes | fourth excerpt |
-| The comment of finding 5 is flagged, its corrected wording is not | yes | `a_output_run.txt`: head 1 `FLAG` line, corrected 0 `FLAG` lines (rev 209: both runs exit 1 for `not checked:` lines of other RFCs, so the probe counts `FLAG` lines) |
+| The comment of finding 5 is flagged; the corrected wording `gives the alert values` is not | yes | `a_output_run_2026-12-27.txt`: head 1 `FLAG` line, corrected 0 `FLAG` lines (both runs exit 1 for `not checked:` lines of other RFCs, so the probe counts `FLAG` lines) |
+
+The corrected wording `gives each alert its value` is flagged too, for `value`: section 6 has
+`values` only, and words are matched whole since rev 209 (commit `411827f`).
 
 These files, prefixed `a_`, were first in `reference/probes/rev195`; the branch's revs are folded into
-one, and the recorded output files were not edited, so they keep the old numbers and paths.
+one. The recorded output files were not edited, so they keep the old numbers and paths.
+`a_output_run_2026-12-27.txt` is the run of the detector of this tree.

@@ -10,7 +10,8 @@ fixtures named for a prefix at commit `a25934e` and at `HEAD` (macOS arm64). Out
 | --- | --- | --- |
 | A cite of `6.1` is flagged and a cite of `6.10` is ok when the text has only `6.10` (corpus, rule, page) | yes | `d_output_run.txt`: `section 6.1`: exit 1 `FLAG: no heading 6.1 in the file`; `section 6.10`: exit 0 `ok` |
 | No fixture of the 88 at rev 209 is named for the pair (corpus) | yes | `d_output_run.txt`: `fixtures named for a prefix at a25934e: 0` (rev 209 added `rfc_prefix_number_bad`: 1 at `HEAD`) |
-| `section 6.1 and 6.2` reads only the first section (page, open item) | yes | `d_output_run.txt`, third comment: one row, `§6.1`, none for `6.2` |
+| `section 6.1 and 6.2` checks only the first section | yes | `d_output_run_2026-12-27.txt`, third comment: a row for `§6.1`, and `6.2` listed as `not checked` |
 
 These files, prefixed `d_`, were first in `reference/probes/rev198`; the branch's revs are folded into
-one, and the recorded output files were not edited, so they keep the old numbers and paths.
+one. The recorded output files were not edited, so they keep the old numbers and paths.
+`d_output_run_2026-12-27.txt` is the run of the detector of this tree.

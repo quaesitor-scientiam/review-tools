@@ -17,13 +17,14 @@ heading (`Author's Address`), a message in a file that does not end in `.md` rea
 | The forms are listed from a copy with a command (rule, corpus) | yes | `c_output_run.txt`, the two `census` lines: sample 1, 1, 1; RFC 9846 has 39 hyphen-ended lines and unnumbered column-0 lines |
 | A quote broken at a hyphen was flagged by the rev 209 detector (corpus) | yes | `c_output_run.txt`, `rfc_hyphen_quote_good`: old exit 1 `FLAG ... not in the cited section`, current exit 0 |
 | An unnumbered heading ended no section on rev 209 (corpus) | yes | `c_output_run.txt`, `rfc_unnumbered_heading_ends_section_bad`: old exit 0, current exit 1 |
-| `RFC 9846 section 6.2 (Error Alerts) says zebras are fatal.` printed ok on rev 209 (corpus, rule) | yes | `c_output_claims.txt`: `rev 209: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebras` |
-| `zebra alerts are in RFC 9846 section 6.2 and fatal.` printed ok on rev 209 (corpus, rule) | yes | `c_output_claims.txt`: `rev 209: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebra` |
-| `nature` passed on `signatures` on rev 209 (page, corpus) | yes | `c_output_claims.txt`, the `defines nature` line: `rev 209: exit 0`, `now: exit 1` |
+| `RFC 9846 section 6.2 (Error Alerts) says zebras are fatal.` printed ok on rev 209 (corpus, rule) | yes | `c_output_claims_2026-12-27.txt`: `rev 209: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebras` |
+| `zebra alerts are in RFC 9846 section 6.2 and fatal.` printed ok on rev 209 (corpus, rule) | yes | `c_output_claims_2026-12-27.txt`: `rev 209: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebra` |
+| `nature` passed on `signatures` on rev 209 (page, corpus) | yes | `c_output_claims_2026-12-27.txt`, the `defines nature` line: `rev 209: exit 0`, `now: exit 1` |
 
 `c_claims.vsh` builds the detector of commit `2115557` from `git show` and the working tree's detector,
 then runs both on five one-line comments (macOS arm64). Controls: `lists the error alerts` exits 0 on
 both and `lists the zebra alerts` exits 1 on both.
 
 These files, prefixed `c_`, were first in `reference/probes/rev197`; the branch's revs are folded into
-one, and the recorded output files were not edited, so they keep the old numbers and paths.
+one. The recorded output files were not edited, so they keep the old numbers and paths: the rows
+above that name `rev 209:` are read in `c_output_claims_2026-12-27.txt`, run with this tree.

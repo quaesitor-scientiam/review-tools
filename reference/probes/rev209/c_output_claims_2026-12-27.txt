@@ -1,0 +1,15 @@
+// RFC 9846 section 6.2 lists the error alerts.
+  rev 209: exit 0: [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  now:     exit 0: [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+// RFC 9846 section 6.2 lists the zebra alerts.
+  rev 209: exit 1: [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra of the claim; read it
+  now:     exit 1: [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra of the claim; read it
+// RFC 9846 section 6.2 (Error Alerts) says zebras are fatal.
+  rev 209: exit 0: [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  now:     exit 1: [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebras of the claim; read it
+// zebra alerts are in RFC 9846 section 6.2 and fatal.
+  rev 209: exit 0: [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  now:     exit 1: [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra of the claim; read it
+// RFC 9846 section 6.2 defines nature.
+  rev 209: exit 0: [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  now:     exit 1: [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) nature of the claim; read it
