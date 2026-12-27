@@ -17,10 +17,13 @@
 //   file.v ...   target files (repo-relative or absolute; Windows separators and
 //                CRLF-polluted args are normalised). With no files, the target
 //                set is every changed .v, .vsh, .md, .yml, .yaml and .sh file (working
-//                tree vs HEAD, plus the branch diff vs the merge base with the
-//                default branch). A V script (.vsh) goes to the detectors of a .v
-//                source that are not tied to a file name. Much of a script is code
-//                outside any function, and five of them read functions only: their
+//                tree vs HEAD, plus the branch diff from the merge base of HEAD and
+//                --base, or without --base of HEAD and the default branch; a local
+//                default branch that is behind its remote adds already merged files,
+//                and on the default branch itself there is no branch diff). A V script
+//                (.vsh) goes to the detectors of a .v source that are not tied to a
+//                file name. Much of a script is code outside any function, and five
+//                of them read functions only: their
 //                known_bad code moved out of its function is not flagged
 //                (cache_key_environment, in_place_file_write, look_then_recursive_remove,
 //                scheduler_field_coverage, unbounded_accum). A target that is neither goes to the detectors
@@ -31,7 +34,12 @@
 //                skipped, and a target no detector takes says so.
 //   --base <rev> revision the base copies come from (default: the merge base of
 //                HEAD and the default branch: master, else main, else the branch
-//                origin/HEAD names; no base copies if none of them exists).
+//                origin/HEAD names; no base copies if none of them exists). With no
+//                files it chooses the targets too. A <rev> that names no tree or
+//                commit ends the run with exit 2, as does, with no files, one that
+//                has no merge base with HEAD, such as a tree or an unrelated
+//                branch. A `:/<text>` search ends it too: git reads no file
+//                through `:/<text>:<path>`, so it would give no base copy.
 //   --at <rev>   scan the targets AS THEY WERE at <rev>: the runner extracts
 //                every target plus the other .v files of each target's directory
 //                (and cmd/tools/vtest-self.v) at <rev> into a temp tree that
@@ -160,6 +168,7 @@ fn main() {
 	}
 	mut c := Ctx{}
 	mut args := []string{}
+	mut base_given := false
 	mut i := 1
 	for i < os.args.len {
 		a := os.args[i]
@@ -167,6 +176,7 @@ fn main() {
 			'--base' {
 				i++
 				c.base_rev = os.args[i] or { usage_error('--base needs a revision') }
+				base_given = true
 			}
 			'--at' {
 				i++
@@ -187,6 +197,7 @@ fn main() {
 			else {
 				if a.starts_with('--base=') {
 					c.base_rev = a['--base='.len..]
+					base_given = true
 				} else if a.starts_with('--at=') {
 					c.at_rev = a['--at='.len..]
 				} else if a.starts_with('--only=') {
@@ -215,8 +226,20 @@ fn main() {
 		exit(2)
 	}
 
-	// Targets. The base branch is master, else main, else the branch origin/HEAD
-	// names: without a fallback a repo whose default branch is main had no base.
+	// A --base that names no tree would leave the base copies empty without a word. A
+	// tree is enough for them; the targets need a commit, and the diff below says so.
+	// cat-file reads the name as the copies below do; rev-parse also takes `^HEAD`.
+	if base_given {
+		git(['cat-file', '-e', '${c.base_rev}^{tree}']) or {
+			eprintln("run_detectors: --base: unknown revision '${c.base_rev}'")
+			exit(2)
+		}
+	}
+
+	// Targets, with no files named: the working-tree changes and the branch diff, from
+	// --base when it is given. Else from the merge base with the default branch, which is
+	// master, else main, else the branch origin/HEAD names: without a fallback a repo
+	// whose default branch is main had no base.
 	base_branch := default_base_branch()
 	mb := if base_branch != '' { git(['merge-base', base_branch, 'HEAD']) or { '' } } else { '' }
 	if args.len > 0 {
@@ -228,8 +251,17 @@ fn main() {
 				set[l] = true
 			}
 		}
-		if mb != '' {
-			for l in (git(['diff', '--name-only', '${mb}...HEAD']) or { '' }).split_into_lines() {
+		from := if base_given { c.base_rev } else { mb }
+		if from != '' {
+			branch_diff := git(['diff', '--name-only', '${from}...HEAD']) or {
+				// Such as an unrelated history, or a shallow clone without the merge base.
+				if base_given {
+					eprintln('run_detectors: --base: no diff from ${from} to HEAD: ${err}')
+					exit(2)
+				}
+				''
+			}
+			for l in branch_diff.split_into_lines() {
 				if is_target_kind(l) {
 					set[l] = true
 				}

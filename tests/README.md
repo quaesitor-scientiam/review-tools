@@ -28,6 +28,7 @@ Control files inside a case (all optional):
 | `needs_git` | build a throwaway repo: `master` has an empty baseline commit, `feature` adds the case files (for detectors that call `git merge-base`/`diff`/`show`) |
 | `expect_rc` | override the expected exit code |
 | `expect_out` | pattern that some line of the output must match (known_bad) / that no line may match (known_good); for enumerate-and-verify tools that always exit 0. V's `regex.pcre` reads it, one line at a time; a POSIX class such as `[[:space:]]` fails the case, because that module reads it as no match |
+| `expect_stdout`, `expect_stderr` | the same as `expect_out`, read on the detector's stdout alone and its stderr alone |
 
 ## Running
 
@@ -50,7 +51,8 @@ itself on throwaway repos (no-arg change detection, `--at <rev>`, path
 normalisation; and for rev 120, `.md` files changed on the branch and in the
 working tree that must reach the claims detector with their base copies, a changed
 file of another kind that no-arg mode leaves out, `--at` with two targets, and
-`--base`). Since rev 122 it also covers the `--only`, `--base=` and `--at=` forms,
+`--base`). It also checks that `--base` chooses the targets and that a revision it cannot
+use ends the run. Since rev 122 it also covers the `--only`, `--base=` and `--at=` forms,
 the sibling files `--at` extracts, a missing named target and one no detector takes,
 the base when there is no `master` (`main`, then `origin/HEAD`), a cold cache that
 builds only the needed detector, builds planted in the shared temp folder (never
