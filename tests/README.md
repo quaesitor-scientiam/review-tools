@@ -81,6 +81,11 @@ uncommitted.
 the per-detector cases, for a mutation run over `run_detectors.v`. The PR check also runs it
 that way as root, where the case of a compiler without read permission is left out.
 
+A run with no arguments also checks, on every platform, how the environment of the programs it
+starts is made (`env_names`): on Windows a variable it removes or sets is left in no other
+spelling, and elsewhere another spelling is a variable of its own and is kept. A passing row of
+it is not counted.
+
 Every detector is a V program in `detectors/<name>.v`, compiled once per run
 (cases are labelled `[v]`). The compiler is `$DETECT_V` or `v` on PATH; without
 one the `[v]` cases are skipped. The runner smoke test exercises the compiled
@@ -96,7 +101,8 @@ case, each control file, a pattern with a POSIX class, the order of the cases, t
 under a failed case, `FIXTURE_WORK` and `DETECT_V`. On Linux and macOS it also runs the suite
 with 40 open files allowed, and the
 runner smoke checks against a runner that does not compile and against two stand-ins that give
-wrong answers. The case of a machine with no compiler is left out where git lies in a folder that
+wrong answers. It counts the rows of `env_names` and checks that they come after the
+smoke checks. The case of a machine with no compiler is left out where git lies in a folder that
 also holds `v`. It prints what it left out. Its first two cases are controls, and it stops when
 one is wrong. It needs `v` and `git`, and no bash; on Linux and macOS also `mkfifo` and `sh`.
 

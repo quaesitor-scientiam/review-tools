@@ -31,6 +31,8 @@
 //   use links, a FIFO and file modes, so on Windows they are left out and the run says so; what
 //   the runner does there in its own way (windows_cases) is checked instead.
 //   FIXTURE_SMOKE_ONLY=1 with no args: skip the per-detector cases.
+//   A run with no args also checks, on every platform, how the environment of the programs it
+//   starts is made (env_names).
 //   VERBOSE=1 prints every case that passes; FIXTURE_TIMEOUT is the limit per case in
 //   seconds (60); FIXTURE_WORK names the scratch folder, which is removed at the end.
 // The compiler for the detectors is $DETECT_V, else `v` on PATH.
@@ -93,13 +95,29 @@ fn stdout_of(mut p os.Process) string {
 	return p.stdout_slurp()
 }
 
-// base_env is this run's environment without the two variables that would point git at
-// another repository than the folder a case starts in.
-fn base_env() map[string]string {
-	mut env := os.environ()
-	env.delete('GIT_DIR')
-	env.delete('GIT_WORK_TREE')
+// drop removes the variable `name`, given in upper case, from `env`. With `any_case` every
+// spelling of it goes: Windows reads `Path` and `PATH` as one name, and a program started with
+// both entries could read the one that was to be replaced.
+fn drop(mut env map[string]string, name string, any_case bool) {
+	for old in env.keys() {
+		if old == name || (any_case && old.to_upper() == name) {
+			env.delete(old)
+		}
+	}
+}
+
+// base_env_of is `parent` without the two variables that would point git at another
+// repository than the folder a case starts in.
+fn base_env_of(parent map[string]string, any_case bool) map[string]string {
+	mut env := parent.clone()
+	drop(mut env, 'GIT_DIR', any_case)
+	drop(mut env, 'GIT_WORK_TREE', any_case)
 	return env
+}
+
+// base_env is base_env_of this run's environment.
+fn base_env() map[string]string {
+	return base_env_of(os.environ(), is_windows)
 }
 
 // run starts `cmd` in `dir` with `env` and returns its exit code and its stdout followed by
@@ -431,18 +449,114 @@ fn (mut s Suite) coverage() {
 	}
 }
 
-// env_of is the environment of a smoke check's runner. DETECT_V names the suite's own
-// compiler in it, whatever this run was started with, and is not set for a bare runner.
-fn (s &Suite) env_of(r Runner) map[string]string {
-	mut env := base_env()
-	env['DETECT_V'] = s.vexe
-	if r.bare {
-		env.delete('DETECT_V')
+// env_over is the environment of a smoke check's runner, made from `base`. DETECT_V from `base`
+// is replaced by the suite's own compiler, or left out for a bare runner. Then `r.env` is set,
+// and what it names wins. The names in `r.env` are in upper case.
+fn (s &Suite) env_over(base map[string]string, r Runner, any_case bool) map[string]string {
+	mut env := base.clone()
+	drop(mut env, 'DETECT_V', any_case)
+	if !r.bare {
+		env['DETECT_V'] = s.vexe
 	}
 	for name, value in r.env {
+		drop(mut env, name, any_case)
 		env[name] = value
 	}
 	return env
+}
+
+// env_of is env_over this run's environment.
+fn (s &Suite) env_of(r Runner) map[string]string {
+	return s.env_over(base_env(), r, is_windows)
+}
+
+// entries gives the variables of `env` that are `name` in any spelling, as `name=value`,
+// sorted and on one line.
+fn entries(env map[string]string, name string) string {
+	mut hits := env.keys().filter(it.to_upper() == name).map('${it}=${env[it]}')
+	hits.sort()
+	return hits.join(' ')
+}
+
+// env_row fails the row `label` of env_names when `got` is not `wanted`. A row that passes is not
+// counted, like a check of coverage, so env_names adds nothing to the passed total of a run.
+fn (mut s Suite) env_row(label string, got string, wanted string) {
+	if got != wanted {
+		s.bad(label, "got '${got}', wanted '${wanted}'")
+	} else if s.verbose {
+		println('  [ OK ] ${label}')
+	}
+}
+
+// env_names checks that a variable the suite removes or sets is left in no other spelling where
+// names are read without regard to case, and that elsewhere another spelling, a variable of its
+// own there, is kept. The rows on a made-up parent run on every platform. The last ones set
+// real variables and call what the suite calls, so they see which of the two the platform gets.
+fn (mut s Suite) env_names() {
+	removed_names := ['GIT_DIR', 'GIT_WORK_TREE', 'DETECT_V']
+	set_names := ['XDG_CACHE_HOME', 'TMPDIR', 'PATH', 'DET_CHILD', 'DET_MODE']
+	mut set_here := map[string]string{}
+	for name in set_names {
+		set_here[name] = 'own'
+	}
+	plain := Runner{
+		env: set_here
+	}
+	bare := Runner{
+		bare: true
+	}
+	other := {
+		'git_dir':        'p'
+		'Git_Work_Tree':  'p'
+		'detect_v':       'p'
+		'xdg_cache_home': 'p'
+		'TmpDir':         'p'
+		'Path':           'p'
+		'det_child':      'p'
+		'det_mode':       'p'
+	}
+	// Where case does not matter.
+	cleared := base_env_of(other, true)
+	s.env_row('env-names/any-case/git-dir-is-removed', entries(cleared, 'GIT_DIR'), '')
+	s.env_row('env-names/any-case/git-work-tree-is-removed', entries(cleared, 'GIT_WORK_TREE'), '')
+	env := s.env_over(other, plain, true)
+	s.env_row('env-names/any-case/detect-v-is-the-suites-only', entries(env, 'DETECT_V'), 'DETECT_V=${s.vexe}')
+	s.env_row('env-names/any-case/a-bare-runner-has-no-detect-v', entries(s.env_over(other, bare, true),
+		'DETECT_V'), '')
+	for name in set_names {
+		s.env_row('env-names/any-case/${name}-is-there-once', entries(env, name), '${name}=own')
+	}
+	// Where it does: another spelling stays, and the exact name goes.
+	kept := s.env_over(base_env_of(other, false), plain, false)
+	s.env_row('env-names/exact-case/git-dir-spelling-is-kept', entries(kept, 'GIT_DIR'), 'git_dir=p')
+	s.env_row('env-names/exact-case/git-work-tree-spelling-is-kept', entries(kept, 'GIT_WORK_TREE'),
+		'Git_Work_Tree=p')
+	s.env_row('env-names/exact-case/detect-v-spelling-is-kept', entries(kept, 'DETECT_V'), 'DETECT_V=${s.vexe} detect_v=p')
+	s.env_row('env-names/exact-case/a-set-name-leaves-the-other', entries(kept, 'PATH'), 'PATH=own Path=p')
+	exact := {
+		'GIT_DIR':       'p'
+		'GIT_WORK_TREE': 'p'
+		'DETECT_V':      'p'
+	}
+	gone := s.env_over(base_env_of(exact, false), bare, false)
+	for name in removed_names {
+		s.env_row('env-names/exact-case/${name}-is-removed', entries(gone, name), '')
+	}
+	// What the suite calls. Windows keeps the spelling of a variable that is already set, so
+	// each is unset first.
+	real_names := removed_names.map(it.to_lower())
+	for name in real_names {
+		os.unsetenv(name)
+		os.setenv(name, 'p', true)
+	}
+	now := os.environ()
+	s.env_row('env-names/real/the-lower-case-names-are-set', real_names.filter(it in now).join(' '),
+		real_names.join(' '))
+	real := s.env_of(bare)
+	for name in real_names {
+		s.env_row('env-names/real/${name}', (name in real).str(), (!is_windows).str())
+		os.unsetenv(name)
+	}
 }
 
 // smoke starts the runner with `args` in the current repo and passes when it exits `want`
@@ -1339,6 +1453,9 @@ fn main_run(names []string) int {
 		} else {
 			s.smoke_checks()
 		}
+		// Last: it sets and unsets variables, and would otherwise clear one this run was started
+		// with before the checks above had seen it.
+		s.env_names()
 	}
 	// On Windows a program that has just ended can hold its folder for a moment longer.
 	for _ in 0 .. 50 {
