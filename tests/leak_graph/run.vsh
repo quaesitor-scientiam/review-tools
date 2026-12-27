@@ -7,7 +7,10 @@
 // The detector must ask about one declaration, `explain <path>:<line>` with the path relative to
 // GRAPHIFY_REPO_ROOT, and use only an answer about that function in that file. Asked by bare
 // name, graphify prints every declaration of that name, and the callers of all of them were
-// scanned (found 2026-12-26 on `add_128`, which names a function and a method).
+// scanned (found 2026-12-26 on `add_128`, which names a function and a method). In each caller
+// file it must check only the lines graphify lists for the entry (`at line N`), scan the file by
+// name with a notice when no line is listed or a listed line holds no call, and say when graphify
+// cut the list (`… (+N more)`).
 //
 // Usage: v tests/leak_graph/run.vsh      (from anywhere; exits 1 when a case fails)
 //
@@ -67,6 +70,51 @@ fn drop_other() ! {
 }
 '
 
+// e.v calls a.v's make_holder on line 4 and frees the Holder's key. Line 10 calls another
+// make_holder, which graphify does not list: only a scan of the whole file by name reports it.
+const e_v = 'module main
+
+fn keep() ! {
+	h, n := make_holder()!
+	h.key.free()
+	println(n)
+}
+
+fn other() ! {
+	_, m := make_holder()!
+	println(m)
+}
+'
+
+// f.v drops the Holder on lines 4 (in g), 9 (in h), 14 and 15 (both in k); g.v is a copy.
+const f_v = 'module main
+
+fn g() ! {
+	_, a := make_holder()!
+	println(a)
+}
+
+fn h() ! {
+	_, b := make_holder()!
+	println(b)
+}
+
+fn k() ! {
+	_, c := make_holder()!
+	_, d := make_holder()!
+	println(c + d)
+}
+'
+
+// l.v calls a.v's make_holder on line 4 and keeps the Holder without freeing its key.
+const l_v = 'module main
+
+fn leak_it() ! {
+	h, n := make_holder()!
+	println(n)
+}
+'
+
 const ours = 'fn make_holder  (a.v:9)\nfn make_holder() !(Holder, int) { ... }   // a.v:9\ncalled by     : discard_it (b.v:3) at line 4\n'
 
 struct Case {
@@ -86,6 +134,8 @@ struct Case {
 	ran       bool = true // the stub must have run, as `explain a.v:9 --graph <graph>`
 	has       []string
 	hasnt     []string
+	order     []string // these appear in the output in this order
+	once      []string // these appear in the output exactly once
 }
 
 fn main() {
@@ -117,6 +167,13 @@ fn main() {
 	os.write_file(os.join_path(root, 'b.v'), b_v)!
 	os.write_file(os.join_path(root, 'c.v'), c_v)!
 	os.write_file(os.join_path(root, 'd.v'), b_v.replace('discard_it', 'keep_it'))!
+	os.write_file(os.join_path(root, 'e.v'), e_v)!
+	os.write_file(os.join_path(root, 'f.v'), f_v)!
+	os.write_file(os.join_path(root, 'g.v'), f_v)!
+	os.write_file(os.join_path(root, 'l.v'), l_v)!
+	os.write_file(os.join_path(root, 'w.v'), b_v.replace('\n', '\r\n'))!
+	os.write_file(os.join_path(root, 'x.v'), e_v.replace('\n', '\r\n'))!
+	os.write_file(os.join_path(root, '+p.v'), b_v)!
 	elsewhere := os.join_path(work, 'elsewhere')
 	os.mkdir_all(elsewhere)!
 	graph := os.join_path(work, 'graph.json')
@@ -269,6 +326,169 @@ fn main() {
 			has:    ['graphify: not used for make_holder', 'exited 2']
 			hasnt:  ['b.v']
 		},
+		// Call sites: only the lines graphify lists are read in a caller file (e.v line 10 calls
+		// another make_holder); a file graphify gives no line for, or whose listed line holds no
+		// call (a graph older than the file), is read whole by name, with a notice.
+		Case{
+			name:   'listed_lines_only'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4\n'
+			rc:     0
+			has:    ['1 caller file(s)']
+			hasnt:  ['e.v:10', 'scanning the file by name']
+		},
+		Case{
+			name:   'no_line_given'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3)\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'e.v: graphify gives no call-site line']
+		},
+		Case{
+			name:   'stale_line'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 6\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'e.v: line 6 holds no call of make_holder']
+		},
+		Case{
+			name:   'second_line_stale'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at lines 4, 6\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'e.v: line 6 holds no call of make_holder']
+		},
+		Case{
+			name:   'two_stale_lines'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at lines 6, 7\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'e.v: line 6 holds no call of make_holder']
+		},
+		Case{
+			name:   'line_past_end'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 99\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'line 99 holds no call']
+		},
+		Case{
+			name:   'one_entry_two_lines'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at lines 4, 10, discard_it (b.v:3) at line 4\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'b.v:4: DISCARDED', '2 caller file(s)']
+			hasnt:  ['scanning the file by name']
+		},
+		Case{
+			name:   'tags_after_lines'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4 [\$if windows], keep (e.v:3) [inferred] at line 4\n'
+			rc:     1
+			has:    ['b.v:4: DISCARDED', '2 caller file(s)']
+			hasnt:  ['e.v:10', 'scanning the file by name']
+		},
+		Case{
+			name:   'file_listed_with_and_without_lines'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4, other (e.v:9)\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'e.v: graphify gives no call-site line']
+		},
+		Case{
+			name:   'entry_two_lines_both_reported'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : k (f.v:13) at lines 14, 15\n'
+			rc:     1
+			order:  ['f.v:14: DISCARDED', 'f.v:15: DISCARDED']
+			hasnt:  ['f.v:4:', 'f.v:9:', 'scanning the file by name']
+		},
+		// Two entries in one file: the lines of both are read, in line order.
+		Case{
+			name:   'two_entries_one_file'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : h (f.v:8) at line 9, g (f.v:3) at line 4\n'
+			rc:     1
+			order:  ['f.v:4: DISCARDED', 'f.v:9: DISCARDED']
+			hasnt:  ['f.v:14:', 'scanning the file by name']
+		},
+		Case{
+			name:   'two_files_each_out_of_order'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : h (f.v:8) at line 9, g (f.v:3) at line 4, h (g.v:8) at line 9, g (g.v:3) at line 4\n'
+			rc:     1
+			order:  ['f.v:4: DISCARDED', 'f.v:9: DISCARDED', 'g.v:4: DISCARDED', 'g.v:9: DISCARDED']
+			has:    ['2 caller file(s)']
+		},
+		Case{
+			name:   'line_listed_twice'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : g (f.v:3) at line 4, g2 (f.v:3) at line 4\n'
+			rc:     1
+			once:   ['f.v:4: DISCARDED']
+		},
+		// Groups graphify does not print as a caller or a count: no line number after the
+		// colon, or a count with no `+`. None names a caller of e.v line 10 or cuts the list.
+		Case{
+			name:   'not_callers'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : x (e.v:) at line 10, x (e.v:-1) at line 10, x (e.v:x) at line 10, x (13 more), discard_it (b.v:3) at line 4\n'
+			rc:     1
+			has:    ['b.v:4: DISCARDED', '1 caller file(s)']
+			hasnt:  ['e.v', 'more not scanned']
+		},
+		// The `.free()` is looked for in the caller's own file: e.v frees the key, l.v does not.
+		Case{
+			name:   'free_looked_for_in_the_callers_file'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4, leak_it (l.v:3) at line 4\n'
+			rc:     1
+			has:    ['e.v:4: FREED', 'l.v:4: LEAKED', '2 caller file(s)']
+			hasnt:  ['e.v:4: LEAKED']
+		},
+		// Text after `at line` that graphify does not print: a line number is digits only, the
+		// next one follows `, `, and no digit at all lists no line.
+		Case{
+			name:   'letter_after_line_number'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4z, 10\n'
+			rc:     0
+			hasnt:  ['e.v:10', 'scanning the file by name']
+		},
+		Case{
+			name:   'number_after_other_text'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4zz10\n'
+			rc:     0
+			hasnt:  ['e.v:10', 'scanning the file by name']
+		},
+		Case{
+			name:   'no_number_after_at_line'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line x\n'
+			rc:     1
+			has:    ['e.v:10: DISCARDED', 'e.v: graphify gives no call-site line']
+		},
+		// A caller file whose name starts with `+` is a caller, not the `(+N more)` count.
+		Case{
+			name:   'path_starting_with_plus'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (+p.v:3) at line 4\n'
+			rc:     1
+			has:    ['+p.v:4: DISCARDED']
+			hasnt:  ['more not scanned']
+		},
+		// x.v is e.v with CRLF line ends: its `h.key.free()` line ends in a CR.
+		Case{
+			name:   'crlf_caller_frees'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (x.v:3) at line 4\n'
+			rc:     0
+			has:    ['x.v:4: FREED']
+			hasnt:  ['LEAKED', 'scanning the file by name']
+		},
+		// w.v is b.v with CRLF line ends.
+		Case{
+			name:   'crlf_caller'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (w.v:3) at line 4\n'
+			rc:     1
+			has:    ['w.v:4: DISCARDED']
+			hasnt:  ['scanning the file by name']
+		},
+		// A cut list: graphify prints at most 40 callers and a count of the rest.
+		Case{
+			name:   'cut_list'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4 … (+3 more)\n'
+			rc:     1
+			has:    ['b.v:4: DISCARDED', 'graphify listed only some callers: 3 more not scanned']
+		},
+		Case{
+			name:   'uncut_list_no_notice'
+			answer: ours
+			rc:     1
+			has:    ['b.v:4: DISCARDED']
+			hasnt:  ['more not scanned']
+		},
 		Case{
 			name:    'outside_root'
 			answer:  ours
@@ -340,6 +560,19 @@ fn main() {
 		for h in c.hasnt {
 			if res.output.contains(h) {
 				why << 'output holds `${h}`'
+			}
+		}
+		mut from := 0
+		for h in c.order {
+			at := res.output.index_after(h, from) or {
+				why << 'output lacks `${h}` after the ones before it'
+				break
+			}
+			from = at + h.len
+		}
+		for h in c.once {
+			if res.output.count(h) != 1 {
+				why << 'output holds `${h}` ${res.output.count(h)} times, want once'
 			}
 		}
 		if why.len == 0 {

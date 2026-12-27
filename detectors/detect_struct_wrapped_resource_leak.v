@@ -24,7 +24,12 @@
 // `<exe> explain <path>:<line> --graph <graph>` for the one declaration (path relative to
 // GRAPHIFY_REPO_ROOT, default: current directory), skips graphify's `note: ` lines, checks
 // that the answer is about that function at that file and line, parses its first `called by`
-// line for `(path:line)` entries and scans those files under GRAPHIFY_REPO_ROOT. When it
+// line for `(path:line)` entries and scans those files under GRAPHIFY_REPO_ROOT. In each it
+// reads only the call-site lines graphify lists for the entry (` at line N`, ` at lines N, M`),
+// so a same-named function or method called elsewhere in that file is not scanned. A file
+// with an entry that lists no line, or whose listed line holds no `fn_name(` (a graph older
+// than the file), is scanned whole by name, with a notice. graphify lists at most 40 callers
+// and then `… (+N more)`; the detector prints that N callers were not scanned. When it
 // cannot (the file is outside the root, graphify fails, answers about another declaration,
 // for one at another line of a graph older than the file, or lists no callers) it prints why
 // and scans the file alone. Two known ways to land there: graphify also matches a file whose
@@ -532,13 +537,59 @@ fn graph_selector(file string, repo_root string, line int) !string {
 	return '${full[prefix.len..]}:${line}'
 }
 
-// graphify_callers returns the sorted unique caller paths of the declaration `selector` names,
-// from the first `called by` line of `graphify explain`. It returns an error saying why the
-// answer cannot be used: graphify failed, the answer is about another declaration than
-// `func_name` at the selector's file and line, or it lists no callers. Asked by bare name,
-// graphify prints a block for each of a few declarations of that name, whose callers were
-// merged, or only a list for many.
-fn graphify_callers(exe string, graph string, selector string, func_name string) ![]string {
+// GraphCallers is what the `called by` line of `graphify explain` says about one declaration.
+struct GraphCallers {
+	paths   []string         // caller files, sorted, each once
+	lines   map[string][]int // per file, the call-site lines graphify lists, as listed
+	no_line map[string]bool  // files with an entry that lists no call-site line
+	more    int              // callers graphify left out: `… (+N more)`; 0 when not cut
+}
+
+// call_site_lines reads the call-site lines that follow a caller entry's `(path:line)`: tags
+// such as ` [inferred]`, then ` at line N` or ` at lines N, M`. graphify prints them so
+// (graph_ops.v `CallList.items`, `at_lines`, `label`). Empty when the entry lists none.
+fn call_site_lines(rest string) []int {
+	mut s := rest
+	for s.starts_with(' [') {
+		close := s.index(']') or { break }
+		s = s[close + 1..]
+	}
+	if s.starts_with(' at lines ') {
+		s = s[' at lines '.len..]
+	} else if s.starts_with(' at line ') {
+		s = s[' at line '.len..]
+	} else {
+		return []int{}
+	}
+	mut out := []int{}
+	for {
+		mut e := 0
+		for e < s.len && s[e] >= `0` && s[e] <= `9` {
+			e++
+		}
+		num := s[..e]
+		if num == '' {
+			break
+		}
+		out << num.int()
+		// The next number follows `, `. So does the next entry's name, which is no number and
+		// ends the loop at `num == ''` above.
+		if !s[e..].starts_with(', ') {
+			break
+		}
+		s = s[e + 2..]
+	}
+	return out
+}
+
+// graphify_callers returns the callers of the declaration `selector` names, from the first
+// `called by` line of `graphify explain`: their files, the call-site lines in each, and how
+// many callers graphify cut from the list. It returns an error saying why the answer cannot
+// be used: graphify failed, the answer is about another declaration than `func_name` at the
+// selector's file and line, or it lists no callers. Asked by bare name, graphify prints a
+// block for each of a few declarations of that name, whose callers were merged, or only a
+// list for many.
+fn graphify_callers(exe string, graph string, selector string, func_name string) !GraphCallers {
 	res := os.exec([exe, 'explain', selector, '--graph', graph])
 	// os.exec merges stderr into the output, where graphify puts each `note: ...` (a graph that
 	// may be out of date, a worktree extracted again) on a line of its own before the answer.
@@ -560,7 +611,9 @@ fn graphify_callers(exe string, graph string, selector string, func_name string)
 	l := lines.filter(it.starts_with('called by'))[0] or {
 		return error('graphify prints no `called by` line for ${func_name} at ${selector}')
 	}
-	mut paths := map[string]bool{}
+	mut lines_of := map[string][]int{}
+	mut no_line := map[string]bool{}
+	mut more := 0
 	mut start := 0
 	for {
 		o := l.index_after('(', start) or { break }
@@ -570,22 +623,58 @@ fn graphify_callers(exe string, graph string, selector string, func_name string)
 		if inner.contains('(') {
 			continue
 		}
+		// graph_ops.v `capped`: ` … (+N more)` after the 40th entry.
+		if inner.starts_with('+') && inner.ends_with(' more') {
+			more = inner[1..inner.len - ' more'.len].int()
+			continue
+		}
 		colon := inner.last_index(':') or { continue }
 		num := inner[colon + 1..]
 		if num.len == 0 || !num.bytes().all(it >= `0` && it <= `9`) {
 			continue
 		}
-		paths[inner[..colon]] = true
+		path := inner[..colon]
+		sites := call_site_lines(l[c + 1..])
+		if path !in lines_of {
+			lines_of[path] = []int{}
+		}
+		if sites.len == 0 {
+			no_line[path] = true
+		}
+		lines_of[path] << sites
 	}
-	mut keys := paths.keys()
+	mut keys := lines_of.keys()
 	keys.sort()
-	return keys
+	return GraphCallers{
+		paths:   keys
+		lines:   lines_of
+		no_line: no_line
+		more:    more
+	}
 }
 
-// graph_callers_of returns the caller paths graphify knows for the function declared at
-// `line` of `file`, or an error saying why the graph cannot answer for it; the caller then
-// scans `file` alone.
-fn graph_callers_of(exe string, graph string, file string, repo_root string, line int, func_name string) ![]string {
+// graph_sites returns the call sites to check in a caller file `slines`: those of `func_name`
+// on the lines graphify lists for it, in file order, each once. It returns all of the file's
+// sites by name instead, with the reason, when graphify lists no line for an entry of this file
+// or a listed line holds no call of `func_name` (a graph older than the file).
+fn graph_sites(slines []string, func_name string, listed []int, no_line bool) ([][]string, string) {
+	all := call_sites(slines, func_name)
+	if no_line {
+		return all, 'graphify gives no call-site line'
+	}
+	out := all.filter(it[0].int() in listed)
+	for n in listed {
+		if !out.any(it[0].int() == n) {
+			return all, 'line ${n} holds no call of ${func_name}'
+		}
+	}
+	return out, ''
+}
+
+// graph_callers_of returns the callers graphify knows for the function declared at `line` of
+// `file`, or an error saying why the graph cannot answer for it; the caller then scans `file`
+// alone.
+fn graph_callers_of(exe string, graph string, file string, repo_root string, line int, func_name string) !GraphCallers {
 	selector := graph_selector(file, repo_root, line)!
 	return graphify_callers(exe, graph, selector, func_name)
 }
@@ -666,6 +755,7 @@ fn main() {
 
 				mut scan_labels := [file]
 				mut scan_lines := [lines]
+				mut scan_sites := [call_sites(lines, func_name)]
 				if graphify_exe != '' && graphify_graph != '' && repo_root != ''
 					&& os.exists(graphify_exe) {
 					if callers := graph_callers_of(graphify_exe, graphify_graph, file, repo_root,
@@ -673,23 +763,35 @@ fn main() {
 					{
 						scan_labels = []string{}
 						scan_lines = [][]string{}
-						for p in callers {
+						scan_sites = [][][]string{}
+						for p in callers.paths {
 							abs := repo_root + '/' + p
 							if !os.is_file(abs) {
 								continue
 							}
-							content := os.read_lines(abs) or { continue }
+							// split_into_lines ends a line at `\n`, `\r\n` or a lone `\r`.
+							clines := (os.read_file(abs) or { continue }).split_into_lines()
+							sites, why := graph_sites(clines, func_name, callers.lines[p] or {
+								[]int{}
+							}, p in callers.no_line)
+							if why != '' {
+								println('  (graphify: ${p}: ${why}; scanning the file by name)')
+							}
 							scan_labels << p
-							scan_lines << content.map(it.trim_right('\r'))
+							scan_lines << clines
+							scan_sites << sites
 						}
 						println('  (graphify: ${scan_labels.len} caller file(s) across the codebase, not just ${file})')
+						if callers.more > 0 {
+							println('  (graphify listed only some callers: ${callers.more} more not scanned)')
+						}
 					} else {
 						println('  (graphify: not used for ${func_name}: ${err.msg()})')
 					}
 				}
 				for idx, slines in scan_lines {
 					label := scan_labels[idx]
-					for site in call_sites(slines, func_name) {
+					for site in scan_sites[idx] {
 						call_ln := site[0].int()
 						call_rest := site[1]
 						if label == file && call_ln == sig_ln {
