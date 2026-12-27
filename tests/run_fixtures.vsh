@@ -20,6 +20,8 @@
 //               (known_bad) or that no line may match (known_good). It is read by V's
 //               regex.pcre, one line at a time; a POSIX class such as [[:space:]] fails
 //               the case, because that module reads it as no match.
+//   expect_stdout  the same as expect_out, read on the detector's stdout alone.
+//   expect_stderr  the same as expect_out, read on the detector's stderr alone.
 //
 // A case whose output has a line starting `V panic: ` fails, whatever its exit code: a V
 // program that panics exits 1, the code for "flagged" (rev 152).
@@ -43,7 +45,7 @@ import regex.pcre
 const here = os.real_path(@DIR).replace('\\', '/')
 const root = os.dir(here)
 const is_windows = os.user_os() == 'windows'
-const control_files = ['args', 'needs_git', 'expect_rc', 'expect_out']
+const control_files = ['args', 'needs_git', 'expect_rc', 'expect_out', 'expect_stdout', 'expect_stderr']
 const git_as = ['-c', 'user.name=fixture', '-c', 'user.email=f@x', '-c', 'commit.gpgsign=false']
 const flag_lp = r'FLAG\] detect_lenient_parse'
 const docs_flag = r'FLAG\] detect_external_behavior_claims\.v +RESULT: 1 new'
@@ -53,8 +55,10 @@ const noarg_count = r'run_detectors: 5 target file\(s\), base '
 const docs_at_ok = r'\[ OK \] detect_external_behavior_claims\.v'
 
 struct Ran {
-	rc  int
-	out string
+	rc     int
+	out    string // stdout followed by stderr, or the suite's message when there is no program
+	stdout string
+	stderr string
 }
 
 // Runner is how a smoke check starts the batch runner: the program and its leading
@@ -102,14 +106,18 @@ fn base_env() map[string]string {
 	return env
 }
 
-// run starts `cmd` in `dir` with `env` and returns its exit code and its stdout followed by
-// its stderr. A program still running after `limit` is ended and its code is then 124. A
-// program that is not there gives 127.
+// run starts `cmd` in `dir` with `env` and returns its exit code, its stdout followed by its
+// stderr, and each of the two alone. A program still running after `limit` is ended and its code
+// is then 124. A program that is not there gives 127.
 fn run(dir string, cmd []string, env map[string]string, limit time.Duration) Ran {
 	// A bare name is looked up on PATH; a path is taken as it is given.
 	exe := os.find_abs_path_of_executable(cmd[0]) or { '' }
 	if !os.is_file(exe) {
-		return Ran{127, '${cmd[0]}: no such program'}
+		message := '${cmd[0]}: no such program'
+		return Ran{
+			rc:  127
+			out: message
+		}
 	}
 	mut p := os.new_process(exe)
 	p.set_args(cmd[1..].clone())
@@ -133,7 +141,7 @@ fn run(dir string, cmd []string, env map[string]string, limit time.Duration) Ran
 	p.wait()
 	code := if late { 124 } else { p.code }
 	p.close()
-	return Ran{code, out + errs}
+	return Ran{code, out + errs, out, errs}
 }
 
 // lines_of gives the lines of `out`, and one empty line for an empty output.
@@ -269,9 +277,6 @@ fn (mut s Suite) run_case(det string, kind string, case_dir string, bin string) 
 		}
 		expect_rc = text.int()
 	}
-	out_file := os.join_path(case_dir, 'expect_out')
-	expect_out := if os.is_file(out_file) { os.read_file(out_file) or { '' } } else { '' }
-		.trim_right('\r\n')
 
 	mut args := []string{}
 	args_file := os.join_path(case_dir, 'args')
@@ -327,16 +332,27 @@ fn (mut s Suite) run_case(det string, kind string, case_dir string, bin string) 
 	if lines_of(ran.out).any(it.starts_with('V panic: ')) {
 		why << 'the detector panicked'
 	}
-	if expect_out != '' {
-		if hit := any_line(expect_out, ran.out) {
+	for control, output in {
+		'expect_out':    ran.out
+		'expect_stdout': ran.stdout
+		'expect_stderr': ran.stderr
+	} {
+		file := os.join_path(case_dir, control)
+		pattern := if os.is_file(file) { os.read_file(file) or { '' } } else { '' }
+			.trim_right('\r\n')
+		if pattern == '' {
+			continue
+		}
+		label := if control == 'expect_out' { 'output' } else { control.all_after('_') }
+		if hit := any_line(pattern, output) {
 			if kind == 'known_bad' && !hit {
-				why << 'output did not match /${expect_out}/'
+				why << '${label} did not match /${pattern}/'
 			}
 			if kind != 'known_bad' && hit {
-				why << 'output matched /${expect_out}/ but should not'
+				why << '${label} matched /${pattern}/ but should not'
 			}
 		} else {
-			why << 'expect_out: ${err.msg()}'
+			why << '${control}: ${err.msg()}'
 		}
 	}
 	if why.len == 0 {

@@ -828,6 +828,222 @@ fn (mut t T) gap_cases() {
 	t.lacks('work with a space', listing(m + '/w s'), 'copy_')
 }
 
+// verdict_cases runs the cases written for the planted bugs of `cmd_mutate` that the cases above
+// let through: the lists of changed functions and constants, the checks that stop a run, the order
+// of the null mutants, the journal rows a resume takes, and the lines and exit code of the report.
+fn (mut t T) verdict_cases() {
+	m := t.tmp + '/vm'
+
+	// Two functions and two constants changed: each is listed once, in the order of the file.
+	code := 'module main\n\nconst ka = @A@\nconst kb = @B@\n\nfn fa(x int) int {\n\tif x > @A@ {\n\t\treturn 0\n\t}\n\treturn x\n}\n\nfn fb(x int) int {\n\tif x > @B@ {\n\t\treturn 0\n\t}\n\treturn x\n}\n'
+	t.put(m + '/ch.v', code.replace('@A@', '12').replace('@B@', '22'))
+	t.put(m + '/ch_base.v', code.replace('@A@', '10').replace('@B@', '20'))
+	chspec := '{"test": "true", "source": "${m}/ch.v", "changed_from": "${m}/ch_base.v"'
+	t.put(m + '/ch.json', chspec + '}\n')
+	mut r := t.probe(['mutate', m + '/ch.json', '--list'])
+	t.expect_exit('changed lists', 0, r)
+	t.has('changed lists', r.out, r'added to `functions`: fa, fb$')
+	t.has('changed lists', r.out, r'each halved and doubled: ka, kb$')
+	// The constants' mutants come first in the list.
+	t.has('changed lists', r.out, r'^\| 1 \| .*const ka: the value halved')
+	t.put(m + '/named.json', chspec + ', "functions": ["fa", "fb"]}\n')
+	r = t.probe(['mutate', m + '/named.json', '--list'])
+	t.has('named already', r.out, r'added to `functions`: none$')
+
+	// A run needs both a test and a mutant.
+	src := m + '/src.txt'
+	t.put(src, 'a\n')
+	r = t.spec('mutate', m + '/nomutants.json', '{"test": "true"}')
+	t.expect_exit('no mutants', 2, r)
+	t.has('no mutants', r.out, 'mutate needs test and mutants')
+	r = t.spec('mutate', m + '/notest.json', '{"mutants": [${mutant(src, 'a', 'b', 'x')}]}')
+	t.expect_exit('no test', 2, r)
+	t.has('no test', r.out, 'mutate needs test and mutants')
+
+	// The message names the first file that is not in the tree, and the first command that names it.
+	tr := m + '/tree'
+	t.put(tr + '/f1.txt', 'a\n')
+	t.put(tr + '/f2.txt', 'x\n')
+	t.put(m + '/out1.txt', 'a\n')
+	t.put(m + '/out2.txt', 'a\n')
+	outs := [mutant(m + '/out1.txt', 'a', 'b', 'o1'), mutant(m + '/out2.txt', 'a', 'b', 'o2')].join(', ')
+	r = t.spec('mutate', m + '/outs.json', '{"tree": "${tr}", "test": "true", "mutants": [${outs}]}')
+	t.expect_exit('first outside file', 2, r)
+	t.has('first outside file', r.out, r'the mutant file .*/out1\.txt is not a file in the tree')
+	r = t.spec('mutate', m + '/cmds.json', '{"tree": "${tr}", "test": "ls ${tr}", "build": "cat ${tr}/f1.txt", "mutants": [${mutant(tr +
+		'/f1.txt', 'a', 'b', 'x')}]}')
+	t.expect_exit('first command', 2, r)
+	t.has('first command', r.out, r'the command `ls .* names the tree')
+
+	// In place, the message names the first file that has a backup.
+	for f in ['b1', 'b2'] {
+		t.put('${m}/${f}.txt', 'a\n')
+		t.put('${m}/${f}.txt.vprobe-orig', 'a\n')
+	}
+	backs := ['b1', 'b2'].map(mutant('${m}/${it}.txt', 'a', 'b', it)).join(', ')
+	r = t.spec('mutate', m + '/backs.json', '{"test": "true", "mutants": [${backs}]}')
+	t.expect_exit('first backup', 2, r)
+	t.has('first backup', r.out, r'/b1\.txt\.vprobe-orig exists')
+
+	// A clean run, `jobs` 1 without a tree included, prints none of the lines listed here.
+	r = t.spec('mutate', m + '/clean.json', '{"jobs": 1, "test": "grep -q a ${src}", "mutants": [${mutant(src, 'a', 'b', 'killed')}]}')
+	t.expect_exit('clean report', 0, r)
+	for line in ['^FLAKY', '^TIME LIMIT', '^Failing without a mutant', '^Failed in one', 'do not apply',
+		'could not be tested', 'are UNSTABLE', 'among the killers', 'disposition problems'] {
+		t.lacks('clean report', r.out, line)
+	}
+
+	// A hand-written mutant that builds is judged, also when its note ends like a generated one's.
+	r = t.spec('mutate', m + '/noted.json', '{"test": "true", "mutants": [${mutant(src, 'a', 'aa', 'x: the loop sees the first item only')}]}')
+	t.expect_exit('note alone', 1, r)
+	t.has('note alone', r.out, r'first item only\) \| \*\*SURVIVED\*\*')
+
+	// Each name that killed three mutants is named, in the order of its first kill; two are not
+	// enough.
+	t.put(m + '/killers.sh', r'case "$(head -n1 "$1")" in
+b|c) echo "x_test.v:1: fn test_a"; echo "x_test.v:2: fn test_b"; echo "x_test.v:3: fn test_two"; exit 1;;
+d) echo "x_test.v:1: fn test_a"; echo "x_test.v:2: fn test_b"; exit 1;;
+esac
+exit 0
+')
+	bcd := ['b', 'c', 'd'].map(mutant(src, 'a', it, 'to ' + it)).join(', ')
+	r = t.spec('mutate', m + '/killers.json', '{"test": "sh ${m}/killers.sh ${src}", "mutants": [${bcd}]}')
+	t.expect_exit('killers', 0, r)
+	t.has('killers', r.out, r'^`test_a` is among the killers of 3 mutants')
+	t.has('killers', r.out, r'^`test_b` is among the killers of 3 mutants')
+	t.lacks('killers', r.out, r'^`test_two` is among')
+	t.before('killers', r.out, r'^`test_a` is among', r'^`test_b` is among')
+
+	// A name that fails in every unmutated run is not FLAKY, and is listed once beside the names of
+	// `ignore_tests`. Without "control_may_fail" the same red tests stop the run.
+	t.put(m + '/red.sh', r'echo "x_test.v:1: fn test_red"
+grep -q a "$1" || echo "x_test.v:2: fn test_real"
+exit 1
+')
+	kill := mutant(src, 'a', 'b', 'killed')
+	r = t.spec('mutate', m + '/redlist.json', '{"test": "sh ${m}/red.sh ${src}", "control_may_fail": true, "ignore_tests": ["test_other", "test_red"], "mutants": [${kill}]}')
+	t.expect_exit('red listed', 0, r)
+	t.has('red listed', r.out, r'show no kill: test_other, test_red$')
+	t.lacks('red listed', r.out, '^FLAKY')
+	r = t.spec('mutate', m + '/redstop.json', '{"test": "sh ${m}/red.sh ${src}", "mutants": [${kill}]}')
+	t.expect_exit('red stops', 2, r)
+	t.has('red stops', r.out, r'fails before any mutant \(exits')
+
+	// A crash line of the second unmutated run counts as one of the unmutated crashes too.
+	t.put(m + '/crash.sh', r'if [ "$(head -n1 "$1")" = a ]; then
+	echo "x_test.v:1: fn test_red"
+	if [ -e "$1.ran" ]; then echo "V panic: two"; else echo "V panic: one"; fi
+	touch "$1.ran"
+else
+	echo "V panic: two"
+fi
+exit 1
+')
+	r = t.spec('mutate', m + '/crash.json', '{"test": "sh ${m}/crash.sh ${src}", "control_may_fail": true, "mutants": [${kill}]}')
+	t.has('second crash', r.out, r'killed\) \| KILLED \(exit 1, no test named: V panic: two\)')
+
+	// When the unmutated tests reach the time limit, a mutant that fails fast is still killed, and
+	// one that does not compile stays invalid.
+	t.put(m + '/limit.sh', r'case "$(head -n1 "$1")" in
+b) echo "x_test.v:2: fn test_real"; exit 1;;
+c) echo "x.v:1:1: error: bad"; exit 124;;
+esac
+echo "x_test.v:1: fn test_red"
+exit 124
+')
+	bc := ['b', 'c'].map(mutant(src, 'a', it, 'to ' + it)).join(', ')
+	r = t.spec('mutate', m + '/limit.json', '{"test": "sh ${m}/limit.sh ${src}", "control_may_fail": true, "mutants": [${bc}]}')
+	t.has('after a limit', r.out, r'to b\) \| KILLED by test_real')
+	t.has('after a limit', r.out, r'to c\) \| INVALID: does not compile')
+
+	// An UNSTABLE mutant alone makes the run incomplete.
+	t.put(m + '/wobble.sh', r'[ "$(head -n1 "$1")" = a ] && exit 0
+[ -e "$1.once" ] && exit 0
+touch "$1.once"
+echo "x_test.v:3: fn test_shared"
+exit 1
+')
+	r = t.spec('mutate', m + '/wobble.json', '{"test": "sh ${m}/wobble.sh ${src}", "mutants": [${mutant(src, 'a', 'u', 'once')}]}')
+	t.expect_exit('unstable alone', 1, r)
+	t.has('unstable alone', r.out, '^0 survived')
+	t.has('unstable alone', r.out, '^1 are UNSTABLE')
+
+	// A survivor with its own row in `dispositions` gets no request for one and no complaint.
+	dspec := '{"test": "true", "mutants": [${mutant(src, 'a', 'aa', 'kept')}]'
+	t.put(m + '/disp.json', dspec + '}\n')
+	r = t.probe(['mutate', m + '/disp.json', '--list'])
+	key := r.out.all_after('| 1 | ').all_before(' |')
+	t.put(m + '/disp.tsv', '1\t${key}\tlimit\tnothing reads it\n')
+	t.put(m + '/disp2.json', dspec + ', "dispositions": "${m}/disp.tsv"}\n')
+	r = t.probe(['mutate', m + '/disp2.json'])
+	t.has('disposed', r.out, r'kept\) \| \*\*SURVIVED\*\*')
+	t.lacks('disposed', r.out, 'Every survivor needs')
+	t.lacks('disposed', r.out, 'disposition problems')
+
+	// A command that cannot be started gives the exit code -1, which is not 0: an unmutated run
+	// that does so stops the run, and a mutant's run that does so did not pass. Here the only
+	// `timeout` vprobe finds is a shim, which the tests remove.
+	shims := m + '/shims'
+	timeout := os.find_abs_path_of_executable('timeout') or {
+		t.fail('negative exit', 'no timeout on PATH')
+		return
+	}
+	shim := 'PATH=/usr/bin:/bin exec ${timeout} "$@"\n'
+	gone := fn [mut t, m, shims, shim] (name string, script string, extra string) Ran {
+		t.put(shims + '/timeout', '#!/bin/sh\n' + shim)
+		os.chmod(shims + '/timeout', 0o755) or { t.stop('cannot chmod the shim') }
+		t.put(m + '/' + name + '.sh', script)
+		t.put(m + '/' + name + '.json', '{"test": "sh ${m}/${name}.sh ${m}/src.txt", ${extra}"mutants": [${mutant(m +
+			'/src.txt', 'a', 'b', name)}]}\n')
+		return run(t.tmp, [t.probe, 'mutate', m + '/' + name + '.json'], env_with({
+			'PATH': shims
+		}), probe_limit)
+	}
+	drop := '/bin/rm ${shims}/timeout'
+	r = gone('nostart', 'grep -q "null mutant" "\$1" && ${drop}\nexit 0\n', '')
+	t.has('mutant not started', r.out, r'nostart\) \| KILLED \(exit -1, no test named')
+	r = gone('norerun', 'if [ "$(head -n1 "$1")" = b ]; then\n\t${drop}\n\techo "x_test.v:2: fn test_real"\n\texit 1\nfi\nexit 0\n',
+		'')
+	t.has('rerun not started', r.out, r'norerun\) \| KILLED \(exit -1, no test named')
+	r = gone('nocontrol', '${drop}\nexit 0\n', '"fail_regex": "failed", ')
+	t.expect_exit('control not started', 2, r)
+	t.has('control not started', r.out, r'fails before any mutant \(exits \[0, -1\]')
+
+	// One null mutant per file, in the order of the mutants, and none again on a resume. A resume
+	// takes each mutant once, and only from a journal whose first row is its head.
+	nulled := m + '/nulled'
+	t.put(m + '/order.sh', 'grep -l "null mutant" *.txt >> ${nulled}\nexit 0\n')
+	three := [mutant(tr + '/f1.txt', 'a', 'b', 'one'), mutant(tr + '/f2.txt', 'x', 'y', 'two'),
+		mutant(tr + '/f2.txt', 'x', 'z', 'three')].join(', ')
+	ospec := '{"tree": "${tr}", "jobs": 1, "test": "sh ${m}/order.sh", "mutants": [${three}]}'
+	r = t.spec('mutate', m + '/order.json', ospec)
+	t.expect_exit('nulls', 1, r)
+	t.same_file('nulls', nulled, 'f1.txt\nf2.txt')
+	journal := m + '/order.json.journal'
+	r = t.spec('mutate', m + '/order.json', ospec)
+	t.has('nulls resumed', r.out, '^Resumed 3 of 3 mutants')
+	t.same_file('nulls resumed', nulled, 'f1.txt\nf2.txt')
+	// A resume that lacks one file's null mutant runs that file's, not another's.
+	kept := text_of(journal).split_into_lines().filter(!(it.contains('"kind":"null"')
+		&& it.contains('f2.txt')))
+	t.put(journal, kept.join('\n') + '\n')
+	r = t.spec('mutate', m + '/order.json', ospec)
+	t.has('one null missing', r.out, '^Resumed 3 of 3 mutants')
+	t.same_file('one null missing', nulled, 'f1.txt\nf2.txt\nf2.txt')
+	rows := text_of(journal).split_into_lines().filter(it.contains('"kind":"mutant"'))
+	if rows.len == 0 {
+		t.fail('row twice', 'the journal holds no mutant row')
+		return
+	}
+	t.put(journal, text_of(journal).trim_right('\n') + '\n' + rows[0] + '\n')
+	r = t.spec('mutate', m + '/order.json', ospec)
+	t.has('row twice', r.out, '^Resumed 3 of 3 mutants')
+	t.put(journal, text_of(journal).replace_once('"kind":"head"', '"kind":"other"'))
+	r = t.spec('mutate', m + '/order.json', ospec)
+	t.has('no head row', r.out, '^The journal is for another tree or spec')
+	t.lacks('no head row', r.out, '^Resumed')
+}
+
 // red_case: tests that are red without a mutant stop the run, unless the spec allows judging
 // by names.
 fn (mut t T) red_case() {
@@ -870,7 +1086,8 @@ fn (mut t T) place_case() {
 	t.same_file('in place', src, 'a')
 }
 
-// list_cases runs the two cases of the mutants generated for named and for changed functions.
+// list_cases runs the mutants generated for named and for changed functions: listed in three cases,
+// and run in one, which is left out on Windows.
 fn (mut t T) list_cases() {
 	m := t.tmp + '/m'
 	// The mutants of a named function: one per clause, one per early-return guard.
@@ -911,6 +1128,31 @@ fn (mut t T) list_cases() {
 	t.has('list3', r.out, r'pred2.v:9 \| `spell\(a\) == b` -> `true`')
 	t.lacks('list3', r.out, 'pred2.v:10 ')
 	t.has('list3', r.out, r'^changed_lines_only: [1-9][0-9]* generated mutants on unchanged lines left out')
+
+	// The next run's spec holds the compiler's path as it is, which on Windows has backslashes
+	// that JSON refuses, and it starts the built program by a path cmd was never tried with.
+	if is_windows {
+		return
+	}
+	// The two kinds of rev 205, run: an append that nothing reads survives, one that is read is
+	// caught, and a look at the first entry of a map from another file does not apply.
+	t.put(m + '/first/other.v', 'module main\n\nstruct Names {\n\tnames map[string]int\n}\n')
+	t.put(m + '/first/first.v', "module main\n\nfn known(n Names, name string) int {\n\tmut unread := []int{}\n\tmut read := []int{}\n\tunread << 1\n\tread << 2\n\tshift := 2\n\tmut bits := 1 |\n\t\tshift << 8\n\tfound := [9, 2, bits]\n\tif 1 + 1 !in found {\n\t\treturn 0\n\t}\n\treturn if name in n.names { read.len } else { 0 }\n}\n\nfn main() {\n\tif known(Names{ names: { 'a': 1 } }, 'a') != 1 {\n\t\texit(1)\n\t}\n}\n")
+	t.put(m + '/empty.v', '')
+	t.put(m + '/first.json', '{"build": "${t.vexe} -w -o ${m}/first/prog ${m}/first", "test": "${m}/first/prog", "source": "${m}/first/first.v", "changed_from": "${m}/empty.v", "functions": ["known"]}\n')
+	// Stderr is sent away: the report and its count of what does not apply are on stdout.
+	r = run(t.tmp, ['/bin/sh', '-c', 'exec "$1" mutate "$2" 2>/dev/null', 'sh', t.probe,
+		m + '/first.json'],
+		env_with({}), probe_limit)
+	t.expect_exit('first', 1, r)
+	t.has('first', r.out, r'`unread << 1` -> `` \(known: the append is dropped\) \| \*\*SURVIVED\*\*')
+	t.has('first', r.out, r'`read << 2` -> `` \(known: the append is dropped\) \| KILLED')
+	t.has('first', r.out, r'`in n.names` .*the look is at the first entry only\) \| NOT APPLICABLE')
+	// Dropping the second line of a shift leaves an expression that does not compile.
+	t.has('first', r.out,
+		r'`shift << 8` -> .*the append is dropped\) \| NOT APPLICABLE')
+	t.has('first', r.out, r'`!in found` -> `!in found#\[\.\.1\]` .*\| KILLED')
+	t.has('first', r.out, '^2 generated mutants do not apply')
 }
 
 // lines_of counts the lines of `file`, and 0 for a file that cannot be read.
@@ -1775,7 +2017,7 @@ os.setenv('V_C_ERROR_BUG_REPORT_DISABLED', '1', true)
 temp := os.getenv('TMPDIR')
 parent := if temp != '' { temp } else { os.temp_dir() }
 mode_name := if root_mode { 'vprobe-rootselftest' } else { 'vprobe-selftest' }
-t.tmp = '${parent}/${mode_name}.${rand.hex(8)}'.replace('\\', '/')
+t.tmp = '${parent}/${mode_name}.${os.getpid()}.${rand.hex(8)}'.replace('\\', '/')
 os.mkdir(t.tmp, mode: 0o700) or {
 	println('cannot make the scratch folder ${t.tmp}')
 	exit(2)
@@ -1808,7 +2050,7 @@ if is_windows {
 	t.list_cases()
 	t.sibling_cases()
 	t.faults_refused()
-	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red, in place and the two lists, matrix, race, trace, asm), and faults but for its refusal')
+	println('not run on Windows: the cases whose tests and builds are shell scripts (mutate but for red, in place and the three lists, matrix, race, trace, asm), the run of the append and first-entry mutants, and faults but for its refusal')
 } else {
 	// The same probe with a 3 s time limit, for the case of a test that never ends.
 	source := text_of(repo + '/probes/vprobe.v').replace('\r\n', '\n')
@@ -1823,6 +2065,7 @@ if is_windows {
 	t.mutate_cases()
 	t.tree_cases()
 	t.gap_cases()
+	t.verdict_cases()
 	t.red_case()
 	t.place_case()
 	t.list_cases()

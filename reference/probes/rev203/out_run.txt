@@ -1,0 +1,11 @@
+heap unsafe 55
+heap clone 1
+fixed unsafe 1
+fixed head 1
+fixed tail 3
+heap plain argument is a view: true
+fixed plain argument is a view: false
+fixed mut argument 55
+fixed mut tail argument 55
+fixed mut field argument 55
+method 4

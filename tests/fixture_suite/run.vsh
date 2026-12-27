@@ -212,6 +212,22 @@ fn (mut t T) verdicts() {
 	put('${dir}/tests/detect_out/known_good/quiet/expect_out', 'line [0-9]+')
 	put('${dir}/tests/detect_out/known_good/leaks/x.v', good_file)
 	put('${dir}/tests/detect_out/known_good/leaks/expect_out', 'NOTE')
+	// The same words on one stream each: `expect_stdout` and `expect_stderr` read one stream.
+	detector(dir, 'detect_streams', main_of("\tprintln('TO-OUT')\n\teprintln('TO-ERR')\n\tif (os.read_file(os.args[1]) or { '' }).contains('BAD') {\n\t\texit(1)\n\t}\n"))
+	for row in [['known_bad', 'out', 'expect_stdout', 'TO-OUT'],
+		['known_bad', 'out-moved', 'expect_stdout', 'TO-ERR'],
+		['known_bad', 'err', 'expect_stderr', 'TO-ERR'],
+		['known_bad', 'err-moved', 'expect_stderr', 'TO-OUT'],
+		['known_bad', 'posix', 'expect_stderr', 'TO[[:punct:]]ERR'],
+		['known_good', 'quiet', 'expect_stdout', 'TO-ERR'],
+		['known_good', 'leaks', 'expect_stderr', 'TO-ERR']] {
+		put('${dir}/tests/detect_streams/${row[0]}/${row[1]}/x.v', if row[0] == 'known_bad' {
+			bad_file
+		} else {
+			good_file
+		})
+		put('${dir}/tests/detect_streams/${row[0]}/${row[1]}/${row[2]}', row[3] + '\n')
+	}
 	detector(dir, 'detect_rc', main_of("\tif (os.read_file(os.args[1]) or { '' }).contains('BAD') {\n\t\texit(3)\n\t}\n"))
 	pair(dir, 'detect_rc')
 	put('${dir}/tests/detect_rc/known_bad/one/expect_rc', '3\n')
@@ -226,6 +242,11 @@ fn (mut t T) verdicts() {
 	put('${dir}/tests/detect_args/known_bad/listed/z.v', good_file)
 	put('${dir}/tests/detect_args/known_bad/listed/args', 'p.v\n\nq.v\n')
 	put('${dir}/tests/detect_args/known_good/default/z.v', good_file)
+	// An `args` file's own lines are the arguments. With no `args` file the case files are, and a
+	// second argument is added only where there is exactly one case file.
+	put('${dir}/tests/detect_args/known_good/other/z.v', good_file)
+	put('${dir}/tests/detect_args/known_good/other/args', 'r.v\n')
+	put('${dir}/tests/detect_args/known_bad/empty/expect_rc', '1\n')
 	// Two case files and no args file: both are arguments, in order, and nothing is added. A
 	// link and a FIFO beside them are no case files.
 	two := '${dir}/tests/detect_args/known_bad/two'
@@ -252,6 +273,11 @@ fn (mut t T) verdicts() {
 	// and no control file.
 	detector(dir, 'detect_repo', main_of("\thead := (os.read_file('.git/HEAD') or { '' }).trim_space()\n\tif head == 'ref: refs/heads/feature' && os.is_file('.git/refs/heads/master') && os.is_file('x.v') && !os.exists('needs_git') {\n\t\texit(1)\n\t}\n"))
 	pair(dir, 'detect_repo')
+	// Nothing but control files: the repo of the case has nothing to commit.
+	put('${dir}/tests/detect_repo/known_bad/norepo/needs_git', '')
+	// An exit code above the one a case ended at the limit gets.
+	detector(dir, 'detect_high', main_of("\tif (os.read_file(os.args[1]) or { '' }).contains('BAD') {\n\t\texit(130)\n\t}\n"))
+	pair(dir, 'detect_high')
 	put('${dir}/tests/detect_repo/known_bad/one/needs_git', '')
 	// It prints the folder it runs in and then 30 more lines, and never flags.
 	detector(dir, 'detect_where', main_of("\tprintln('CWD ' + os.getwd().replace('\\\\', '/'))\n\tfor i in 2 .. 32 {\n\t\tprintln('L' + i.str())\n\t}\n"))
@@ -268,14 +294,15 @@ fn (mut t T) verdicts() {
 
 	all := start(suite, ['detect_good', 'detect_noop', 'detect_always', 'detect_panics', 'detect_hangs',
 		'detect_reads_base', 'detect_out', 'detect_rc', 'detect_args', 'detect_second', 'detect_repo',
-		'detect_nobad', 'detect_nocompile', 'detect_nosource', 'detect_nodir/', 'detect_posix'],
+		'detect_nobad', 'detect_nocompile', 'detect_nosource', 'detect_nodir/', 'detect_posix',
+		'detect_streams', 'detect_high'],
 		env_with({
 			'VERBOSE':         '1'
 			'FIXTURE_TIMEOUT': '2'
 		}))
 	o := all.out
 	t.check('a run with failures exits 1', all.code == 1, 'exit ${all.code}')
-	t.has('the summary counts every case', o, '=== fixtures: 19 passed, 17 failed, 0 skipped ===')
+	t.has('the summary counts every case', o, '=== fixtures: 25 passed, 23 failed, 0 skipped ===')
 	t.has('a flagged known_bad case passes', o, '  [ OK ] detect_good/known_bad/one [v] (exit 1)')
 	t.has('a clean known_good case passes', o, '  [ OK ] detect_good/known_good/one [v] (exit 0)')
 	t.has('a detector that always flags fails its known_good case', o, '  [FAIL] detect_always/known_good/one [v]: exit 1, expected 0')
@@ -288,6 +315,13 @@ fn (mut t T) verdicts() {
 	t.has('expect_out that no line of a known_bad output matches', o, '  [FAIL] detect_out/known_bad/nomatch [v]: output did not match /zzz/')
 	t.has('expect_out that no line of a known_good output matches', o, '  [ OK ] detect_out/known_good/quiet [v] (exit 0)')
 	t.has('expect_out that a known_good output matches', o, '  [FAIL] detect_out/known_good/leaks [v]: output matched /NOTE/ but should not')
+	t.has('expect_stdout matches a line of stdout', o, '  [ OK ] detect_streams/known_bad/out [v] (exit 1)')
+	t.has('expect_stdout does not read stderr', o, '  [FAIL] detect_streams/known_bad/out-moved [v]: stdout did not match /TO-ERR/')
+	t.has('expect_stderr matches a line of stderr', o, '  [ OK ] detect_streams/known_bad/err [v] (exit 1)')
+	t.has('expect_stderr does not read stdout', o, '  [FAIL] detect_streams/known_bad/err-moved [v]: stderr did not match /TO-OUT/')
+	t.has('expect_stderr with a POSIX class fails the case', o, '  [FAIL] detect_streams/known_bad/posix [v]: expect_stderr: the pattern has a POSIX class ([[:name:]]), which regex.pcre does not read')
+	t.has('expect_stdout that no line of stdout of a known_good case matches', o, '  [ OK ] detect_streams/known_good/quiet [v] (exit 0)')
+	t.has('expect_stderr that a known_good case matches on stderr', o, '  [FAIL] detect_streams/known_good/leaks [v]: stderr matched /TO-ERR/ but should not')
 	t.has('expect_rc sets the expected exit code', o, '  [ OK ] detect_rc/known_bad/one [v] (exit 3)')
 	t.has('expect_rc that is no number fails the case', o, '  [FAIL] detect_rc/known_bad/notnum [v]: expect_rc is not a number: "abc"')
 	t.has('an empty args file means no arguments', o, '  [ OK ] detect_args/known_bad/none [v] (exit 1)')
@@ -295,6 +329,10 @@ fn (mut t T) verdicts() {
 	t.has('with no args file the case files are the arguments', o, '  [ OK ] detect_args/known_good/default [v] (exit 0)')
 	t.has('needs_git runs the case in a repo without the control files', o, '  [ OK ] detect_repo/known_bad/one [v] (exit 1)')
 	t.has('a case without needs_git runs in its own folder', o, '  [ OK ] detect_repo/known_good/one [v] (exit 0)')
+	t.has('the lines of an args file are the arguments', o, '  [ OK ] detect_args/known_good/other [v] (exit 0)')
+	t.has('a case folder with no case file gets no argument', o, '  [ OK ] detect_args/known_bad/empty [v] (exit 1)')
+	t.has('a repo that cannot be built is listed as a failure', o, '  - detect_repo/known_bad/norepo [v]: could not build fixture git repo')
+	t.has('an exit code above 124 is not a timeout', o, '  [FAIL] detect_high/known_bad/one [v]: exit 130, expected 1')
 	t.has('a detector with no known_bad case fails', o, '  [FAIL] detect_nobad: no known_bad case (a no-op detector would pass)')
 	t.has('a detector that does not compile fails', o, '  [FAIL] detect_nocompile [v]: does not compile')
 	t.has('a detector that does not compile has no implementation', o, '  [FAIL] detect_nocompile: no implementation found')
@@ -325,7 +363,7 @@ fn (mut t T) verdicts() {
 		few := start(sh, ['-c', 'ulimit -n 40; exec "$0" "$@"', suite, 'detect_good', 'detect_noop',
 			'detect_always', 'detect_reads_base', 'detect_out', 'detect_rc', 'detect_args',
 			'detect_second', 'detect_repo'], env_with({}))
-		t.has('with few open files allowed the cases still run', few.out, '=== fixtures: 17 passed, 7 failed, 0 skipped ===')
+		t.has('with few open files allowed the cases still run', few.out, '=== fixtures: 19 passed, 8 failed, 0 skipped ===')
 	}
 
 	// A failed case shows the first 30 lines of the detector's output, and a needs_git case

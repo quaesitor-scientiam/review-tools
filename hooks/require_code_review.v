@@ -15,7 +15,11 @@
 //     plain one, so there a marker written by the pipeline does not match; one from `--mark` does.
 // hooks/build_trace.vsh builds it to bin/require_code_review.exe (that name on every system) at
 // session start, and hooks.json names that file and no shell, on the Bash and PowerShell tools.
-// It reads the tool payload on stdin, prints a deny decision or nothing, and exits 0. When the
+// It reads the tool payload on stdin, prints a deny decision or nothing, and exits 0. From the
+// moment it knows the command is a commit or a push, an early end of the program also denies:
+// on Windows V ends it with exit 1 when a program cannot be started, and Claude Code then runs
+// the command (see cut_short). Not covered: a crash that skips the C exit handlers, a killed
+// gate, and the time limit in hooks.json. When the
 // binary is missing, Claude Code warns that a hook gave no usable answer and runs the command, so
 // commits are not gated (run 2026-11-28, with a hook that names a missing file). The build script
 // says so when a build fails; with no `v` on PATH the build script cannot start either.
@@ -39,6 +43,13 @@
 //      A checkout in a repository with no work tree (a .git folder, a folder below one, a bare
 //      repository) is denied: git push works there and there is no diff to check. One that is
 //      in no repository is let through, since git fails there.
+//      In checks 2 to 6, a git call of the check that fails denies the command: the gate cannot
+//      tell. git's word that a folder is in no repository, that a branch has no commit yet, or
+//      that it has no upstream (no_upstream_words) is an answer; with no upstream, check 3 reads
+//      the command itself. Not covered: on Windows `git --exec-path`, which leads to
+//      cygpath for a path such as `/tmp/x` (when it fails, the path is read as written; when it
+//      cannot be started, the gate ends and denies), and a
+//      call that succeeds and prints nothing where empty is a normal answer.
 //   3. In the review-tools repository itself: no closing keyword (close, fix, resolve and their
 //      -s, -d, -es, -ed forms) before an issue or PR reference, in the command and, for a push,
 //      in each unpushed commit message. GitHub would close that PR.
@@ -79,27 +90,51 @@ fn main() {
 	if reason != '' {
 		println('{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":${json2.encode(reason)}}}')
 	}
+	// Past the exit handler that gate registers: the answer above is the whole answer.
+	C.fflush(C.stdout)
+	C._exit(0)
 }
 
-// Out is what a program left: its exit code (-1 when it could not be started) and its stdout.
+fn C._exit(code int)
+
+// cut_short is the exit handler of a gate that was ended before it answered. It denies with a
+// fixed text and allocates nothing, since a lack of memory is one cause of such an end.
+fn cut_short() {
+	C.fputs(c'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Blocked by require_code_review: the gate ended before it could decide whether this commit or push may go through. A program it needs may not have started. Retry. If it is denied again, check that git, and the v or vnew at the root of the checkout, start."}}\n',
+		C.stdout)
+	C.fflush(C.stdout)
+	C._exit(0)
+}
+
+// Out is what a program left: its exit code (-1 when it is not on PATH), its stdout and
+// its stderr.
 struct Out {
 	code int
 	text string
+	err  string
 }
 
-// run starts `cmd` with `args` and returns its exit code and stdout; stderr is dropped. The text
-// is for names, ids and paths: on Windows it is not the program's bytes (a byte that is no UTF-8
-// comes back as U+FFFD), so a diff is never read this way (see diff_bytes).
-fn run(cmd string, args []string) Out {
+// run starts `cmd` with `args` and returns its exit code, stdout and stderr. The text is for
+// names, ids and paths: on Windows it is not the program's bytes (a byte that is no UTF-8 comes
+// back as U+FFFD), so a diff is never read this way (see diff_bytes). Each entry of `env` is set
+// for this program alone, over the gate's own environment.
+fn run(cmd string, args []string, env map[string]string) Out {
 	exe := if os.is_abs_path(cmd) {
 		cmd
 	} else {
-		os.find_abs_path_of_executable(cmd) or { return Out{-1, ''} }
+		os.find_abs_path_of_executable(cmd) or { return Out{-1, '', '${cmd} is not on PATH'} }
 	}
 	mut p := os.new_process(exe)
 	p.set_args(args)
-	code, text, _ := collect(mut p)
-	return Out{code, text}
+	if env.len > 0 {
+		mut all := os.environ()
+		for k, v in env {
+			all[k] = v
+		}
+		p.set_environment(all)
+	}
+	code, text, errors := collect(mut p)
+	return Out{code, text, errors}
 }
 
 // collect starts `p` and returns its exit code, its stdout and its stderr. It reads the two at
@@ -122,12 +157,97 @@ fn stderr_of(mut p os.Process) string {
 	return p.stderr_slurp()
 }
 
-// git runs git in `dir` and returns its exit code and stdout without the line break at its end.
+// git runs git in `dir` and returns what it left, without the line break at the end of stdout.
 fn git(dir string, args []string) Out {
+	return git_with(dir, args, map[string]string{})
+}
+
+// git_with is git with `env` set for that call.
+fn git_with(dir string, args []string, env map[string]string) Out {
 	mut all := ['-C', dir]
 	all << args
-	o := run('git', all)
-	return Out{o.code, o.text.trim_right('\r\n')}
+	o := run('git', all, env)
+	return Out{o.code, o.text.trim_right('\r\n'), o.err.trim_space()}
+}
+
+// no_answer is the error for a git call that told nothing. The gate denies on it: a call that
+// failed is not one that found nothing.
+fn no_answer(dir string, args []string, o Out) IError {
+	return error('`git ${args.join(' ')}` in ${dir} ended with exit ${o.code}: ${o.err}')
+}
+
+// ask returns what git prints for a call that has to succeed.
+fn ask(dir string, args []string) !string {
+	o := git(dir, args)
+	if o.code != 0 {
+		return no_answer(dir, args, o)
+	}
+	return o.text
+}
+
+// ask_path is ask for a call whose true answer is never empty, a folder of the repository.
+fn ask_path(dir string, args []string) !string {
+	path := ask(dir, args)!
+	if path == '' {
+		return error('`git ${args.join(' ')}` in ${dir} succeeded and printed nothing')
+	}
+	return path
+}
+
+// inside_work_tree returns what `git rev-parse --is-inside-work-tree` prints in `dir`, or 'none'
+// when git says that `dir` is in no repository. The call is made under LC_ALL=C, so that git says
+// it in English.
+fn inside_work_tree(dir string) !string {
+	args := ['rev-parse', '--is-inside-work-tree']
+	o := git_with(dir, args, {
+		'LC_ALL': 'C'
+	})
+	if o.code == 0 {
+		return o.text
+	}
+	if o.code == 128 && o.err.contains('not a git repository') {
+		return 'none'
+	}
+	return no_answer(dir, args, o)
+}
+
+// no_upstream_words are git's ways to say that a branch has no upstream commit (git 2.52 and
+// 2.54). The last is also what it says of an upstream ref that is broken or cannot be read.
+const no_upstream_words = ['no upstream configured for branch', 'no such branch:',
+	'HEAD does not point to a branch', 'not stored as a remote-tracking branch',
+	'Needed a single revision']
+
+// has_upstream reports whether the branch checked out in `dir` has an upstream commit. 'No' is
+// read from git's words, asked for under LC_ALL=C: `rev-parse -q` says it by saying nothing,
+// as it does for other failures, and adds no word to the lines that tracing writes.
+fn has_upstream(dir string) !bool {
+	args := ['rev-parse', '--verify', '@{upstream}']
+	o := git_with(dir, args, {
+		'LC_ALL': 'C'
+	})
+	if o.code == 0 {
+		return true
+	}
+	if o.code == 128 && no_upstream_words.any(o.err.contains(it)) {
+		return false
+	}
+	return no_answer(dir, args, o)
+}
+
+// has_commit reports whether HEAD of `dir` has a commit; false is a branch with none yet, which
+// git's own words have to say, under LC_ALL=C.
+fn has_commit(dir string) !bool {
+	args := ['log', '-1', '--format=%T']
+	o := git_with(dir, args, {
+		'LC_ALL': 'C'
+	})
+	if o.code == 0 {
+		return true
+	}
+	if o.code == 128 && o.err.contains('does not have any commits yet') {
+		return false
+	}
+	return no_answer(dir, args, o)
 }
 
 // diff_bytes returns the bytes of `git diff HEAD` in the checkout at `repo_root`, as a shell
@@ -145,7 +265,8 @@ fn diff_bytes(repo_root string, git_dir string) ?[]u8 {
 	if git(repo_root, ['diff', 'HEAD', '--output=${tmp}']).code == 0 {
 		return os.read_bytes(tmp) or { return none }
 	}
-	if git(repo_root, ['rev-parse', '-q', '--verify', 'HEAD']).code != 0 {
+	born := has_commit(repo_root) or { return none }
+	if !born {
 		return []u8{}
 	}
 	return none
@@ -182,37 +303,44 @@ fn mark(dir string) int {
 }
 
 // gate returns the reason the call in `payload` is denied, or '' when it is allowed.
-// `plugin_root` is the folder that holds hooks/, skills/ and reference/.
+// `plugin_root` is the folder that holds hooks/, skills/ and reference/. For a commit or a push
+// it registers cut_short, which stays registered after it returns.
 fn gate(payload string, plugin_root string) string {
 	text := unescape(payload)
 	if !runs_git(text, ['commit', 'push']) {
 		return ''
 	}
-	target := target_dir(text, session_dir(payload))
-	inside := git(target, ['rev-parse', '--is-inside-work-tree'])
-	if inside.code == 0 && inside.text != 'true' {
+	at_exit(cut_short) or {
+		return 'Blocked by require_code_review: cannot watch for an early end of the gate: ${err.msg()}'
+	}
+	return gate_checks(payload, text, plugin_root) or {
+		'Blocked by require_code_review: cannot tell whether this commit or push may go through, since git did not answer: ${err.msg()}\nRetry. If it is denied again, run that git command by hand to see why.'
+	}
+}
+
+// gate_checks is gate for a command that commits or pushes, `text` being the payload unescaped. It
+// returns an error when a git call it needs tells nothing.
+fn gate_checks(payload string, text string, plugin_root string) !string {
+	target := target_dir(text, session_dir(payload))!
+	inside := inside_work_tree(target)!
+	if inside == 'none' {
+		return ''
+	}
+	if inside != 'true' {
 		return 'Blocked by require_code_review: ${target} is in a git repository but has no work tree (a .git folder, a folder below one, or a bare repository). git push works from there, but there is no diff to check, so the gate cannot pass it. Run the commit or push from the work tree.'
 	}
-	top := git(target, ['rev-parse', '--show-toplevel'])
-	if top.code != 0 || top.text == '' {
-		return ''
-	}
-	repo_root := top.text
-	gd := git(target, ['rev-parse', '--absolute-git-dir'])
-	if gd.code != 0 || gd.text == '' {
-		return ''
-	}
-	git_dir := gd.text
-	plugin_is_git := git(plugin_root, ['rev-parse', '--is-inside-work-tree']).code == 0
-	same_repo := is_same_repo(plugin_root, repo_root, plugin_is_git)
+	repo_root := ask_path(target, ['rev-parse', '--show-toplevel'])!
+	git_dir := ask_path(target, ['rev-parse', '--absolute-git-dir'])!
+	plugin_is_git := inside_work_tree(plugin_root)! != 'none'
+	same_repo := is_same_repo(plugin_root, repo_root, plugin_is_git)!
 	if same_repo {
-		hits := closing_keyword_hits(text, repo_root)
+		hits := closing_keyword_hits(text, repo_root)!
 		if hits.len > 0 {
 			return "Blocked by require_code_review: a closing keyword sits before an issue or PR reference, and GitHub would close that PR when this reaches review-tools main (this closed vlang/v#31407 twice). Reword so the keyword is not followed by the reference, even across a line break: end the subject without fix/fixes/close/resolve, or put 'From' or 'Source:' before the reference.\n" +
 				hits.join('\n')
 		}
 	}
-	page := page_problem(payload, plugin_root, repo_root, plugin_is_git, same_repo)
+	page := page_problem(payload, plugin_root, repo_root, plugin_is_git, same_repo)!
 	if page != '' {
 		return page
 	}
@@ -222,7 +350,7 @@ fn gate(payload string, plugin_root string) string {
 	if bytes.len == 0 {
 		return ''
 	}
-	unformatted := unformatted_files(repo_root)
+	unformatted := unformatted_files(repo_root)!
 	if unformatted != '' {
 		return unformatted
 	}
@@ -464,7 +592,7 @@ fn session_dir(payload string) string {
 // target_dir returns the folder the command commits in: the last named folder that exists and
 // lies in a git work tree, a relative name read from `cwd`; with none, `cwd`. When `cwd` is ''
 // both are read from the hook's own folder, '.'.
-fn target_dir(text string, cwd string) string {
+fn target_dir(text string, cwd string) !string {
 	home := os.getenv_opt('HOME') or { os.home_dir() }
 	mut target := if cwd != '' { cwd } else { '.' }
 	for named in named_dirs(text) {
@@ -482,7 +610,7 @@ fn target_dir(text string, cwd string) string {
 		if d == '' || !os.is_dir(d) {
 			continue
 		}
-		if git(d, ['rev-parse', '--is-inside-work-tree']).code == 0 {
+		if inside_work_tree(d)! != 'none' {
 			target = d
 		}
 	}
@@ -501,7 +629,7 @@ fn native_path(p string) string {
 		if p.starts_with('/') {
 			cygpath := msys_tool('cygpath.exe')
 			if cygpath != '' {
-				o := run(cygpath, ['-w', p])
+				o := run(cygpath, ['-w', p], map[string]string{})
 				if o.code == 0 && o.text.trim_space() != '' {
 					return o.text.trim_space()
 				}
@@ -520,7 +648,7 @@ fn native_path(p string) string {
 // `git` belongs to, or '' when there is none. `bash` on PATH may be the WSL one, which reads no
 // Windows path.
 fn msys_tool(name string) string {
-	mut d := run('git', ['--exec-path']).text.trim_space().replace('\\', '/')
+	mut d := run('git', ['--exec-path'], map[string]string{}).text.trim_space().replace('\\', '/')
 	for _ in 0 .. 5 {
 		if d == '' || !d.contains('/') {
 			break
@@ -536,11 +664,12 @@ fn msys_tool(name string) string {
 
 // is_same_repo reports whether the checkout at `repo_root` is the plugin's own repository: the
 // same folder, or (the plugin being a git checkout) a work tree of the same repository.
-fn is_same_repo(plugin_root string, repo_root string, plugin_is_git bool) bool {
+fn is_same_repo(plugin_root string, repo_root string, plugin_is_git bool) !bool {
 	if plugin_is_git {
-		a := git(plugin_root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-		b := git(repo_root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-		if a.code == 0 && a.text != '' && a.text == b.text {
+		args := ['rev-parse', '--path-format=absolute', '--git-common-dir']
+		a := ask_path(plugin_root, args)!
+		b := ask_path(repo_root, args)!
+		if a == b {
 			return true
 		}
 	}
@@ -656,21 +785,24 @@ fn reference_end(s string, e int) int {
 }
 
 // closing_keyword_hits returns one line per closing keyword before a reference: for a push with
-// an upstream, in each unpushed commit message of `repo_root`; when those have none, in the
-// command `text` itself.
-fn closing_keyword_hits(text string, repo_root string) []string {
+// an upstream and a commit, in each unpushed commit message of `repo_root`; when those have none,
+// in the command `text` itself.
+fn closing_keyword_hits(text string, repo_root string) ![]string {
 	mut hits := []string{}
-	if runs_git(text, ['push'])
-		&& git(repo_root, ['rev-parse', '-q', '--verify', '@{upstream}']).code == 0 {
-		log := git(repo_root, ['log', '--format=%h %B%x00', '@{upstream}..HEAD'])
-		for record in log.text.split('\0') {
-			fields := record.fields()
-			if fields.len == 0 {
-				continue
-			}
-			for m in closing_matches(record) {
-				hits << 'commit ${fields[0]}: "${m}"'
-			}
+	mut unpushed := ''
+	if runs_git(text, ['push']) {
+		// A branch with no commit has nothing unpushed, though it can have an upstream.
+		if has_upstream(repo_root)! && has_commit(repo_root)! {
+			unpushed = ask(repo_root, ['log', '--format=%h %B%x00', '@{upstream}..HEAD'])!
+		}
+	}
+	for record in unpushed.split('\0') {
+		fields := record.fields()
+		if fields.len == 0 {
+			continue
+		}
+		for m in closing_matches(record) {
+			hits << 'commit ${fields[0]}: "${m}"'
 		}
 	}
 	if hits.len == 0 {
@@ -690,7 +822,7 @@ fn first_line(s string) string {
 // reference page or the corpus is not in step with skills/ and detectors/, or ''. It checks only
 // a checkout of the plugin's repository, or every checkout when the plugin is a plain copy with
 // no git.
-fn page_problem(payload string, plugin_root string, repo_root string, plugin_is_git bool, same_repo bool) string {
+fn page_problem(payload string, plugin_root string, repo_root string, plugin_is_git bool, same_repo bool) !string {
 	html := os.join_path(plugin_root, 'reference', 'code-review-reference.html')
 	if !os.is_file(html) || (plugin_is_git && !same_repo) {
 		return ''
@@ -698,25 +830,29 @@ fn page_problem(payload string, plugin_root string, repo_root string, plugin_is_
 	mut stale := ''
 	mut problems := ''
 	if plugin_is_git {
-		tracked := git(repo_root, ['status', '--porcelain', '--untracked-files=no', '--', 'skills',
-			'detectors']).text
-		with_new := git(repo_root, ['status', '--porcelain', '--untracked-files=all', '--', 'skills',
-			':(glob)detectors/*.v']).text
+		tracked := ask(repo_root, ['status', '--porcelain', '--untracked-files=no', '--', 'skills',
+			'detectors'])!
+		with_new := ask(repo_root, ['status', '--porcelain', '--untracked-files=all', '--', 'skills',
+			':(glob)detectors/*.v'])!
 		dirty_src := first_line(if tracked != '' { tracked } else { with_new })
-		dirty_ref := git(repo_root, ['status', '--porcelain', '--untracked-files=no', '--', html_rel]).text
+		dirty_ref := ask(repo_root, ['status', '--porcelain', '--untracked-files=no', '--', html_rel])!
 		if dirty_src != '' && dirty_ref == '' {
 			stale = 'uncommitted change: ' + if dirty_src.len > 3 { dirty_src[3..] } else { '' }
 		} else {
-			last_html := git(repo_root, ['log', '-1', '--format=%H', '--', html_rel]).text
+			// git log fails on a branch with no commit yet, which holds no page.
+			mut last_html := ''
+			if has_commit(repo_root)! {
+				last_html = ask(repo_root, ['log', '-1', '--format=%H', '--', html_rel])!
+			}
 			if last_html != '' {
 				// --no-merges: a merge only joins commits, and those commits are checked
 				// one by one, on every branch the merge brought in. Counted by what it changes
 				// against its first parent, the merge of a branch whose own commits are in step
 				// read as a late change to skills/.
-				late := git(repo_root, ['rev-list', '-1', '--no-merges', '${last_html}..HEAD',
-					'--', 'skills', 'detectors']).text
+				late := ask(repo_root, ['rev-list', '-1', '--no-merges', '${last_html}..HEAD',
+					'--', 'skills', 'detectors'])!
 				if late != '' {
-					short := git(repo_root, ['log', '-1', '--format=%h', late]).text
+					short := ask(repo_root, ['log', '-1', '--format=%h', late])!
 					stale = 'commit ${short} touched skills/ or detectors/ after the last change to ${html_rel}'
 				}
 			}
@@ -749,7 +885,8 @@ fn reference_problems(plugin_root string, repo_root string, rev string) string {
 		return '- the reference check is not built (no ${check.replace('\\', '/')}); build it with: v hooks/build_trace.vsh'
 	}
 	// os.exec, not os.Process: a program that cannot be started comes back as a failed result
-	// here, where os.Process ends this gate, and a gate that ends denies nothing.
+	// here, where on Windows os.Process ends this gate, and the denial then could not name what
+	// failed.
 	o := os.exec([check, repo_root, rev])
 	if o.exit_code == 0 {
 		return ''
@@ -803,7 +940,7 @@ fn newer_than_page(plugin_root string, html string) string {
 // unformatted_files returns the reason a commit is denied because an added or changed .v, .vsh
 // or .vv file of the checkout does not pass `fmt -verify` of the checkout's own compiler, or ''
 // (also when the checkout has no compiler at its root).
-fn unformatted_files(repo_root string) string {
+fn unformatted_files(repo_root string) !string {
 	mut v_bin := ''
 	for name in ['vnew', 'vnew.exe', 'v', 'v.exe'] {
 		candidate := os.join_path(repo_root, name)
@@ -815,15 +952,15 @@ fn unformatted_files(repo_root string) string {
 	if v_bin == '' {
 		return ''
 	}
-	files := git(repo_root, ['diff', 'HEAD', '--name-only', '--diff-filter=ACMR', '--', '*.v',
-		'*.vsh', '*.vv']).text
+	files := ask(repo_root, ['diff', 'HEAD', '--name-only', '--diff-filter=ACMR', '--', '*.v',
+		'*.vsh', '*.vv'])!
 	mut unformatted := ''
 	for f in files.split_into_lines() {
 		full := os.join_path(repo_root, f)
 		if f == '' || !os.is_file(full) {
 			continue
 		}
-		if run(v_bin, ['fmt', '-verify', full]).code != 0 {
+		if run(v_bin, ['fmt', '-verify', full], map[string]string{}).code != 0 {
 			unformatted += ' ' + f
 		}
 	}

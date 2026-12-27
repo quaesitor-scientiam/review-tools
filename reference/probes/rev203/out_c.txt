@@ -1,0 +1,20 @@
+Array Holder__whole(main__Holder h);
+Array Holder__whole(main__Holder h) {
+return ({ Array _t1 = new_array_from_c_array(4, 4, sizeof(u8), &((u8[4]){h.s[0], h.s[1], h.s[2], h.s[3]})[0]); int _t2 = (0); int _t3 = (4); array_slice(_t1, _t2, _t3); });
+Array a = array_slice(	heap, 0, (	heap).len);
+Array b = array__clone(&heap2);
+Array c = ({ Array _t5 = new_array_from_c_array(4, 4, sizeof(u8), &(	fixed)[0]); int _t6 = (0); int _t7 = (4); array_slice(_t5, _t6, _t7); });
+Array d = ({ Array _t10 = new_array_from_c_array(4, 4, sizeof(u8), &(	fixed)[0]); int _t11 = (0); int _t12 = (	2); array_slice(_t10, _t11, _t12); });
+Array e = ({ Array _t15 = new_array_from_c_array(4, 4, sizeof(u8), &(	fixed)[0]); int _t16 = (	2); int _t17 = (4); array_slice(_t15, _t16, _t17); });
+println(string__plus(_s267, bool__str(is_at(array_slice(	heap, 0, (	heap).len), heap.data))));
+println(string__plus(_s268, bool__str(is_at(({ Array _t20 = new_array_from_c_array(4, 4, sizeof(u8), &(	fixed)[0]); int _t21 = (0); int _t22 = (4); array_slice(_t20, _t21, _t22); }), (void*)(&fixed[0])))));
+Array __fixed_array_arg_12 = array_slice(	__fixed_array_view_10, 0, (	__fixed_array_view_10).len);
+Array* __fixed_array_call_arg_13 = v_heap_array(__fixed_array_arg_12);
+set_first(__fixed_array_call_arg_13);
+Array __fixed_array_arg_16 = array_slice(	__fixed_array_view_14, 	2, (	__fixed_array_view_14).len);
+Array* __fixed_array_call_arg_17 = v_heap_array(__fixed_array_arg_16);
+set_first(__fixed_array_call_arg_17);
+Array __fixed_array_arg_20 = array_slice(	__fixed_array_view_18, 0, 	2);
+Array* __fixed_array_call_arg_21 = v_heap_array(__fixed_array_arg_20);
+set_first(__fixed_array_call_arg_21);
+lines that hold never_called: 0

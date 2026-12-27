@@ -42,6 +42,7 @@ mut:
 	n       int
 	fails   int
 	results []string
+	env     map[string]string // added to the gate's environment
 }
 
 // sh runs `script` in bash with `args` as $1.., from `dir`, and returns its exit code and output.
@@ -101,12 +102,21 @@ fn payload(tool string, command string, description string, cwd string) string {
 
 // verdict runs the gate of `plugin` on payload `p` in folder `cwd` and returns 'allow' or 'deny',
 // the reason, and the exit code. The gate is started directly, with the payload file as its
-// stdin, as Claude Code starts it.
+// stdin, as Claude Code starts it. Output with two decisions is neither, so no row passes it.
 fn (t &T) verdict(plugin string, p string, cwd string) (string, string, int) {
 	f := t.work + '/payload.json'
 	os.write_file(f, p) or { panic(err) }
 	mut env := os.environ()
 	env['HOME'] = t.home
+	for k, v in t.env {
+		// Windows may spell it Path.
+		for old in env.keys() {
+			if old.to_upper() == k {
+				env.delete(old)
+			}
+		}
+		env[k] = v
+	}
 	mut process := os.new_process(plugin + '/bin/require_code_review.exe')
 	process.set_work_folder(cwd)
 	process.set_environment(env)
@@ -120,6 +130,9 @@ fn (t &T) verdict(plugin string, p string, cwd string) (string, string, int) {
 	process.close()
 	if !output.contains('"permissionDecision":"deny"') {
 		return 'allow', (output + errors).trim_space(), code
+	}
+	if output.count('"permissionDecision"') != 1 {
+		return 'two decisions', output.trim_space(), code
 	}
 	decoded := json2.decode[json2.Any](output) or { return 'deny', output.trim_space(), code }
 	hook := (decoded.as_map()['hookSpecificOutput'] or { json2.Any('') }).as_map()
@@ -180,6 +193,34 @@ fn (mut t T) expect_payload_from(name string, want string, hook_dir string, p st
 // expect is expect_in for the plugin clone.
 fn (mut t T) expect(name string, want string, cwd string, command string, has ...string) {
 	t.expect_in(t.plugin, name, want, cwd, command, ...has)
+}
+
+// stand_in puts the stand-in `git` first on the gate's PATH for the rows that follow, with
+// `breaks` as expect_broken takes it, until `env` is cleared.
+fn (mut t T) stand_in(breaks string) {
+	t.env = {
+		'PATH':        t.work + '/shim' + os.path_delimiter + os.getenv('PATH')
+		'REAL_GIT':    os.find_abs_path_of_executable('git') or { panic(err) }
+		'BREAK':       breaks
+		'BREAK_COUNT': t.work + '/broken.count'
+	}
+}
+
+// expect_broken is expect with a stand-in `git` first on the gate's PATH, which fails each call
+// whose arguments hold one of the `|`-separated texts of `breaks`, after letting `skip` of them
+// pass. The gate must deny.
+fn (mut t T) expect_broken(name string, cwd string, command string, breaks string, skip int, has ...string) {
+	count := t.work + '/broken.count'
+	os.rm(count) or {}
+	t.env = {
+		'PATH':        t.work + '/shim' + os.path_delimiter + os.getenv('PATH')
+		'REAL_GIT':    os.find_abs_path_of_executable('git') or { panic(err) }
+		'BREAK':       breaks
+		'BREAK_SKIP':  skip.str()
+		'BREAK_COUNT': count
+	}
+	t.expect(name, 'deny', cwd, command, ...has)
+	t.env.clear()
 }
 
 // check records a row that is no gate verdict.
@@ -247,6 +288,13 @@ for i < os.args.len {
 	}
 }
 t.bash = git_bash()
+// git's automatic maintenance, started by a commit or a merge of this suite, rewrites objects
+// while the gate reads them, and the gate then denies. It is off for every git started here.
+os.setenv('GIT_CONFIG_COUNT', '2', true)
+os.setenv('GIT_CONFIG_KEY_0', 'maintenance.auto', true)
+os.setenv('GIT_CONFIG_VALUE_0', 'false', true)
+os.setenv('GIT_CONFIG_KEY_1', 'gc.auto', true)
+os.setenv('GIT_CONFIG_VALUE_1', '0', true)
 if !os.is_file(gate_bin) {
 	eprintln('no gate binary at ${gate_bin}; build it with: v hooks/build_trace.vsh')
 	exit(2)
@@ -256,6 +304,67 @@ os.rmdir_all(t.work) or {}
 t.home = t.work + '/home'
 os.mkdir_all(t.home) or { panic(err) }
 os.mkdir_all(t.work + '/not a repo') or { panic(err) }
+
+// The stand-in git of the expect_broken rows.
+os.mkdir_all(t.work + '/shim') or { panic(err) }
+os.write_file(t.work + '/shim_git.v', "import os
+
+fn main() {
+	line := os.args[1..].join(' ')
+	for part in os.getenv('BREAK').split('|') {
+		// `empty:<call>` succeeds and prints nothing.
+		if part.starts_with('empty:') && line.contains(part.all_after('empty:')) {
+			exit(0)
+		}
+		// `once:<call>` fails the first such call and answers the ones after it.
+		if part.starts_with('once:') && line.contains(part.all_after('once:')) {
+			counter := os.getenv('BREAK_COUNT')
+			if !os.is_file(counter) {
+				os.write_file(counter, 'x') or { exit(99) }
+				eprintln('fatal: broken by the test')
+				exit(128)
+			}
+		}
+		// `say:<code>:<words>:<call>` ends that call with the code and the words.
+		say := part.split(':')
+		if say.len == 4 && say[0] == 'say' && line.contains(say[3]) {
+			if say[2] != '' {
+				eprintln('fatal: ' + say[2])
+			}
+			exit(say[1].int())
+		}
+		// `gone:<call>` answers that call as git does and then takes itself off the PATH.
+		if part.starts_with('gone:') && line.contains(part.all_after('gone:')) {
+			counter := os.getenv('BREAK_COUNT')
+			seen := (os.read_file(counter) or { '' }).len
+			os.write_file(counter, 'x'.repeat(seen + 1)) or { exit(99) }
+			if seen >= os.getenv('BREAK_SKIP').int() {
+				os.mv(os.executable(), os.executable() + '.away') or { exit(99) }
+			}
+		}
+		if part != '' && line.contains(part) {
+			counter := os.getenv('BREAK_COUNT')
+			seen := (os.read_file(counter) or { '' }).len
+			os.write_file(counter, 'x'.repeat(seen + 1)) or { exit(99) }
+			if seen >= os.getenv('BREAK_SKIP').int() {
+				eprintln('fatal: broken by the test')
+				exit(128)
+			}
+		}
+	}
+	// Not execvp: on Windows the gate would not get the exit status of what it starts.
+	mut p := os.new_process(os.getenv('REAL_GIT'))
+	p.set_args(os.args[1..])
+	p.wait()
+	exit(p.code)
+}
+") or { panic(err) }
+shim_name := if os.user_os() == 'windows' { 'git.exe' } else { 'git' }
+shim := os.exec([@VEXE, '-o', t.work + '/shim/' + shim_name, t.work + '/shim_git.v'])
+if shim.exit_code != 0 {
+	eprintln('cannot build the stand-in git: ${shim.output}')
+	exit(2)
+}
 
 // The plugin: a clone of this repository at its last commit, with a branch that has an upstream.
 // `%h` is held at 12 characters here, so a hash a case reads is the one the gate prints. git's
@@ -283,6 +392,8 @@ b := t.repo('b')
 os.write_file(b + '/a.txt', 'one\ntwo\n') or { panic(err) }
 
 println('controls')
+t.check('c_no_background_maintenance', t.sh(t.work, 'git config --get maintenance.auto').output.trim_space() == 'false',
+	'the git of this suite would start maintenance')
 t.pipeline_mark(b)
 t.expect('c_marked', 'allow', b, 'git commit -m x')
 t.unmark(b)
@@ -581,7 +692,7 @@ t.expect('w_named_from_the_main_one', 'allow', m, 'git -C ${m_wt} commit -m x')
 
 println('formatting, with a stand-in compiler at the root of the checkout')
 fake_src := t.work + '/fakev.v'
-os.write_file(fake_src, "import os\n\nfn main() {\n\ttext := os.read_file(os.args[os.args.len - 1]) or { '' }\n\tif os.args.len > 2 && os.args[1] == 'fmt' && text.contains('UNFORMATTED') {\n\t\tif text.contains('NOISY') {\n\t\t\teprintln('x'.repeat(300000))\n\t\t}\n\t\texit(1)\n\t}\n}\n") or {
+os.write_file(fake_src, "import os\n\nfn main() {\n\ttext := os.read_file(os.args[os.args.len - 1]) or { exit(1) }\n\tif os.args.len > 2 && os.args[1] == 'fmt' && text.contains('UNFORMATTED') {\n\t\tif text.contains('NOISY') {\n\t\t\teprintln('x'.repeat(300000))\n\t\t}\n\t\texit(1)\n\t}\n}\n") or {
 	panic(err)
 }
 fmt_repo := t.repo('fmt')
@@ -615,6 +726,26 @@ os.write_file(fmt_repo + '/note.txt', 'UNFORMATTED\n') or { panic(err) }
 t.must(fmt_repo, 'git add note.txt && git rm -q old.v')
 t.pipeline_mark(fmt_repo)
 t.expect('f_other_files_and_a_deleted_v', 'allow', fmt_repo, 'git commit -m x')
+two := t.repo('two_compilers')
+os.cp(compiler, two + if os.user_os() == 'windows' { '/vnew.exe' } else { '/vnew' })!
+os.write_file(two + '/a.v', '// UNFORMATTED\n')!
+os.write_file(two + '/b.v', '// UNFORMATTED\n')!
+t.must(two, 'git add a.v b.v')
+t.pipeline_mark(two)
+t.expect('f_two_files_in_order', 'deny', two, 'git commit -m x', "not vfmt'ed: a.v b.v")
+if os.user_os() != 'windows' {
+	// `vnew` is asked before `v`, which here accepts everything.
+	os.write_file(two + '/v', '#!/bin/sh\nexit 0\n')!
+	os.chmod(two + '/v', 0o755)!
+	t.expect('f_vnew_before_v', 'deny', two, 'git commit -m x', "run 'vnew fmt -w")
+	// A link to nothing is no file to format.
+	os.symlink('missing', two + '/gone.v')!
+	t.must(two, 'git rm -qf a.v b.v && git add gone.v')
+	t.pipeline_mark(two)
+	t.expect('f_link_to_nothing', 'allow', two, 'git commit -m x')
+}
+t.expect_broken('b_changed_files', fmt_repo, 'git commit -m x', 'diff HEAD --name-only', 0,
+	'cannot tell', 'diff HEAD --name-only', 'broken by the test')
 // No compiler at the root: none at all, a folder named v, and (off Windows) a file v that
 // cannot be run. The format check is then left out, and the marker decides.
 for name in ['none', 'folder', 'not_executable'] {
@@ -703,6 +834,19 @@ t.check('x_push_reports_commits_not_the_command', push_reason.contains('commit $
 t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
 t.expect('x_two_in_the_command', 'deny', t.plugin, 'git commit --allow-empty -m "fixes #5, closes #6"',
 	'in the command: "fixes #5"', 'in the command: "closes #6"')
+// The hits are listed as they stand: in the command, in one message, and the newer commit first.
+in_order := fn (reason string, first string, second string) bool {
+	return reason.contains(first) && reason.contains(second)
+		&& reason.index(first) or { 0 } < reason.index(second) or { 0 }
+}
+_, cmd_order, _ := t.verdict(t.plugin, payload('Bash', 'git commit -m "fixes #5, closes #6"',
+	'd', t.plugin), t.plugin)
+t.check('x_order_in_the_command', in_order(cmd_order, 'fixes #5', 'closes #6'), cmd_order)
+t.must(t.plugin, 'git commit -q --allow-empty -m "fixes #1 and closes #2" && git commit -q --allow-empty -m "resolves #3"')
+_, log_order, _ := t.verdict(t.plugin, payload('Bash', 'git push', 'd', t.plugin), t.plugin)
+t.check('x_order_in_the_log', in_order(log_order, 'resolves #3', 'fixes #1')
+	&& in_order(log_order, 'fixes #1', 'closes #2'), log_order)
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
 // A text that stops inside a reference.
 for name, text in {
 	'r_ends_in_keyword':    'git commit -m fixes'
@@ -734,6 +878,7 @@ _, rev_reason, _ := t.verdict(t.plugin, payload('Bash', rev_cmd, 'd', t.plugin),
 t.check('p_rev_message_holds_only_checker_lines', rev_reason.split_into_lines()#[1..].all(it.starts_with('- '))
 	&& !rev_reason.contains('review docs changed'),
 	rev_reason)
+t.check('p_no_empty_line_after_the_checker_lines', !rev_reason.ends_with('\n'), rev_reason)
 // With no reference check beside the gate, a commit in the plugin's repository is denied: a
 // check that did not run is not one that passed. The same commit is allowed with it back.
 os.mv(t.plugin + '/bin/check_reference.exe', t.plugin + '/bin/check_reference.away')!
@@ -769,6 +914,12 @@ os.rm(t.plugin + '/detectors/detect_zz_new.v')!
 os.write_file(t.plugin + '/detectors/detect_zz_new.bin', 'x')!
 t.expect('p_other_new_file_in_detectors', 'allow', t.plugin, 'git commit -m x')
 os.rm(t.plugin + '/detectors/detect_zz_new.bin')!
+os.write_file(skill, os.read_file(skill)! + '\nanother line\n')!
+detector := t.plugin + '/detectors/run_detectors.v'
+os.write_file(detector, os.read_file(detector)! + '\n// touched\n')!
+t.expect('p_first_changed_file_is_named', 'deny', t.plugin, 'git commit -m x',
+	'(uncommitted change: detectors/run_detectors.v)')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
 os.write_file(skill, os.read_file(skill)! + '\nanother line\n')!
 t.must(t.plugin, 'git commit -qam "a skill change with no page change"')
 late := t.must(t.plugin, 'git log -1 --format=%h')
@@ -819,6 +970,27 @@ t.must(t.plugin, 'GIT_COMMITTER_DATE=2001-01-01T00:00:02 git commit -qam "a main
 t.must(t.plugin, 'git checkout -q pfeature && git merge -q --no-ff -m "merge t" t')
 t.expect('p_main_merged_into_a_feature_out_of_step', 'deny', t.plugin, 'git push',
 	'commit ${feature_late} touched skills/ or detectors/ after the last change to reference/code-review-reference.html')
+// The same push with one git call failing: the gate cannot tell, so it denies. Without its check
+// of that call the gate allows in silence, or answers without it.
+for name, call in {
+	'b_top':       'rev-parse --show-toplevel'
+	'b_git_dir':   'rev-parse --absolute-git-dir'
+	'b_upstream':  'rev-parse --verify @{upstream}'
+	'b_page_log':  'log -1 --format=%H'
+	'b_rev_list':  'rev-list -1'
+	'b_late_name': 'log -1 --format=%h'
+	'b_has_head':  'log -1 --format=%T'
+} {
+	t.expect_broken(name, t.plugin, 'git push', call, 0, 'cannot tell', call, 'broken by the test')
+}
+// Asked of the session's checkout or the plugin's folder first, then of the other, here one.
+for skip in 0 .. 2 {
+	t.expect_broken('b_inside_${skip}', t.plugin, 'git push',
+		'/plugin rev-parse --is-inside-work-tree', skip, 'cannot tell', '--is-inside-work-tree')
+	t.expect_broken('b_common_dir_${skip}', t.plugin, 'git push',
+		'/plugin rev-parse --path-format=absolute --git-common-dir', skip, 'cannot tell',
+		'--git-common-dir')
+}
 t.must(t.plugin, 'git checkout -q t && git branch -q -D pfeature')
 t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
 t.must(t.plugin, 'git worktree add -q ../plugin_wt -b pwt HEAD')
@@ -832,6 +1004,201 @@ t.expect('p_work_tree_is_what_the_reference_check_reads', 'deny', plugin_wt, 'gi
 t.expect('p_work_tree_keyword', 'deny', a, 'cd ${plugin_wt}; git commit -m "fixes #1"', 'closing keyword')
 t.expect('p_clean_plugin', 'allow', t.plugin, 'git commit -m x')
 t.expect('p_rev_word_without_a_number', 'allow', t.plugin, 'git commit --allow-empty -m "vreview: rev next"')
+// The unpushed messages read are those of the work tree pushed from, not the plugin checkout's.
+t.must(plugin_wt, 'git checkout -q -- . && git branch -q --set-upstream-to=t && git commit -q --allow-empty -m "fixes #1"')
+t.expect('p_work_tree_unpushed_keyword', 'deny', plugin_wt, 'git push', 'closing keyword')
+// So is the branch asked about: one with no commit has no page history, whatever the plugin has.
+t.must(plugin_wt, 'git reset -q --hard HEAD~1 && git branch -q --unset-upstream && git checkout -q --orphan w_orphan')
+t.expect('p_work_tree_on_an_orphan_branch', 'allow', plugin_wt, 'git commit -m x')
+t.must(plugin_wt, 'git checkout -q -f pwt')
+
+println('a git call that fails, in the plugin and outside it')
+os.write_file(skill, os.read_file(skill)! + '\nan uncommitted line\n')!
+t.expect_broken('b_status_tracked', t.plugin, 'git commit -m x', 'untracked-files=no -- skills', 0,
+	'cannot tell', 'untracked-files=no -- skills')
+t.expect_broken('b_status_page', t.plugin, 'git commit -m x', 'untracked-files=no -- reference', 0,
+	'cannot tell', 'untracked-files=no -- reference')
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+os.write_file(t.plugin + '/detectors/detect_zz_new.v', 'fn main() {}\n')!
+t.expect_broken('b_status_new', t.plugin, 'git commit -m x', 'untracked-files=all', 0, 'cannot tell',
+	'untracked-files=all')
+os.rm(t.plugin + '/detectors/detect_zz_new.v')!
+t.must(t.plugin, 'git commit -q --allow-empty -m "fixes #1"')
+t.expect_broken('b_unpushed_upstream', t.plugin, 'git push', 'rev-parse --verify @{upstream}', 0,
+	'cannot tell', '@{upstream}')
+t.expect_broken('b_unpushed_log', t.plugin, 'git push', '@{upstream}..HEAD', 0, 'cannot tell',
+	'@{upstream}..HEAD')
+// A git that cannot be started ends with exit 1 and words on macOS; that is no answer.
+t.expect_broken('b_unpushed_upstream_exit_1_with_words', t.plugin, 'git push',
+	'say:1:could not start git:rev-parse --verify @{upstream}', 0, 'cannot tell', '@{upstream}',
+	'could not start git')
+// A git that a signal ends says nothing.
+t.expect_broken('b_unpushed_upstream_killed', t.plugin, 'git push',
+	'say:137::rev-parse --verify @{upstream}', 0, 'cannot tell', '@{upstream}', 'exit 137')
+// git's words for "no upstream" count only with its exit code.
+for code in [1, 129] {
+	t.expect_broken('b_no_upstream_words_exit_${code}', t.plugin, 'git push',
+		'say:${code}:no upstream configured for branch:rev-parse --verify @{upstream}', 0,
+		'cannot tell', '@{upstream}')
+}
+// A broken upstream ref gets the same words from git as a deleted one, and the push goes through:
+// a known limit, which this row holds still so that a change to it is seen.
+upstream_ref := t.must(t.plugin, 'git rev-parse --git-path refs/remotes/origin/base')
+os.write_file(if os.is_abs_path(upstream_ref) {
+	upstream_ref
+} else {
+	t.plugin + '/' + upstream_ref
+}, 'junk\n')!
+t.expect('n_broken_upstream_ref_allows', 'allow', t.plugin, 'git push')
+t.must(t.plugin, 'git update-ref refs/remotes/origin/base "\$1" 2>/dev/null || { rm -f "\$(git rev-parse --git-path refs/remotes/origin/base)" && git update-ref refs/remotes/origin/base "\$1"; }',
+	base_commit)
+t.must(t.plugin, 'git reset -q --hard "\$1"', base_commit)
+br := t.repo('br')
+os.write_file(br + '/a.txt', 'one\ntwo\n')!
+t.expect_broken('b_named_folder', a, 'cd ${br}; git commit -m x',
+	'/br rev-parse --is-inside-work-tree', 0, 'cannot tell', 'rev-parse --is-inside-work-tree')
+t.expect_broken('b_diff_and_head', br, 'git commit -m x',
+	'diff HEAD --output|log -1 --format=%T', 0, 'cannot read the diff')
+// Each answer needs both its exit code and its words, here with one of the two wrong.
+for code in [1, 129] {
+	t.expect_broken('b_no_repo_words_exit_${code}', t.plugin, 'git push',
+		'say:${code}:not a git repository:rev-parse --is-inside-work-tree', 0, 'cannot tell',
+		'not a git repository\nRetry')
+	t.expect_broken('b_no_commit_words_exit_${code}', t.plugin, 'git push',
+		'say:${code}:does not have any commits yet:log -1 --format=%T', 0,
+		'cannot tell', 'log -1 --format=%T')
+}
+// The same call asked before the unpushed messages are read, failing that once: the push is not
+// let through on the command's text alone.
+t.expect_broken('b_has_commit_of_a_push', t.plugin, 'git push', 'once:log -1 --format=%T', 0,
+	'cannot tell', 'log -1 --format=%T')
+// A HEAD that git really cannot read: a branch ref that holds no commit id.
+brk := t.work + '/broken head'
+os.mkdir_all(brk)!
+t.must(brk, 'git init -q . && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one && echo junk >".git/$(git symbolic-ref HEAD)"')
+t.expect('b_broken_head', 'deny', brk, 'git commit -m x', 'cannot read the diff')
+// git is gone from the PATH, from the start and partway through.
+os.mkdir_all(t.work + '/no git')!
+t.env = {
+	'PATH': t.work + '/no git'
+}
+t.expect('b_no_git', 'deny', br, 'git commit -m x', 'cannot tell', 'git is not on PATH')
+t.env.clear()
+for name, at in {
+	'b_git_gone_before_top':      ['rev-parse --is-inside-work-tree', '0', 'show-toplevel']
+	'b_git_gone_before_upstream': ['--git-common-dir', '1', 'verify @{upstream}']
+} {
+	shim_path := t.work + '/shim/' + shim_name
+	count := t.work + '/broken.count'
+	os.rm(count) or {}
+	t.env = {
+		'PATH':        t.work + '/shim'
+		'REAL_GIT':    os.find_abs_path_of_executable('git') or { panic(err) }
+		'BREAK':       'gone:' + at[0]
+		'BREAK_SKIP':  at[1]
+		'BREAK_COUNT': count
+	}
+	t.expect(name, 'deny', t.plugin, 'git push', 'cannot tell', at[2], 'git is not on PATH')
+	t.env.clear()
+	// With --only the row may not have run, and then the stand-in is still in place.
+	if os.is_file(shim_path + '.away') {
+		os.mv(shim_path + '.away', shim_path) or { panic(err) }
+	}
+}
+// A git that succeeds and prints nothing where a true answer is never empty.
+t.stand_in('empty:rev-parse --show-toplevel')
+t.expect('b_empty_top', 'deny', br, 'git commit -m x', 'cannot tell', 'printed nothing')
+t.stand_in('empty:rev-parse --absolute-git-dir')
+t.expect('b_empty_git_dir', 'deny', br, 'git commit -m x', 'cannot tell', 'printed nothing')
+t.stand_in('empty:--git-common-dir')
+t.expect('b_empty_common_dir_elsewhere', 'deny', a, 'git commit --allow-empty -m "fixes #12"',
+	'cannot tell', 'printed nothing')
+for skip_folder in ['/plugin rev-parse', '/a rev-parse'] {
+	t.stand_in('empty:${skip_folder} --path-format=absolute --git-common-dir')
+	t.expect('b_empty_common_dir_of_${skip_folder.all_after('/').all_before(' ')}', 'deny', a,
+		'git commit --allow-empty -m "x"', 'cannot tell', 'printed nothing')
+}
+// The plugin's own folder is asked too.
+t.stand_in('empty:--git-common-dir')
+t.expect('b_empty_common_dir_in_the_plugin', 'deny', t.plugin,
+	'git commit --allow-empty -m "fixes #12"', 'cannot tell', 'printed nothing')
+t.env.clear()
+
+// On Windows V ends the whole program when a program cannot be started, so a file that is no
+// program stands for git, and for the compiler, here.
+if os.user_os() == 'windows' {
+	cut := t.work + '/cut short'
+	os.mkdir_all(cut)!
+	os.write_file(cut + '/git.exe', 'not a program\n')!
+	path := os.getenv('PATH')
+	t.env = {
+		'PATH': cut + os.path_delimiter + path
+	}
+	t.expect('w_git_cannot_start', 'deny', br, 'git commit -m x', 'ended before it could decide')
+	t.expect('w_git_cannot_start_push', 'deny', t.plugin, 'git push', 'ended before it could decide')
+	t.expect('w_git_cannot_start_other_command', 'allow', br, 'ls')
+	t.env.clear()
+	before := t.marker(b)
+	os.setenv('PATH', cut + os.path_delimiter + path, true)
+	marked := t.mark_run(b)
+	checked := os.exec([t.plugin + '/bin/check_reference.exe', t.plugin, ''])
+	os.setenv('PATH', path, true)
+	t.check('w_mark_cannot_start_git', marked.exit_code == 1 && t.marker(b) == before,
+		'exit ${marked.exit_code}: ${marked.output}')
+	t.check('w_check_reference_cannot_start_git', checked.exit_code != 0,
+		'exit ${checked.exit_code}: ${checked.output}')
+	// A compiler at the root of the checkout that cannot be started.
+	bad := t.repo('badv')
+	os.write_file(bad + '/v.exe', 'not a program\n')!
+	os.write_file(bad + '/x.v', 'fn main() {}\n')!
+	t.must(bad, 'git add x.v')
+	t.expect('w_compiler_cannot_start', 'deny', bad, 'git commit -m x', 'ended before it could decide')
+}
+
+println('the answers of git that are no and no failure')
+unborn := t.work + '/unborn'
+os.mkdir_all(unborn)!
+t.must(unborn, 'git init -q .')
+os.write_file(unborn + '/a.txt', 'x\n')!
+t.must(unborn, 'git add a.txt')
+t.expect('n_no_commit_yet', 'allow', unborn, 'git commit -m x')
+t.must(t.plugin, 'git checkout -q -b pnoup')
+t.expect('n_no_upstream', 'allow', t.plugin, 'git push')
+// Tracing adds lines to stderr around the answer.
+t.env = {
+	'GIT_TRACE': '1'
+}
+t.expect('n_no_upstream_traced', 'allow', t.plugin, 'git push')
+t.expect('n_no_commit_traced', 'allow', unborn, 'git commit -m x')
+t.env.clear()
+t.must(t.plugin, 'git branch -q --set-upstream-to=t && git branch -q -m t tmoved')
+t.expect('n_upstream_gone', 'allow', t.plugin, 'git push')
+t.must(t.plugin, 'git branch -q -m tmoved t && git config remote.bare.url /nowhere && git config branch.pnoup.remote bare && git config branch.pnoup.merge refs/heads/nowhere')
+t.expect('n_upstream_not_stored', 'allow', t.plugin, 'git push')
+t.must(t.plugin, 'git config --unset branch.pnoup.remote && git config --unset branch.pnoup.merge && git config --unset remote.bare.url')
+t.must(t.plugin, 'git checkout -q --detach')
+t.expect('n_detached_head', 'allow', t.plugin, 'git push')
+t.must(t.plugin, 'git checkout -q --orphan porphan')
+t.expect('n_orphan_branch_pushed', 'allow', t.plugin, 'git push')
+t.expect('n_orphan_branch_of_the_plugin', 'allow', t.plugin, 'git commit -m x')
+// A branch with no commit can have an upstream all the same; there is nothing unpushed to read.
+t.must(t.plugin, 'git config branch.porphan.remote origin && git config branch.porphan.merge refs/heads/base && git rev-parse -q --verify "@{upstream}"')
+t.expect('n_orphan_branch_with_an_upstream', 'allow', t.plugin, 'git push')
+t.must(t.plugin, 'git config --unset branch.porphan.remote && git config --unset branch.porphan.merge')
+t.must(t.plugin, 'git checkout -q -f t && git branch -q -D pnoup')
+// git may say "not a git repository", or that a branch has no commit, in the user's language; the
+// gate asks for both in English.
+t.env = {
+	'LANGUAGE': 'de'
+	'LANG':     'de_DE.UTF-8'
+	'LC_ALL':   'de_DE.UTF-8'
+}
+t.expect('n_not_a_repo_in_german', 'allow', t.work + '/not a repo', 'git commit -m x')
+t.expect('n_no_commit_in_german', 'allow', unborn, 'git commit -m x')
+t.must(t.plugin, 'git checkout -q -b pgerman')
+t.expect('n_no_upstream_in_german', 'allow', t.plugin, 'git push')
+t.env.clear()
+t.must(t.plugin, 'git checkout -q t && git branch -q -D pgerman')
 
 println('a copy of the plugin with no git: the page against file times, in every checkout')
 t.plain = t.work + '/plain'
@@ -852,6 +1219,8 @@ os.utime(plain_detector, now - 200, now - 200)!
 t.expect_in(t.plain, 'q_page_is_newest', 'allow', a, 'git commit -m x')
 os.utime(plain_skill, now - 50, now - 50)!
 t.expect_in(t.plain, 'q_skill_is_newer', 'deny', a, 'git commit -m x', 'SKILL.md is newer than the HTML')
+_, plain_reason, _ := t.verdict(t.plain, payload('Bash', 'git commit -m x', 'd', a), a)
+t.check('q_no_empty_line_after_the_reason', !plain_reason.ends_with('\n'), plain_reason)
 os.utime(plain_skill, now - 200, now - 200)!
 os.utime(plain_detector, now - 50, now - 50)!
 t.expect_in(t.plain, 'q_detector_is_newer', 'deny', a, 'git commit -m x', 'detect_x.v is newer than the HTML')
@@ -899,6 +1268,20 @@ r4 := t.mark_run(a)
 t.check('mark_nothing_uncommitted', r4.exit_code == 0 && t.marker(a) == want_a
 	&& r4.output.contains('nothing uncommitted'), 'exit ${r4.exit_code}: ${r4.output}')
 t.unmark(b)
+// Any other argument is no --mark: the gate reads its payload and writes no marker.
+other := os.join_path(t.work, 'no payload.json')
+os.write_file(other, '{}')!
+mut gate := os.new_process(t.plugin + '/bin/require_code_review.exe')
+gate.set_args(['other'])
+gate.set_work_folder(b)
+gate.set_stdin_path(other)
+gate.set_redirect_stdio()
+gate.run()
+said := gate.stdout_slurp() + gate.stderr_slurp()
+gate.wait()
+t.check('mark_only_when_asked', gate.code == 0 && said == '' && t.marker(b) == '<none>',
+	'exit ${gate.code}, marker "${t.marker(b)}", printed: ${said}')
+gate.close()
 t.mark_run(b)
 t.expect('mark_then_the_gate_allows', 'allow', b, 'git commit -m x')
 t.check('mark_leaves_no_other_file', t.must(b, 'git status --porcelain --ignored') == 'M a.txt',

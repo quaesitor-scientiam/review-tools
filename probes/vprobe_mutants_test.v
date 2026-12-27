@@ -1078,3 +1078,354 @@ fn test_generate_mutants_ends_a_function_in_a_file_with_crlf_lines() {
 	assert ms.len > 0
 	assert ms.all(it.line == 2), ms.map('${it.line} ${it.note}').str()
 }
+
+fn test_append_statement_takes_only_a_statement_that_adds_to_a_list() {
+	// vlang/v branch claude/quic-tls-server-handshake (adversarial round 1, 2026-12-18): without
+	// this line every test passed, as nothing reads the transcript afterwards (rev 205).
+	assert append_statement('\th.transcript << framed_message') or { '' } == 'h.transcript << framed_message'
+	assert append_statement('\t_out << x') or { '' } == '_out << x'
+	assert append_statement('out << [u8(1), 2]') or { '' } == 'out << [u8(1), 2]'
+	assert append_statement('\tby_key[k].items << f(a, b)!') or { '' } == 'by_key[k].items << f(a, b)!'
+	assert append_statement("\tout_2 << 'a, {'") or { '' } == "out_2 << 'a, {'"
+	assert append_statement('\tout << a << b') or { '' } == 'out << a << b'
+	assert append_statement("\ta << 'b\\'c // d'") or { '' } == "a << 'b\\'c // d'"
+	assert append_statement("\ta << 'b' // it's") or { '' } == "a << 'b' // it's"
+	// A bracket or a `//` in double quotes is text.
+	assert append_statement('\ta << "("') or { '' } == 'a << "("'
+	assert append_statement('\ta << "b // c"') or { '' } == 'a << "b // c"'
+	for note in ["it's", 'see (', 'a, b,', '//'] {
+		line := '\ta << b // ${note}'
+		assert append_statement(line) or { '' } == line.trim_space(), line
+	}
+	for line in [
+		// A shift, whose answer is used.
+		'\tx := a << 3',
+		'\treturn a << 3',
+		'\tf(a << 3)',
+		'\tif a << 3 == b {',
+		'\t1 << n',
+		// Something besides a name before the `<<`, at its start, middle and end.
+		'\t*a << x',
+		'\ta.b(c).d << x',
+		'\ta.b() << x',
+		'\tunsafe { a << x }',
+		'\t<< x',
+		// A comment, and no append at all.
+		'\t// a << x',
+		'\ta = x',
+		'',
+		// A value that goes on to a further line.
+		'\ta << Foo{',
+		'\ta << f(b,',
+		'\ta << f(b',
+		'\ta << b,',
+		'\ta << b +',
+		'\ta << b -',
+		'\ta << b *',
+		'\ta << b /',
+		'\ta << b |',
+		'\ta << b &',
+		"\ta << 'b",
+		"\ta << 'b // c",
+		'\ta << f(b, // )',
+		'\ta << b, // c',
+		// A block on one line.
+		'\t.x { a << b }',
+		'\telse { a << b }',
+		'\ta << ',
+	] {
+		assert append_statement(line) == none, line
+	}
+}
+
+fn test_generate_mutants_drops_each_append_of_a_named_function() {
+	ms := gen_from('append', 'fn f(mut a []int) {\n\ta << 1\n\ta << [\n\t\t2,\n\t]\n\ta << 3\n}\n\nfn other(mut a []int) {\n\ta << 4\n}\n',
+		['f']).filter(it.note.contains('the append is dropped'))
+	assert ms.map('${it.line}|${it.note}|${it.find}|${it.replace}') == [
+		'2|f: the append is dropped|a << 1|',
+		'6|f: the append is dropped|a << 3|',
+	]
+	assert ms.all(it.file != '')
+}
+
+fn test_generate_mutants_keeps_the_call_of_a_dropped_append() {
+	// Without the read itself the loop around it never ends, and a run stood still for its whole
+	// limit (rev 205).
+	ms := gen_from('append_call', 'fn f(mut r R, mut a []string, mut b []u8) ! {\n\tfor !r.at_end() {\n\t\ta << r.vector(1)!.bytestr() // it\'s one\n\t}\n\tb << [u8(1), 2]\n\tb << x // see f()\n\tb << `"` // f()\n}\n',
+		['f']).filter(it.note.contains('the append is dropped'))
+	assert ms.map('${it.line}|${it.find}|${it.replace}') == [
+		"3|a << r.vector(1)!.bytestr() // it's one|_ = r.vector(1)!.bytestr()",
+		'5|b << [u8(1), 2]|_ = [u8(1), 2]',
+		'6|b << x // see f()|',
+		'7|b << `"` // f()|',
+	]
+}
+
+fn test_generate_mutants_keeps_what_runs_in_the_value_of_a_dropped_append() {
+	// Without a call there is still a skip, a receive or a propagation to keep: a test that catches
+	// its loss says nothing about the append (rev 205).
+	ms := gen_from('append_effect', "fn f(mut a []int, m map[string]int, ch chan int, s S) ! {\n\tfor {\n\t\ta << m['k'] or { continue }\n\t}\n\ta << <-ch\n\ta << m['k']!\n\ta << s.opt?\n\ta << m['k']!.len\n\ta << s.len\n}\n",
+		['f']).filter(it.note.contains('the append is dropped'))
+	assert ms.map('${it.line}|${it.replace}') == [
+		"3|_ = m['k'] or { continue }",
+		'5|_ = <-ch',
+		"6|_ = m['k']!",
+		'7|_ = s.opt?',
+		"8|_ = m['k']!.len",
+		'9|',
+	]
+}
+
+fn test_neighbour_edits_look_at_the_first_entry_only() {
+	// The same round: `tls_version_1_3 !in versions` passed every test as a look at
+	// `versions[0]`, as each list held the wanted version alone (rev 205).
+	assert edits_of('\tif v !in versions {') == ['!in versions|!in versions#[..1]']
+	// The list is what is cut, so a left side of any length and a list of any element type are
+	// planted: a look written with `list[0] ==` did not compile for a sum type, an option or
+	// `a + b in xs`, and was dropped as not applicable (rev 205).
+	for line, want in {
+		'\treturn a.b in h.list':        'in h.list|in h.list#[..1]'
+		'\tif a + b in xs {':            'in xs|in xs#[..1]'
+		'\tok := !done && a - b !in xs': '!in xs|!in xs#[..1]'
+		'\tok := f(a, b) in xs':         'in xs|in xs#[..1]'
+		'\tok := f(b in xs)':            'in xs|in xs#[..1]'
+		'\tok := a[b in xs]':            'in xs|in xs#[..1]'
+		'\tif !(a in xs) {':             'in xs|in xs#[..1]'
+		'x in xs':                       'in xs|in xs#[..1]'
+		'\tok := f(b in xs, c)':         'in xs|in xs#[..1]'
+		'\tok := G{ v: b in xs}':        'in xs|in xs#[..1]'
+	} {
+		assert edits_of(line) == [want], line
+	}
+	assert edits_of('\tif a in xs || a in xs2 {') == [
+		'\tif a in xs|\tif a in xs#[..1]',
+		'in xs2|in xs2#[..1]',
+	]
+	assert edits_of('\tif a in xs || b in xs {') == [
+		'\tif a in xs|\tif a in xs#[..1]',
+		'\tif a in xs || b in xs|\tif a in xs || b in xs#[..1]',
+	]
+	assert neighbour_edits('\tif a in xs || a in xs2 {').map(it.what) == [
+		'the look is at the first entry only',
+		'the look is at the first entry only',
+	]
+	for line in [
+		// A loop, also one behind a label or written for each item at compile time.
+		'\tfor x in xs {',
+		'\touter: for x in xs {',
+		'\t\$for x in xs {',
+		// A list written out, a range, a call, an index: no name that is the whole list.
+		'\tif x in [1, 2] {',
+		'\tif x in 1 .. 5 {',
+		'\tif x in lo..hi {',
+		// vfmt writes a range with a space on each side of the dots.
+		'\tif x in lo .. hi {',
+		'\tif x !in h.lo .. h.hi {',
+		'\tif x in f(y) {',
+		'\tif x in xs[1..] {',
+		'\tif x in xs? {',
+		// Comments and text.
+		'\t// if x in xs {',
+		"\ty := 'x in xs'",
+		'\tif x in ',
+		'\tif x in',
+		'\tin xs',
+	] {
+		assert edits_of(line) == [], line
+	}
+}
+
+fn test_generate_mutants_plants_a_list_look_whatever_a_map_is_named() {
+	// `xs` is a map in one function and a list in the next: a guess from the file's text took the
+	// list for the map and planted nothing (rev 205). On a map the edit does not compile, so the
+	// compiler tells them apart.
+	ms := gen_from('first_entry', 'fn a() bool {\n\txs := map[int]int{}\n\treturn 1 in xs\n}\n\nfn b(xs []int) bool {\n\treturn 2 in xs\n}\n',
+		['a', 'b']).filter(it.note.contains('the first entry only'))
+	assert ms.map('${it.line}|${it.note}|${it.find}|${it.replace}') == [
+		'3|a: the look is at the first entry only|in xs|in xs#[..1]',
+		'7|b: the look is at the first entry only|in xs|in xs#[..1]',
+	]
+}
+
+fn test_closes_on_line_counts_brackets_and_quotes_apart() {
+	for code in ['', 'a', 'f(a, [1])', "'a)'", "'it\\'s' + (b)", '`(`', '{ a }'] {
+		assert closes_on_line(code), code
+	}
+	// An open quote is not made up for by a bracket closed too often.
+	for code in ['f(a', 'a)', "'a", "'a\\'", ") 'x", '[1, (2]'] {
+		assert !closes_on_line(code), code
+	}
+}
+
+// The tests from here to the end are of `code_view` and of its callers: text that a loop over
+// quotes alone misreads (a raw string that ends in a backslash, a `/* */` comment, a quote or `//`
+// inside an interpolation or a string), and the edges of what each caller takes.
+
+fn test_append_statement_reads_a_raw_string_that_ends_in_a_backslash() {
+	assert append_statement("\ta << r'x\\'") or { '' } == "a << r'x\\'"
+}
+
+fn test_clause_drops_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert clause_drops("\tif s == r'\\' && a {") == ["s == r'\\' && ", ' && a']
+}
+
+fn test_block_start_finds_the_block_after_a_raw_string_that_ends_in_a_backslash() {
+	assert clause_drops("\tx := if s == r'\\' && a { 1 } else { 2 }") == [
+		"s == r'\\' && ",
+		' && a',
+	]
+}
+
+fn test_group_drops_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert clause_drops("\tf(r'\\', a && b)") == ['a && ', ' && b']
+}
+
+fn test_top_level_comparison_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert top_level_comparison("r'\\' == s")
+	assert !top_level_comparison('a /* b == c */')
+}
+
+fn test_respelling_drops_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert respelling_drops("\tx := r'\\' + s.to_lower()").map(it.call) == ['.to_lower()']
+	assert respelling_drops('\tx := a /* s.to_lower() */').map(it.call) == []
+}
+
+fn test_closes_on_line_reads_raw_strings_and_comments() {
+	assert closes_on_line("f(r'\\')")
+	assert closes_on_line('a /* ( */')
+}
+
+fn test_without_comment_reads_a_raw_string_that_ends_in_a_backslash() {
+	assert without_comment("a << r'\\' // c") == "a << r'\\'"
+	assert without_comment('a << x /* // */') == 'a << x /* // */'
+	// Where one block comment ends and the next starts, or a `//` comment follows one.
+	assert without_comment('a /* y *//* z */ b') == 'a /* y *//* z */ b'
+	assert without_comment('a /* y */// c') == 'a /* y */'
+}
+
+fn test_neighbour_edits_reads_raw_strings_and_comments() {
+	assert edits_of("\tif s == r'\\' && n > 0 {") == ['n > 0|n >= 0']
+	assert edits_of('\tx := a /* n > 0 */') == []
+}
+
+fn test_matching_paren_reads_past_a_raw_string_that_ends_in_a_backslash() {
+	assert matching_paren("f(r'\\')", 1) == 6
+}
+
+fn test_find_calls_does_not_split_an_argument_at_a_quoted_comma() {
+	assert find_calls("x := f('a,b', c)", 'f').map(it.arg1) == ["'a,b'"]
+}
+
+fn test_state_check_mutants_reads_slashes_in_a_string_as_text() {
+	states := {
+		'data': ['head', 'data', 'end']
+	}
+	ms := state_check_mutants('p.v', 3, "\tif s == 'a//' && r.mode == .data {", 'f', states)
+	assert ms.map(it.find) == ['r.mode == .data', 'r.mode == .data']
+	// A check inside an interpolation is a check.
+	assert state_check_mutants('p.v', 3, "\tx := '\${r.mode == .data}'", 'f', states).len == 2
+}
+
+fn test_a_call_inside_an_interpolation_is_found() {
+	line := "x := 'a \${f(g(1, 2), c)} b'"
+	assert matching_paren(line, line.index_u8(`(`)) == line.len - 5
+	assert find_calls(line, 'f').map(it.arg1) == ['g(1, 2)']
+}
+
+fn test_changed_constants_keeps_slashes_in_a_string() {
+	dir := os.join_path(os.vtmp_dir(), 'vprobe_const_${os.getpid()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	base := os.join_path(dir, 'base.v')
+	head := os.join_path(dir, 'head.v')
+	os.write_file(base, 'module main\n')!
+	os.write_file(head, "module main\n\nconst url = 'http://x' // c\n")!
+	assert changed_constants(base, head).map(it.raw) == ["'http://x'"]
+}
+
+fn test_code_view_blanks_the_inside_of_quotes_and_comments() {
+	for line, want in {
+		'':                        ''
+		'a + b':                   'a + b'
+		"s == 'a b' && c":         "s == '___' && c"
+		'"x" + `y`':               '"_" + `_`'
+		"r'\\' && a":              "r'_' && a"
+		"c'x' + 1":                "c'_' + 1"
+		'\'a \${f("}")} b\' + y':  "'_____________' + y"
+		"'a \${'b \${c} d'} e' x": "'_________________' x"
+		'a // b "c"':              'a //      '
+		'a /* x && */ b':          'a /*      */ b'
+		'x /* a /* b */ c */ y':   'x /*             */ y'
+		"'// not' /* 'q' */":      "'______' /*     */"
+		"'' + a":                  "'' + a"
+		'a /*/':                   'a /* '
+		'a // b */':               'a //     '
+		"'a \${'b'} c' + d":       "'__________' + d"
+	} {
+		view, open := code_view(line)
+		assert view == want, line
+		assert !open, line
+	}
+	// A quote that is left open, and a comment that is.
+	for line, want in {
+		"a + 'bc":     "a + '__"
+		"'a\\'":       "'__'"
+		"x := 'a \${": "x := '____"
+		'`a':          '`_'
+	} {
+		view, open := code_view(line)
+		assert view == want, line
+		assert open, line
+	}
+	view, open := code_view('a /* b')
+	assert view == 'a /*  '
+	assert !open
+}
+
+fn test_code_view_reads_an_empty_comment_and_a_literal_that_opens_the_line() {
+	view, open := code_view('a /**/ b')
+	assert view == 'a /**/ b'
+	assert !open
+	inner, left_open := code_view("'a \${")
+	assert inner == "'____"
+	assert left_open
+}
+
+fn test_clause_drops_at_the_edges_of_a_condition() {
+	// A blank after the block's brace, an operator with nothing before it, one with nothing after.
+	assert clause_drops('\tif a && b {  ') == ['a && ', ' && b']
+	assert clause_drops('\treturn  && b') == []
+	assert clause_drops('\treturn a && ') == ['a && ', ' && ']
+	// A bracket closed that the condition did not open hides the block.
+	assert block_start('if a) {', 3) == 'if a) {'.len
+}
+
+fn test_top_level_comparison_counts_brackets_and_takes_each_operator() {
+	assert top_level_comparison('f(a, b) == c')
+	assert !top_level_comparison('f(a == b)')
+	assert !top_level_comparison('a) == b')
+	assert top_level_comparison('a == b), c')
+	assert top_level_comparison('a != b')
+	assert top_level_comparison('a !is B')
+}
+
+fn test_changed_constants_trims_an_aligned_name_and_a_spaced_value() {
+	base := tmp_file('trim_base.v', '')
+	head := tmp_file('trim_head.v', 'const (\n\tc    = 8\n)\nconst d =  5\n')
+	defer {
+		os.rm(base) or {}
+		os.rm(head) or {}
+	}
+	got := changed_constants(base, head)
+	assert got.map(it.name) == ['c', 'd']
+	assert got.map(it.raw) == ['8', '5']
+}
+
+fn test_find_calls_takes_only_a_whole_call_of_that_name() {
+	calls := find_calls('f( a ) + xf(b) + a_f(c) + s.f(d)', 'f')
+	assert calls.map(it.arg1) == ['a']
+	assert calls.map(it.name) == ['f']
+	assert find_calls('x := f(a', 'f') == []CallSite{}
+}

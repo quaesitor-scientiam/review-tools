@@ -169,6 +169,34 @@ fn (mut t T) expect(name string, rev string, lines []string) {
 	t.check(name, o.code == code && o.out == want && o.err == '', 'exit ${o.code}, expected ${code}; printed: ${o.out}expected: ${want}on stderr: ${o.err}')
 }
 
+// failed runs the check on the current folder. It must exit 1, print nothing on stderr, and print
+// one line for each pair of `lines`, in order, that holds both texts of the pair.
+fn (mut t T) failed(name string, lines [][]string) {
+	o := start(t.check, ['.'])
+	said := o.out.trim_right('\n').split('\n')
+	mut ok := o.code == 1 && o.err == '' && said.len == lines.len
+	for i, want in lines {
+		ok = ok && said[i].contains(want[0]) && said[i].contains(want[1])
+	}
+	t.check(name, ok, 'exit ${o.code}; printed: ${o.out}; on stderr: ${o.err}')
+}
+
+// stand sets what the stand-in answers to the call that holds `call`.
+fn stand(call string, code string, out string, said string) {
+	os.setenv('STAND_CALL', call, true)
+	os.setenv('STAND_CODE', code, true)
+	os.setenv('STAND_OUT', out, true)
+	os.setenv('STAND_ERR', said, true)
+}
+
+// drop_object removes the loose object that `rev` names in the current folder's repository.
+fn drop_object(rev string) {
+	id := start('git', ['rev-parse', rev]).out.trim_space()
+	path := '.git/objects/${id[..2]}/${id[2..]}'
+	os.chmod(path, 0o644) or { panic(err) }
+	os.rm(path) or { panic(err) }
+}
+
 // below, no_entry and no_item return the three lines of a page that is not at `rev`.
 fn below(have string, rev string) string {
 	return "page subtitle says rev ${have}; this change is rev ${rev} (set 'Generated DATE, rev ${rev}')"
@@ -192,7 +220,8 @@ t.work = os.join_path(os.vtmp_dir(), 'check_reference_test_${os.getpid()}').repl
 os.rmdir_all(t.work) or {}
 os.mkdir_all(t.work) or { panic(err) }
 // No setting of this machine or account reaches the scratch repositories.
-put(t.work + '/no_config', '')
+// Git's automatic maintenance would pack the loose objects that some cases remove.
+put(t.work + '/no_config', '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n')
 os.setenv('GIT_CONFIG_GLOBAL', t.work + '/no_config', true)
 os.setenv('GIT_CONFIG_SYSTEM', t.work + '/no_config', true)
 os.unsetenv('GIT_DIR')
@@ -580,6 +609,297 @@ g(['rm', '-q', '--cached', js])
 g(['-c', 'user.name=c', '-c', 'user.email=c@x', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m',
 	'c'])
 t.expect('an_untracked_copy_is_no_uncommitted_change', '-', ['corpus copies disagree: ${md} gains 0 row(s), ${js} gains -1 (a new row goes in both)'])
+
+println('a git call that fails is a problem')
+corpus := 'so the corpus rows were not compared'
+skills := 'so the lines added to the skills were not measured'
+t.repo('diff_md')
+add(md, '| b | B | missed | check |\n')
+drop_object('HEAD:${md}')
+t.failed('a_failed_diff_of_the_table', [['`git diff ', corpus]])
+t.repo('diff_js')
+put(js, js_head + js_row + js_row + js_tail)
+drop_object('HEAD:${js}')
+t.failed('a_failed_diff_of_the_data', [['`git diff ', corpus]])
+t.repo('diff_skill')
+add(skill, 'x'.repeat(101) + '\n')
+drop_object('HEAD:${skill}')
+t.failed('a_failed_diff_of_the_skills', [['`git diff ', skills]])
+t.repo('walk')
+g(['branch', '-q', '--set-upstream-to=main'])
+add('README.md', 'x\n')
+commit('one')
+add('README.md', 'y\n')
+commit('two')
+add('README.md', 'z\n')
+commit('three')
+drop_object('HEAD~2')
+t.failed('a_failed_merge_base', [['`git merge-base ', skills], ['`git merge-base ', corpus]])
+t.repo('walk_head')
+add('README.md', 'x\n')
+commit('one')
+drop_object('HEAD~1')
+t.failed('a_log_that_fails', [['`git log ', skills], ['`git log ', corpus]])
+t.repo('broken_config')
+add('.git/config', '[broken\n')
+t.failed('a_config_git_cannot_read', [['`git rev-parse ', skills], ['`git rev-parse ', corpus]])
+
+println('answers of git that are no and no failure')
+t.repo('orphan')
+g(['checkout', '-q', '--orphan', 'none_yet'])
+t.expect('a_branch_with_no_commit', '-', [])
+t.repo('detached')
+g(['checkout', '-q', '--detach'])
+t.expect('a_detached_head', '-', [])
+t.repo('gone')
+g(['branch', '-q', '--set-upstream-to=main'])
+g(['branch', '-q', '-D', 'main'])
+t.expect('an_upstream_that_is_gone', '-', [])
+t.repo('not_stored')
+g(['config', 'remote.bare.url', '/nowhere'])
+g(['config', 'branch.pr.remote', 'bare'])
+g(['config', 'branch.pr.merge', 'refs/heads/x'])
+t.expect('an_upstream_with_no_tracking_branch', '-', [])
+t.repo('unrelated')
+g(['checkout', '-q', '--orphan', 'other'])
+commit('other root')
+g(['branch', '-q', '--set-upstream-to=main'])
+t.expect('an_upstream_with_no_common_commit', '-', [])
+t.repo('spoken')
+os.setenv('LANGUAGE', 'de', true)
+os.setenv('LC_ALL', 'de_DE.UTF-8', true)
+t.expect('no_upstream_in_another_language', '-', [])
+os.unsetenv('LANGUAGE')
+os.unsetenv('LC_ALL')
+os.setenv('GIT_TRACE', '1', true)
+t.expect('no_upstream_with_tracing', '-', [])
+// Exit 1 of merge-base is silent only with no trace on stderr.
+t.repo('unrelated_traced')
+g(['checkout', '-q', '--orphan', 'other'])
+commit('other root')
+g(['branch', '-q', '--set-upstream-to=main'])
+os.setenv('GIT_TRACE', '1', true)
+t.expect('an_upstream_with_no_common_commit_with_tracing', '-', [])
+os.unsetenv('GIT_TRACE')
+
+// A folder of the git folder has no work tree, so there is nothing to compare.
+t.repo('no_work_tree')
+put('.git/inner/' + html, page_of('7'))
+put('.git/inner/' + js, js_head + js_tail)
+os.chdir('.git/inner') or { panic(err) }
+t.expect('a_folder_with_no_work_tree', '-', [])
+// A stand-in git. A call whose arguments hold STAND_CALL prints STAND_OUT, says STAND_ERR and
+// ends with STAND_CODE; with STAND_GONE set it is answered by git, and the stand-in takes itself
+// off the PATH.
+os.mkdir_all(t.work + '/shim') or { panic(err) }
+os.write_file(t.work + '/shim_git.v', "import os
+
+fn main() {
+	if os.args[1..].join(' ').contains(os.getenv('STAND_CALL')) {
+		if os.getenv('STAND_GONE') == '' {
+			print(os.getenv('STAND_OUT'))
+			if os.getenv('STAND_ERR') != '' {
+				eprintln(os.getenv('STAND_ERR'))
+			}
+			exit(os.getenv('STAND_CODE').int())
+		}
+		os.mv(os.executable(), os.executable() + '.away') or { exit(99) }
+	}
+	mut p := os.new_process(os.getenv('REAL_GIT'))
+	p.set_args(os.args[1..])
+	p.wait()
+	exit(p.code)
+}
+") or { panic(err) }
+shim_name := if is_windows { 'git.exe' } else { 'git' }
+shim := os.exec([@VEXE, '-o', t.work + '/shim/' + shim_name, t.work + '/shim_git.v'])
+if shim.exit_code != 0 {
+	eprintln('cannot build the stand-in git: ${shim.output}')
+	exit(2)
+}
+t.repo('merge_base_words')
+old_path := os.getenv('PATH')
+os.setenv('REAL_GIT', os.find_abs_path_of_executable('git') or { panic(err) }, true)
+os.setenv('PATH', t.work + '/shim' + os.path_delimiter + old_path, true)
+
+for stand_code in ['1', '128'] {
+	stand(' merge-base ', stand_code, '', 'could not start git')
+	t.failed('a_merge_base_that_fails_with_exit_${stand_code}', [
+		['could not start git, so', skills],
+		['could not start git, so', corpus],
+	])
+}
+// Each answer of git that means no needs its exit code and its words, or its silence.
+for name, a in {
+	'a_merge_base_that_prints_nothing':   [' merge-base ', '0', '', '']
+	'a_merge_base_that_fails_and_prints': [' merge-base ', '128', 'abc123', 'broken']
+	'a_merge_base_silent_with_exit_2':    [' merge-base ', '2', '', '']
+	'upstream_words_with_exit_1':         [' merge-base ', '1', '', 'no upstream configured for branch']
+	'upstream_words_with_exit_129':       [' merge-base ', '129', '',
+		'no upstream configured for branch']
+	'no_repo_words_with_exit_1':          [' --is-inside-work-tree', '1', '', 'not a git repository']
+	'no_repo_words_with_exit_129':        [' --is-inside-work-tree', '129', '', 'not a git repository']
+	'no_commit_words_with_exit_1':        [' log -1 ', '1', '', 'does not have any commits yet']
+	'no_commit_words_with_exit_129':      [' log -1 ', '129', '', 'does not have any commits yet']
+} {
+	stand(a[0], a[1], a[2], a[3])
+	call := '`git ' + if a[0] == ' merge-base ' {
+		'merge-base '
+	} else if a[0] == ' log -1 ' {
+		'log '
+	} else {
+		'rev-parse '
+	}
+	t.failed(name, [[call, skills], [call, corpus]])
+}
+// git is gone after the last call that finds where the change starts, so the diff cannot run.
+g(['branch', '-q', '--set-upstream-to=main'])
+stand(' merge-base ', '0', '', '')
+os.setenv('STAND_GONE', '1', true)
+os.setenv('PATH', t.work + '/shim', true)
+t.failed('git_gone_before_the_diff', [['git is not on PATH', skills], ['git is not on PATH', corpus]])
+os.unsetenv('STAND_GONE')
+os.mv(t.work + '/shim/' + shim_name + '.away', t.work + '/shim/' + shim_name) or { panic(err) }
+os.setenv('PATH', old_path, true)
+// With no skill file there is nothing to measure, so only the corpus says what it could not read.
+t.repo('failed_diff_without_skills')
+g(['rm', '-q', skill])
+commit('no skills')
+add(md, '| b | B | missed | check |\n')
+drop_object('HEAD:${md}')
+t.failed('no_skill_file_and_a_failed_diff', [['`git diff ', corpus]])
+// Each git call unsets the tracing variables that are still set. With four of them, one that only
+// some calls unset is left at the merge-base and writes beside its silent answer.
+t.repo('unrelated_traced_four_ways')
+g(['checkout', '-q', '--orphan', 'other'])
+commit('other root')
+g(['branch', '-q', '--set-upstream-to=main'])
+traces := ['GIT_TRACE', 'GIT_TRACE_SETUP', 'GIT_TRACE_PERFORMANCE', 'GIT_TRACE2']
+for name in traces {
+	os.setenv(name, '1', true)
+}
+t.expect('an_upstream_with_no_common_commit_traced_four_ways', '-', [])
+for name in traces {
+	os.unsetenv(name)
+}
+
+// Settings and attributes that would colour, replace or hide the lines of a diff.
+println('a diff is read as git compares it')
+table_only := 'corpus copies disagree: ${md} gains 1 row(s), ${js} gains 0 (a new row goes in both)'
+over := long_line('skills/a/SKILL.md:2', 101, 'x'.repeat(80))
+for name, set in {
+	'colour':              ['color.ui', 'always']
+	'an_external_diff':    ['diff.external', 'true']
+	'a_textconv':          ['diff.quiet.textconv', 'true']
+	'a_no_diff_attribute': ['core.safecrlf', 'false']
+} {
+	t.repo('hidden_' + name)
+	g(['config', set[0], set[1]])
+	if name == 'a_textconv' {
+		put('.git/info/attributes', '${md} diff=quiet\n${js} diff=quiet\n${skill} diff=quiet\n')
+	}
+	if name == 'a_no_diff_attribute' {
+		put('.git/info/attributes', '${md} -diff\n${js} -diff\n${skill} -diff\n')
+	}
+	add(md, '| b | B | missed | check |\n')
+	add(skill, 'x'.repeat(101) + '\n')
+	t.expect('${name}_hides_nothing', '-', [over, table_only])
+	put(js, js_head + js_row + js_row + js_tail)
+	t.expect('${name}_shows_the_data_row', '-', [over])
+}
+
+// A setting that joins near hunks would put unchanged lines between the added ones.
+t.repo('joined_hunks')
+lines := ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7']
+put(skill, lines.join('\n') + '\nrev 7\n')
+commit('seven lines')
+g(['branch', '-q', '-f', 'main', 'HEAD'])
+g(['branch', '-q', '--set-upstream-to=main'])
+g(['config', 'diff.interHunkContext', '10'])
+mut changed := lines.clone()
+changed[1] = 'x'.repeat(101)
+changed[5] = 'x'.repeat(101)
+put(skill, changed.join('\n') + '\nrev 7\n')
+t.expect('joined_hunks_keep_their_line_numbers', '-', [
+	long_line('skills/a/SKILL.md:2', 101, 'x'.repeat(80)),
+	long_line('skills/a/SKILL.md:6', 101, 'x'.repeat(80)),
+])
+
+// A long line is found whatever the skill's folder is called.
+mut folders := {
+	'a_name_that_is_not_ascii': 'é'
+	'a_name_with_a_space':      'a b'
+	'a_name_with_a_bracket':    '[x]'
+}
+if !is_windows {
+	folders['a_name_with_a_quote'] = 'q"q'
+}
+for name, folder in folders {
+	t.repo('folder_' + name)
+	file := 'skills/${folder}/SKILL.md'
+	put(file, 'a rule (rev 7)\n')
+	commit('a skill')
+	g(['branch', '-q', '-f', 'main', 'HEAD'])
+	g(['branch', '-q', '--set-upstream-to=main'])
+	add(file, 'x'.repeat(101) + '\n')
+	t.expect(name, '-', [long_line('${file}:2', 101, 'x'.repeat(80))])
+}
+
+// `[a]` is a folder of its own, not the pattern that also matches the folder `a`.
+t.repo('folder_that_reads_as_a_pattern')
+put('skills/[a]/SKILL.md', 'a rule (rev 7)\n')
+commit('a second skill')
+g(['branch', '-q', '-f', 'main', 'HEAD'])
+g(['branch', '-q', '--set-upstream-to=main'])
+add(skill, 'x'.repeat(101) + '\n')
+t.expect('a_folder_name_is_no_pattern', '-', [long_line('skills/a/SKILL.md:2', 101, 'x'.repeat(80))])
+
+// The header line of a diff starts with a `+` too, and here it is over the limit.
+t.repo('folder_with_a_long_name')
+long_folder := 'skills/' + 'n'.repeat(100) + '/SKILL.md'
+put(long_folder, 'a rule (rev 7)\n')
+commit('a skill')
+g(['branch', '-q', '-f', 'main', 'HEAD'])
+g(['branch', '-q', '--set-upstream-to=main'])
+add(long_folder, 'short\n')
+t.expect('a_long_folder_name_is_no_long_line', '-', [])
+// With no skill file at all, nothing asks where the change starts for the sake of long lines.
+t.repo('no_skill_and_a_broken_config')
+os.rmdir_all('skills') or { panic(err) }
+add('.git/config', '[broken\n')
+t.failed('no_skill_file_and_a_git_that_fails', [['`git rev-parse ', corpus]])
+
+// A node that ends with a failure has checked nothing.
+os.mkdir_all(t.work + '/fake node') or { panic(err) }
+os.write_file(t.work + '/fake_node.v', "import os
+
+fn main() {
+	print(os.getenv('NODE_SAYS'))
+	exit(os.getenv('NODE_CODE').int())
+}
+") or { panic(err) }
+node_name := if is_windows { 'node.exe' } else { 'node' }
+fake := os.exec([@VEXE, '-o', t.work + '/fake node/' + node_name, t.work + '/fake_node.v'])
+if fake.exit_code != 0 {
+	eprintln('cannot build the stand-in node: ${fake.output}')
+	exit(2)
+}
+t.repo('node_fails')
+node_path := os.getenv('PATH')
+os.setenv('PATH', t.work + '/fake node' + os.path_delimiter + node_path, true)
+os.setenv('NODE_CODE', '3', true)
+unchecked := '`node` ended with exit 3, so the page and the data file were not checked'
+t.expect('a_node_that_fails_in_silence', '-', [unchecked])
+os.setenv('NODE_SAYS', 'boom', true)
+nf := start(t.check, ['.'])
+t.check('a_node_that_fails_with_words', nf.code == 1 && nf.out == '- ${unchecked}\nboom\n',
+	'exit ${nf.code}; printed: ${nf.out}')
+os.setenv('NODE_CODE', '0', true)
+os.setenv('NODE_SAYS', '', true)
+t.expect('a_node_that_passes', '-', [])
+os.setenv('PATH', node_path, true)
+os.unsetenv('NODE_SAYS')
+os.unsetenv('NODE_CODE')
 
 println('what node finds')
 if has_node {

@@ -8,7 +8,9 @@ WebFetch (which truncates before reaching later sections of large RFCs like
 - `rfc9000.txt` -- QUIC transport (also see rfc9000-errata.json)
 - `rfc9001.txt` -- QUIC-TLS
 - `rfc9002.txt` -- QUIC loss detection and congestion control
-- `rfc8446.txt` -- TLS 1.3
+- `rfc9846.txt` -- TLS 1.3 (July 2026). It obsoletes RFC 8446: read this one, and quote it
+- `rfc8446.txt` -- TLS 1.3 as it was until then; code and comments still cite its sections
+- `rfc6066.txt` -- TLS extensions, `server_name` among them
 - `rfc7301.txt` -- ALPN
 
 Refresh with:

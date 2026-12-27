@@ -1,0 +1,8 @@
+list << x	the general form of the statement `vprobe mutate` drops; no value is stated for it
+2>/dev/null	a shell redirect the stream bullet tells the reviewer to type; it states no value
+[1, 2]	an example of a list that is not a name, a shape the first-entry mutant skips; no value is stated for it
+f(y)	an example of a call used as the list, a shape the first-entry mutant skips; no value is stated for it
+xs[1..]	an example of a slice used as the list, a shape the first-entry mutant skips; no value is stated for it
+out << Foo{	an example of an append whose value goes on to a further line, which the dropped-append mutant skips; no output or test of rev 205 runs this exact text
+b << 8	an example of one line of a longer expression that reads as an append; no output or test of rev 205 runs this exact text
+x := a |	the first line of that longer expression, shown with it; no output or test of rev 205 runs this exact text

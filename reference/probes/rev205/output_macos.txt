@@ -1,0 +1,21 @@
+planted: as it is: the handshake test passes
+planted: no cipher suite check: the handshake test FAILS
+planted: offer of a second hello not checked: the handshake test passes
+planted: first hello kept: the handshake test passes
+planted: first certificate only: the handshake test passes
+planted: first version only: the handshake test passes
+planted: client Finished not added: the handshake test passes
+input: control valid: accepted
+input: control suite: 0x128
+input: A1 no extensions field: 0x132
+input: A1 old client, compression [0,1]: 0x12f
+input: S4 old client, 32-byte session ID: 0xa
+input: A3 two shares for one group: 0x12f
+input: S1 ALPN name of 2 bytes: accepted
+input: S1 ALPN name of 0 bytes: accepted
+input: S1 ALPN name of 255 bytes: accepted
+input: S1 ALPN name of 256 bytes: accepted
+input: A2 sha1.pem: refused: net.mbedtls: certificate 1 of the chain is signed with MD5 or SHA-1
+input: A2 same_name.pem: accepted
+input: S2 two certificates in one block: accepted, entries 1
+exit 0
