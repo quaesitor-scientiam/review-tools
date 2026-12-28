@@ -149,3 +149,8 @@ jobs:
       - name: Cases of the leak detector's graphify mode
         shell: bash
         run: v tests/leak_graph/run.vsh
+      # On Windows two spellings of a variable are one, and the suite leaves out most cases of the
+      # runner smoke checks, so it expects other rows and counts than on Linux.
+      - name: Cases of the fixture suite
+        shell: bash
+        run: v tests/fixture_suite/run.vsh
