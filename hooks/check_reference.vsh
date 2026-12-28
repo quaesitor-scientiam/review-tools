@@ -78,8 +78,12 @@ fn run(exe string, args []string) (int, string, string) {
 fn git(root string, args []string) (int, string, string) {
 	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
 	os.setenv('LC_ALL', 'C', true)
-	for name in os.environ().keys().filter(it.starts_with('GIT_TRACE')) {
-		os.unsetenv(name)
+	// Windows reads names without regard to case, so there git_trace traces too.
+	for name in os.environ().keys() {
+		spelled := if os.user_os() == 'windows' { name.to_upper() } else { name }
+		if spelled.starts_with('GIT_TRACE') {
+			os.unsetenv(name)
+		}
 	}
 	// --literal-pathspecs: a path here is a file's name, not a pattern.
 	mut all := ['-C', root, '--literal-pathspecs']

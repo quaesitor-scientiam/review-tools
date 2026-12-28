@@ -681,6 +681,11 @@ g(['branch', '-q', '--set-upstream-to=main'])
 os.setenv('GIT_TRACE', '1', true)
 t.expect('an_upstream_with_no_common_commit_with_tracing', '-', [])
 os.unsetenv('GIT_TRACE')
+// Windows reads names without regard to case, so git_trace traces there too. Elsewhere git
+// does not read it.
+os.setenv('git_trace', '1', true)
+t.expect('an_upstream_with_no_common_commit_with_tracing_in_lower_case', '-', [])
+os.unsetenv('git_trace')
 
 // A folder of the git folder has no work tree, so there is nothing to compare.
 t.repo('no_work_tree')
