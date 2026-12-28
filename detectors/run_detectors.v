@@ -214,6 +214,9 @@ fn main() {
 		i++
 	}
 
+	$if windows {
+		require_git_runs()
+	}
 	start_dir := os.getwd()
 	// Read before the move to the repo root: a relative TMPDIR is below the start folder.
 	temp := temp_parent()
@@ -649,24 +652,46 @@ fn run_detector(cmd []string, limit time.Duration) Verdict {
 // git runs git with the given arguments and returns trimmed stdout; a non-zero
 // exit is an error.
 fn git(args []string) !string {
-	mut cmd := ['git']
-	cmd << args
-	res := os.exec(cmd)
-	if res.exit_code != 0 {
-		return error(res.output.trim_space())
-	}
-	return res.output.trim_space()
+	return git_raw(args)!.trim_space()
 }
 
-// git_raw is git without trimming (file contents).
-fn git_raw(args []string) !string {
-	mut cmd := ['git']
-	cmd << args
-	res := os.exec(cmd)
+// require_git_runs ends the run with exit 2 when the git on PATH cannot be run. It is for
+// Windows, where `os.Process`, which `git_raw` uses, ends the whole run with exit 1 for a
+// program that cannot be started, and 1 is the code of a flagged run.
+fn require_git_runs() {
+	exe := os.find_abs_path_of_executable('git') or { return }
+	res := os.exec([exe, '--version'])
 	if res.exit_code != 0 {
-		return error(res.output.trim_space())
+		eprintln('run_detectors: git cannot be run: ${res.output.trim_space()}')
+		exit(2)
 	}
-	return res.output
+}
+
+// git_raw is git without trimming (file contents). What git writes to stderr is no part of what
+// it returns, so that a trace2 target, GIT_TRACE or a warning is not read as a path, a file name
+// or a line of a file; when git fails, it is the error.
+fn git_raw(args []string) !string {
+	exe := os.find_abs_path_of_executable('git') or { return error('git is not on PATH') }
+	mut cmd := [exe]
+	$if !windows {
+		// A git that is a script with no `#!` line is run by a shell; `os.Process` alone fails.
+		cmd = ['/bin/sh', '-c', r'exec "$0" "$@"', exe]
+	}
+	cmd << args
+	mut p := os.new_process(cmd[0])
+	p.set_args(cmd[1..])
+	p.set_redirect_stdio()
+	p.run()
+	errors := spawn read_stderr(mut p)
+	out := p.stdout_slurp()
+	said := errors.wait()
+	p.wait()
+	code := p.code
+	p.close()
+	if code != 0 {
+		return error(said.trim_space())
+	}
+	return out
 }
 
 // resolve_repo_root returns the target repo's toplevel, with the WSL fallback

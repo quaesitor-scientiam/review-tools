@@ -60,8 +60,8 @@ const docs_at_ok = r'\[ OK \] detect_external_behavior_claims\.v'
 // The rows windows_cases and smoke_checks each add to the passed total when none fails: change
 // the number with the rows, here and in missing_rows of tests/fixture_suite/run.vsh, where root
 // has its own. Root reads a file with no read permission, so smoke_checks has one row fewer for it.
-const windows_rows = 6
-const unix_rows = 123
+const windows_rows = 11
+const unix_rows = 153
 
 struct Ran {
 	rc     int
@@ -764,6 +764,11 @@ fn (mut s Suite) base_cases(p string) {
 		'mine.v',
 	])
 	s.smoke('${p}/unrelated-base-ends-the-run', 2, 'no diff from unrelated to HEAD', with_base('unrelated'))
+	said := run(s.r, [s.runner.cmd[0], '--only', 'lenient_parse', '--base', 'unrelated'],
+		s.env_of(s.runner), s.limit)
+	s.check_eq('${p}/failed-diff-adds-no-blank-line', said.out.ends_with('\n\n').str(), 'false')
+	s.smoke('${p}/failed-diff-says-what-git-said', 2, 'no diff from unrelated to HEAD: fatal: .*merge base',
+		with_base('unrelated'))
 	s.smoke('${p}/unrelated-base-with-files-scans-them', 0, one, ['--only', 'lenient_parse', '--base',
 		'unrelated', 'mine.v'])
 	s.smoke('${p}/tree-base-ends-the-run-without-files', 2, r'no diff from moved\^\{tree\} to HEAD',
@@ -790,6 +795,195 @@ fn (mut s Suite) base_cases(p string) {
 	// With a file to scan, only the failed diff itself can end the run.
 	s.smoke('${p}/unrelated-base-ends-the-run-beside-an-edit', 2, 'no diff from unrelated to HEAD',
 		with_base('unrelated'))
+}
+
+// trace2_cases runs the runner under a global git config that makes git write to stderr on every
+// call: none of that may reach a path, a file list or a file's content the runner reads from git.
+// The first row of each target shows that git does write there.
+fn (mut s Suite) trace2_cases(p string) {
+	saved := s.runner
+	s.r = '${s.work}/runner-smoke'
+	for key in ['normalTarget', 'perfTarget', 'eventTarget'] {
+		config := '${s.work}/trace2-${p}-${key}.gitconfig'
+		if !put(config, '[trace2]\n\t${key} = 2\n') {
+			s.bad('runner-smoke/${p}/${key}', 'could not write ${config}')
+			continue
+		}
+		s.runner = s.with(saved, {
+			'GIT_CONFIG_GLOBAL': config
+		})
+		asked := run(s.r, ['git', 'rev-parse', '--show-toplevel'], s.env_of(s.runner), s.limit)
+		s.check_eq('${p}/${key}-makes-git-write-to-stderr', (asked.stderr != '').str(), 'true')
+		s.smoke('${p}/${key}-named-file-is-scanned', 1, 'summary: 1 detector runs, 1 flagged', [
+			'--only',
+			'lenient_parse',
+			'vlib/x/parse.v',
+		])
+		s.smoke('${p}/${key}-no-arg-selects-the-same-files', 1, noarg_count, [])
+		// The line number is that of the doc in git: a trace line in the extracted copy moves it.
+		s.smoke('${p}/${key}-extracted-file-holds-no-trace', 1, docs_line, [
+			'--at',
+			'feature',
+			'doc/docs.md',
+		])
+	}
+	s.runner = saved
+}
+
+// many_git_calls_case runs the runner over more changed files than it could read if each call
+// of git left its pipes open: the file limit is 64 and there is one call or more per file.
+fn (mut s Suite) many_git_calls_case(p string) {
+	saved := s.runner
+	d := '${s.work}/many-files'
+	mut made := put('${d}/m/f0.v', '') && git(d, ['init', '-q', '-b', 'master'])
+	for i in 0 .. 80 {
+		made = made && put('${d}/m/f${i}.v', 'module m\n')
+	}
+	made = made && commit_all(d, 'one') && git(d, ['checkout', '-q', '-b', 'feature'])
+	for i in 0 .. 80 {
+		made = made && put('${d}/m/f${i}.v', 'module m\n\nfn f${i}() {}\n')
+	}
+	if !made || !commit_all(d, 'two') {
+		s.bad('runner-smoke/${p}/many-git-calls', 'could not build ${d}')
+		return
+	}
+	s.r = d
+	mut cmd := ['sh', '-c', r'ulimit -n 64 && exec "$0" "$@"']
+	cmd << saved.cmd
+	s.runner = Runner{
+		cmd: cmd
+		env: saved.env
+	}
+	s.smoke('${p}/many-git-calls-end-well', 0, 'summary: 80 detector runs, 0 flagged', [
+		'--only',
+		'lenient_parse',
+	])
+	// A run that is out of file numbers ends the same way. A call of git that got no pipe writes
+	// to the output of the runner itself, so a line of a file shows there.
+	cmd << ['--only', 'lenient_parse']
+	out := run(s.r, cmd, s.env_of(s.runner), s.limit).out
+	s.check_eq('${p}/no-git-call-keeps-a-file-open', out.contains('module m').str(), 'false')
+	s.runner = saved
+}
+
+// marked gives the lines of `out` that start with `mark`, each ended by `;`.
+fn marked(out string, mark string) string {
+	return lines_of(out).filter(it.starts_with(mark)).map(it + ';').join('')
+}
+
+// report_cases checks what the runner selects and prints where the rows above read one line of
+// its output or one of several targets. Stand-ins are planted as two of the detectors.
+fn (mut s Suite) report_cases(p string) {
+	saved := s.runner
+	defer {
+		s.runner = saved
+	}
+	d := '${s.work}/report-${p}'
+	cache := '${s.work}/xr-${p}'
+	lp := '${root}/detectors/detect_lenient_parse.v'
+	made := put('${d}/a.v', 'module x\n') && put('${d}/b.v', 'module x\n')
+		&& put('${d}/d/x.v', 'module x\n') && put('${d}/d/y.v', 'module x\n')
+		&& put('${d}/d/other.txt', 'text\n') && put('${d}/note.txt', 'text\n')
+		&& git(d, ['init', '-q', '-b', 'main', '.']) && commit_all(d, 'one')
+		&& git(d, ['checkout', '-q', '-b', 'feature'])
+	if !made {
+		s.bad('runner-smoke/${p}/report-repo', 'could not build ${d}')
+		return
+	}
+	s.r = d
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': cache
+	})
+	bins := '${cache}/review-tools-bin'
+	env := s.env_of(s.runner)
+	mut plain := saved.cmd.clone()
+	plain << ['--only', 'lenient_parse']
+	s.plant(bins, 'detect_lenient_parse', lp, r"printf 'first\nsecond\n   \n\n'; exit 1")
+	mut cmd := plain.clone()
+	cmd << ['--base', 'main', 'a.v']
+	mut out := run(d, cmd, env, s.limit).out
+	s.check_eq('${p}/a-given-base-is-named-alone-in-the-header', marked(out, '=== run_detectors'),
+		'=== run_detectors: 1 target file(s), base main ===;')
+	s.check_eq('${p}/the-flag-line-ends-with-the-last-line-that-is-not-blank', lines_of(out).any(it.contains('[FLAG]')
+		&& it.ends_with(' second')).str(), 'true')
+	s.check_eq('${p}/flagged-output-is-listed-in-order', marked(out, '         |'),
+		'         | first;         | second;         |    ;')
+	s.check_eq('${p}/a-scanned-file-is-not-said-to-have-no-detector', out.contains('no detector applies').str(),
+		'false')
+	cmd = plain.clone()
+	cmd << ['a.v', 'gone1.v', 'gone2.v']
+	out = run(d, cmd, env, s.limit).out
+	s.check_eq('${p}/skipped-files-are-listed-in-order', marked(out, '--- skipped'), '--- skipped: gone1.v (no such file);--- skipped: gone2.v (no such file);')
+	cmd = plain.clone()
+	cmd << ['gone1.v', 'gone2.v']
+	out = run(d, cmd, env, s.limit).out
+	s.check_eq('${p}/skipped-files-alone-are-each-said', marked(out, 'run_detectors: skipped'),
+		'run_detectors: skipped: gone1.v (no such file);run_detectors: skipped: gone2.v (no such file);')
+	// Of d/x.v the siblings come from the revision too, and only those that are V source.
+	s.plant(bins, 'detect_lenient_parse', lp, r'ls "$(dirname "$1")"; exit 1')
+	cmd = plain.clone()
+	cmd << ['--at', 'main', 'd/x.v']
+	out = run(d, cmd, env, s.limit).out
+	s.check_eq('${p}/at-extracts-only-v-siblings', marked(out, '         |'),
+		'         | x.v;         | y.v;')
+	s.plant(bins, 'detect_lenient_parse', lp, 'exit 7')
+	s.plant(bins, 'detect_info_leak', '${root}/detectors/detect_info_leak.v', 'exit 7')
+	s.smoke('${p}/failed-detectors-are-each-named-once-in-order', 2, ', 2 ended in error: detect_info_leak, detect_lenient_parse ===',
+		['--only', '_le', 'a.v', 'b.v'])
+	s.plant(bins, 'detect_lenient_parse', lp, r'echo "base=$2"; exit 1')
+	// A changed file that no detector takes is no target when none is named.
+	if !add('${d}/a.v', '// edited\n') || !add('${d}/note.txt', 'edited\n') {
+		s.bad('runner-smoke/${p}/report-repo-edit', 'could not edit ${d}')
+		return
+	}
+	s.smoke('${p}/no-arg-leaves-out-a-changed-file-of-no-kind', 1, r'run_detectors: 1 target file\(s\), base ',
+		['--only', 'lenient_parse'])
+	// A git that fails every diff from the merge base, as a damaged repo would.
+	wrap := '${s.work}/no-diff-${p}'
+	real_git := os.find_abs_path_of_executable('git') or { 'git' }
+	text := '#!/bin/sh\nfor a; do case "$a" in *...HEAD) exit 128;; esac; done\nexec "${real_git}" ' +
+		r'"$@"' + '\n'
+	if !put('${wrap}/git', text) {
+		s.bad('runner-smoke/${p}/no-diff-git', 'could not write ${wrap}/git')
+		return
+	}
+	os.chmod('${wrap}/git', 0o755) or { s.bad('runner-smoke/${p}/no-diff-git', 'could not chmod') }
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': cache
+		'PATH':           '${wrap}:${os.getenv('PATH')}'
+	})
+	s.smoke('${p}/a-failed-branch-diff-with-no-base-given-ends-no-run', 1, '1 detector runs, 1 flagged',
+		['--only', 'lenient_parse'])
+	// A git that is a script with no `#!` line: a shell runs it, as os.exec does.
+	if !put('${wrap}/git', 'exec "${real_git}" ' + r'"$@"' + '\n') {
+		s.bad('runner-smoke/${p}/no-shebang-git', 'could not write ${wrap}/git')
+		return
+	}
+	s.smoke('${p}/a-git-script-with-no-shebang-line-is-run', 1, '1 detector runs, 1 flagged',
+		['--only', 'lenient_parse', 'a.v'])
+	// A git that writes more to stderr than a pipe holds before it answers: the runner reads both
+	// streams at once, or git waits to write and the runner waits to read.
+	loud := '#!/bin/sh\nhead -c 262144 /dev/zero >&2\nexec "${real_git}" ' + r'"$@"' + '\n'
+	if !put('${wrap}/git', loud) {
+		s.bad('runner-smoke/${p}/loud-git', 'could not write ${wrap}/git')
+		return
+	}
+	s.smoke('${p}/a-git-that-fills-the-stderr-pipe-is-read', 1, '1 detector runs, 1 flagged',
+		['--only', 'lenient_parse', 'a.v'])
+	// A branch with no history in common with main has no merge base, so no base.
+	s.runner = s.with(saved, {
+		'XDG_CACHE_HOME': cache
+	})
+	if !git(d, ['checkout', '-q', '--orphan', 'alone']) || !commit_all(d, 'alone') {
+		s.bad('runner-smoke/${p}/report-repo-orphan', 'could not make the branch alone')
+		return
+	}
+	cmd = plain.clone()
+	cmd << 'a.v'
+	out = run(d, cmd, env, s.limit).out
+	s.check_eq('${p}/with-no-merge-base-the-header-names-none', marked(out, '=== run_detectors'),
+		'=== run_detectors: 1 target file(s), base none ===;')
+	s.check_eq('${p}/with-no-base-the-detector-gets-none', marked(out, '         |'), '         | base=;')
 }
 
 // fresh makes `dir` anew, with a doc folder in it.
@@ -844,6 +1038,9 @@ fn (mut s Suite) runner_cases() {
 	s.smoke('${p}/no-master-header-names-origin-head', 1, r'base [0-9a-f]+ \(merge base of origin/trunk and HEAD\)',
 		[])
 	s.base_cases(p)
+	s.trace2_cases(p)
+	s.many_git_calls_case(p)
+	s.report_cases(p)
 	s.r = '${w}/runner-smoke'
 	s.smoke('${p}/no-arg-flags-changed-file', 1, flag_lp, [])
 	s.smoke('${p}/at-master-passes', 0, '@ master', ['--at', 'master', 'vlib/x/parse.v'])
@@ -1357,15 +1554,30 @@ fn main() {
 }
 "
 
+// crashing_git ends every call with a negative exit code, but answers --version unless
+// CRASH_VERSION is set.
+const crashing_git = r"import os
+
+fn main() {
+	if os.args.len > 1 && os.args[1] == '--version' && os.getenv('CRASH_VERSION') == '' {
+		exit(0)
+	}
+	exit(-1)
+}
+"
+
 // windows_cases checks how the runner starts and ends a detector on Windows, where it goes
-// through a second copy of itself and a job object.
+// through a second copy of itself and a job object, and how it runs git there.
 fn (mut s Suite) windows_cases() {
 	bin := s.bin_of('run_detectors')
 	src := '${s.work}/stand_in.v'
 	stand_in := s.bin_of('stand_in')
 	child := s.bin_of('stand_in_child')
 	s.r = '${s.work}/windows'
-	if !put(src, windows_detector) || !put('${s.r}/a.v', 'module x\n') || !git(s.r, ['init', '-q'])
+	if !put(src, windows_detector) || !put('${s.r}/a.v', 'module x\n') || !git(s.r, [
+		'init',
+		'-q',
+	])
 		|| s.build('${root}/detectors/run_detectors.v', bin).rc != 0
 		|| s.build(src, stand_in).rc != 0 || !copy_to(stand_in, child) {
 		s.bad('runner-smoke/windows', 'could not build the repo, the runner or the stand-in')
@@ -1388,8 +1600,75 @@ fn (mut s Suite) windows_cases() {
 		cmd: [bin]
 		env: env
 	}
+	// Alone, the word that makes the runner start a program is an option it does not know.
+	s.smoke('windows/start-one-alone-is-an-unknown-option', 2, 'unknown option --start-one', [
+		'--start-one',
+	])
 	s.smoke('windows/arguments-and-exit-code-arrive', 1, r"\| args \['a\.v', ''\]", args)
 	s.smoke('windows/stderr-is-part-of-the-output', 1, r'\| to-stderr', args)
+	// A global git config under which git writes to stderr on every call.
+	traced := '${s.work}/trace2-windows.gitconfig'
+	if put(traced, '[trace2]\n\tnormalTarget = 2\n') {
+		mut traced_env := env.clone()
+		traced_env['GIT_CONFIG_GLOBAL'] = traced
+		s.runner = Runner{
+			cmd: [bin]
+			env: traced_env
+		}
+		s.smoke('windows/trace2-config-leaves-the-repo-root', 1, r"\| args \['a\.v', ''\]",
+			args)
+		s.runner = Runner{
+			cmd: [bin]
+			env: env
+		}
+	} else {
+		s.bad('runner-smoke/windows/trace2', 'could not write ${traced}')
+	}
+	// A git.exe that starts and then fails with a negative code, as a program that crashes does.
+	crash_src := '${s.work}/crashing_git.v'
+	crash := '${s.work}/crashing-git/git.exe'
+	if put(crash_src, crashing_git) && put('${s.work}/crashing-git/note', '')
+		&& s.build(crash_src, crash).rc == 0 {
+		mut crash_env := base_env()
+		for k, v in env {
+			crash_env[k] = v
+		}
+		drop(mut crash_env, 'PATH', true)
+		crash_env['PATH'] = '${s.work}/crashing-git;${os.getenv('PATH')}'
+		s.runner = Runner{
+			cmd: [bin]
+			env: crash_env
+		}
+		s.smoke('windows/negative-exit-code-of-git-is-a-failure', 2, 'run_detectors: not inside a git repository',
+			args)
+		crash_env['CRASH_VERSION'] = '1'
+		s.runner = Runner{
+			cmd: [bin]
+			env: crash_env.clone()
+		}
+		s.smoke('windows/git-that-ends-negative-on-its-version-cannot-be-run', 2, 'run_detectors: git cannot be run: ',
+			args)
+	} else {
+		s.bad('runner-smoke/windows/crashing-git', 'could not build ${crash}')
+	}
+	// A git.exe that is no program, first on PATH: exit 1 would read as a flagged run.
+	junk := '${s.work}/junk-git'
+	if put('${junk}/git.exe', 'no program') {
+		mut junk_env := base_env()
+		for k, v in env {
+			junk_env[k] = v
+		}
+		drop(mut junk_env, 'PATH', true)
+		junk_env['PATH'] = '${junk};${os.getenv('PATH')}'
+		s.runner = Runner{
+			cmd: [bin]
+			env: junk_env
+		}
+		s.smoke('windows/git-that-cannot-start-is-no-flag', 2, 'run_detectors: git cannot be run: ',
+			args)
+	} else {
+		s.bad('runner-smoke/windows/junk-git', 'could not write ${junk}/git.exe')
+	}
 	mut late := env.clone()
 	late['DET_MODE'] = 'late'
 	s.runner = Runner{
