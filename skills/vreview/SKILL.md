@@ -4968,6 +4968,19 @@ adds or changes:
   and of its UTF-16 buffer, not the `3 * len + 1` copy `os.environ()` leaves of every raw entry;
   an extra entry 75 characters long failed the test with the fix in place, and a comment had put
   extra blocks of 106 bytes (`3 * 35 + 1`) down as blocks the run makes, without finding them.
+- **A check reads only what the test set, or the test clears the rest (rev 209).** A test that
+  looks through something it is handed (the environment, a folder or a table it did not make,
+  the open handles) with a matcher wider than what it put there (names in any case, a prefix,
+  every key, a whole listing) passes or fails by what its caller happens to have. Write one row
+  per such read: the matcher, what the test set, and what else the matcher takes in. For each
+  thing in the last column, run the test with that thing present and with the code under test
+  right: a failure is a finding. Where one platform reads two names as one and another does not,
+  run the other platform with both present. A failure thought of and judged unlikely is a row
+  and a run, not a dropped thought (hard rule 5).
+  Missed on review-tools branch `claude/lucid-einstein-75f24d` (adversarial round 1, 2026-12-26,
+  3 of 3 refuters): a new check matched two environment names in any case on every system against
+  a fixed list. On macOS and Linux, a developer who had exported `path` beside `PATH` got a
+  failed check with the code right. The pass had thought of it and written nothing down.
 - **An expected value the code under test builds is no oracle (rev 145).** For each new test,
   read where its expected value comes from. When it is computed by a helper that calls the
   function under test (or a function the change also rewrote), the comparison checks the code
