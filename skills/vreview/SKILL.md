@@ -979,6 +979,11 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       another call, a literal's body, the same kind nested, a chain's receiver, a repeated key: the
       named item behind it in the fixture, the plant that stops there, the test that failed, or
       SURVIVED> (or "the diff changes no tree walk")
+- [ ] Exits and secrets (Angle G, rev 213): <one row per exit of each function that holds a secret x
+      memory mode: the secrets alive there, what wipes each, the run that searched for all of them>
+      (or "the diff holds no secret")
+- [ ] Lines for one mode (Angle J, rev 213): <per line of the two searches: the change planted, the
+      test of a default run or the CI job that fails, or GAP> (or "none")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Inputs tried (rev 205), filled before the mutation run from the three lists of Angle J
@@ -3727,6 +3732,27 @@ wire-parsing code.
   the keys of `block`, which then encrypted with an all-zero key schedule instead of panicking, and
   `-autofree` did the same with no `free` in the program; the README described only the first row
   and said "released" also under `-prealloc`.
+  **A new `free`, or more work in an old one, is compiled against copies in every mode (rev 213).**
+  A mode in which the compiler frees by itself may refuse to copy a value whose type it has to
+  clean up. For each type whose `free` the diff adds or extends, compile small programs that copy
+  a value of it (`d := *c`, a field, an element, a returned value; in `main` and in another
+  function) on base and on head, in each mode. One that base compiled and head refuses is a
+  finding, or a sentence in the PR text. One refused form does not settle the others: on the
+  branch named below a refuter whose forms base refused too called the finding wrong, and the
+  finder's program compiled on base.
+  **Every secret is searched for at every exit, in every mode (rev 213).** List the exits of each
+  function that holds a secret: each `return`, each call with `!` or `?` that can leave, each
+  `or` block that returns, a panic that a caller can recover. For each exit list every secret
+  created before that line, objects that hold one included (a MAC, a cipher, a hash state), and
+  what wipes it there in each memory mode. Read a cleanup under a mode condition
+  (`$if !autofree { x.free() }`) as two rows: in the other mode it does nothing, and the wipe has
+  to come from a step that this exit may not reach. Then run each exit that an input can force,
+  with a pattern for every secret in its row, not only for the one the exit is about. An object
+  created before a step that can fail, and first needed after it, moves behind that step. Missed
+  on vlang/v branch `claude/project-thread-b82hlh` (commit `337beb818b`, adversarial round 1,
+  2026-12-28, not refuted): PSIV `decrypt` created its MAC before a decryption that a forged tag
+  stops with an error. Under `-autofree` that exit left the one-time key on the heap. The test of
+  the exit searched for the plaintext only, and passed in that mode.
   **A sentence that promises a wipe is run in every memory mode (rev 189).** For each doc or
   comment sentence such as "wipes its temporary copies", search memory for the secret under each
   mode of the compiler (for V the default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`) and
@@ -4934,6 +4960,17 @@ adds or changes:
   vlang/v branch `claude/key-wiping-aes`, adversarial round 1, 2026-12-23: the pass ran the
   new tests under four modes but not `-prealloc`, where `aes_key_wipe_test.c.v` failed its two
   controls and a planted no-op `free` passed its three scans).
+  *A line for one mode has a test that a default run starts (rev 213):* list each added line that
+  matters in one memory mode only. Two searches over the diff find them: `$if` with a mode name
+  (`autofree`, `prealloc`, `gcboehm`), and comments that name a mode ("with `-autofree` ..."),
+  since the line may have no condition at all, such as a slice in place of a plain assignment.
+  Break each one and run the tests the way CI runs them, without adding the mode by hand. One
+  that passes is a GAP, also when a run you started by hand in that mode fails: nobody repeats
+  that run. The fix is a test that starts the compiler in that mode, or a CI job that does, named
+  from the CI files. Missed on vlang/v branch `claude/project-thread-b82hlh` (adversarial round
+  1, 2026-12-28, not refuted): two fixes for `-autofree` could be taken back with every default
+  test passing. The pass had run all files under `-autofree` by hand and called the mode covered;
+  "a promise that no job runs is a GAP", above, was there and was not applied.
   *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
   after each early return (`$if prealloc { return }`). A test that hands in memory which the
   release skips cannot see the first.
@@ -7295,6 +7332,15 @@ Memory modes (Angle J, rev 193): <for a diff that wipes, releases or reuses memo
   after a copy is freed, copy after the original is freed, both freed, an `-autofree` scoped copy)
   — what the other handle did — the doc sentence that states it, or a finding> (or "N/A — the diff
   changes no memory lifetime").
+
+Exits and secrets (Angle G, rev 213): <for a diff that holds or wipes a secret: one row per exit of
+  each function that holds one (`file:line`) x each memory mode — the secrets created before it —
+  what wipes each there — the input that forces the exit and the patterns searched, or why no
+  input can — found or not> (or "N/A — the diff holds no secret").
+
+Lines for one mode (Angle J, rev 213): <the output of both searches (mode conditions, comments that
+  name a mode) — per line: the change planted there — the test that fails in a default run, or the
+  CI job that runs the mode, or GAP> (or "the searches printed nothing").
 
 Secret slices (Angle G, rev 203): <for a diff that wipes a secret, or whose docs say one is wiped:
   the types and fixed arrays the secret passes through; the non-test files read whole; one row per
