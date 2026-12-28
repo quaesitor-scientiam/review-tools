@@ -23,19 +23,22 @@
 // Graphify integration IS ported: with GRAPHIFY_EXE and GRAPHIFY_GRAPH set it runs
 // `<exe> explain <path>:<line> --graph <graph>` for the one declaration (path relative to
 // GRAPHIFY_REPO_ROOT, default: current directory), skips graphify's `note: ` lines, checks
-// that the answer is about that function at that file and line, parses its first `called by`
-// line for `(path:line)` entries and scans those files under GRAPHIFY_REPO_ROOT. In each it
-// reads only the call-site lines graphify lists for the entry (` at line N`, ` at lines N, M`),
-// so a same-named function or method called elsewhere in that file is not scanned. A file
-// with an entry that lists no line, or whose listed line holds no `fn_name(` (a graph older
-// than the file), is scanned whole by name, with a notice. graphify lists at most 40 callers
-// and then `… (+N more)`; the detector prints that N callers were not scanned. When it
-// cannot (the file is outside the root, graphify fails, answers about another declaration,
-// for one at another line of a graph older than the file, or lists no callers) it prints why
-// and scans the file alone. Two known ways to land there: graphify also matches a file whose
-// path ends in `/<path>`, so another file with a declaration on the same line can be answered
-// about instead; and the root is compared as spelled after os.real_path, which keeps the case of
-// a WSL path under /mnt as typed. tests/leak_graph/run.vsh holds the cases.
+// that the answer is about that function at that file and line, reads its first `called by`
+// line entry by entry (`name (path:line)`, tags, ` at line N` or ` at lines N, M`, a build
+// tag; the path ends at the first `:line)` and its parentheses balance) and scans those files
+// under GRAPHIFY_REPO_ROOT. In each it checks only the call-site lines graphify lists for the
+// file, so a same-named function or method called elsewhere in that file is not scanned. A
+// file with an entry that lists no line, or whose listed line holds no `fn_name(` (a graph
+// older than the file), is scanned whole by name, with a notice; a listed file that is not on
+// disk or cannot be read is named in a notice and not scanned. graphify lists at most 40
+// callers and then `… (+N more)`; the detector prints that N callers were not scanned. When it
+// cannot use the answer (the file is outside the root, graphify fails, answers about another
+// declaration, for one at another line of a graph older than the file, or prints no `called by`
+// line or one it cannot read) it prints why and scans the file alone. Two known ways to land
+// there: graphify also matches a file whose path ends in `/<path>`, so another file with a
+// declaration on the same line can be answered about instead; and the root is compared as
+// spelled after os.real_path, which keeps the case of a WSL path under /mnt as typed.
+// tests/leak_graph/run.vsh holds the cases.
 //
 // Regex notes: the field line is matched as ident, blanks, <regex>, blanks. V's `regex`
 // module returned no match for nested groups like the default pattern on this compiler
@@ -379,9 +382,9 @@ fn struct_header(l string) ?string {
 	return none
 }
 
-// fn_name parses `^\s*(pub\s+)?fn\s+(\([^)]*\)\s+)?ident(` and returns ident.
-// ok is false when the line is not an fn line at all (the `fn\s` test).
-fn fn_name(l string) (string, bool) {
+// fn_name parses `^\s*(pub\s+)?fn\s+(\([^)]*\)\s+)?ident(` and returns ident, or '' when the
+// line is no such line.
+fn fn_name(l string) string {
 	mut i := skip_ws(l, 0)
 	if l[i..].starts_with('pub') {
 		j := skip_ws(l, i + 3)
@@ -390,25 +393,41 @@ fn fn_name(l string) (string, bool) {
 		}
 	}
 	if !l[i..].starts_with('fn') || i + 2 >= l.len || !is_ws(l[i + 2]) {
-		return '', false
+		return ''
 	}
 	i = skip_ws(l, i + 2)
 	if i < l.len && l[i] == `(` {
-		close := l.index_after(')', i) or { return '', true }
+		close := l.index_after(')', i) or { return '' }
 		j := skip_ws(l, close + 1)
 		if j == close + 1 {
-			return '', true
+			return ''
 		}
 		i = j
 	}
 	if i >= l.len || !is_ident_start(l[i]) {
-		return '', true
+		return ''
 	}
 	e := skip_word(l, i)
 	if e < l.len && l[e] == `(` {
-		return l[i..e], true
+		return l[i..e]
 	}
-	return '', true
+	return ''
+}
+
+// has_call reports whether `l` holds `call` with no letter, digit or `_` just before it, so
+// that `hh.key.free()` is no free of `h.key`. The space put in front stands for the start of
+// the line.
+fn has_call(l string, call string) bool {
+	s := ' ' + l
+	mut from := 0
+	for {
+		j := s.index_after(call, from) or { return false }
+		if !is_word(s[j - 1]) {
+			return true
+		}
+		from = j + 1
+	}
+	return false
 }
 
 // return_tuple extracts the capture of `.*\)\s*!?\(([^{]*)\)\s*\{?\s*$` (greedy `.*`).
@@ -545,50 +564,103 @@ struct GraphCallers {
 	more    int              // callers graphify left out: `… (+N more)`; 0 when not cut
 }
 
-// call_site_lines reads the call-site lines that follow a caller entry's `(path:line)`: tags
-// such as ` [inferred]`, then ` at line N` or ` at lines N, M`. graphify prints them so
-// (graph_ops.v `CallList.items`, `at_lines`, `label`). Empty when the entry lists none.
-fn call_site_lines(rest string) []int {
-	mut s := rest
-	for s.starts_with(' [') {
-		close := s.index(']') or { break }
-		s = s[close + 1..]
+// leading_digits returns the digits `s` starts with, '' when it starts with none.
+fn leading_digits(s string) string {
+	mut e := 0
+	for e < s.len && s[e] >= `0` && s[e] <= `9` {
+		e++
 	}
-	if s.starts_with(' at lines ') {
-		s = s[' at lines '.len..]
-	} else if s.starts_with(' at line ') {
-		s = s[' at line '.len..]
-	} else {
-		return []int{}
+	return s[..e]
+}
+
+// balanced reports whether every `)` in `s` closes an earlier `(` and every `(` is closed.
+fn balanced(s string) bool {
+	mut depth := 0
+	for c in s {
+		if c == `(` {
+			depth++
+		} else if c == `)` {
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
 	}
-	mut out := []int{}
+	// depth never goes below 0 here, so `< 1` is `== 0`.
+	return depth < 1
+}
+
+// CallerEntry is one entry of graphify's `called by` list: a caller's file and the lines of its
+// calls there (none when graphify lists none).
+struct CallerEntry {
+	path  string
+	lines []int
+}
+
+// read_entry reads the caller entry `s` starts with, as graph_ops.v prints it (`label`,
+// `CallList.items`, `at_lines`): `name (path:line)`, tags such as ` [inferred]`, ` at line N` or
+// ` at lines N, M`, then a build tag ` [$if cond]`. Each part after `)` may be missing. The path
+// ends at the first `:digits)` after ` (`, and its parentheses must balance. It returns the
+// entry and the text after it, or an error saying what is not there.
+fn read_entry(s string) !(CallerEntry, string) {
+	open := s.index(' (') or { return error('no `name (path:line)`') }
+	mut from := open + 2
+	mut colon := -1
 	for {
-		mut e := 0
-		for e < s.len && s[e] >= `0` && s[e] <= `9` {
-			e++
-		}
-		num := s[..e]
-		if num == '' {
+		c := s.index_after(':', from) or { return error('no `:line)` after `(`') }
+		num := leading_digits(s[c + 1..])
+		if num != '' && s[c + 1 + num.len..].starts_with(')') {
+			colon = c
 			break
 		}
-		out << num.int()
-		// The next number follows `, `. So does the next entry's name, which is no number and
-		// ends the loop at `num == ''` above.
-		if !s[e..].starts_with(', ') {
-			break
-		}
-		s = s[e + 2..]
+		from = c + 1
 	}
-	return out
+	path := s[open + 2..colon]
+	if path == '' || !balanced(path) {
+		return error('no path in `(${path}:line)`')
+	}
+	mut rest := s[colon + 1 + leading_digits(s[colon + 1..]).len + 1..]
+	for rest.starts_with(' [') && !rest.starts_with(' [\$if ') {
+		close := rest.index(']') or { return error('a tag with no `]`') }
+		rest = rest[close + 1..]
+	}
+	mut lines := []int{}
+	mut at := ''
+	if rest.starts_with(' at lines ') {
+		at = ' at lines '
+	} else if rest.starts_with(' at line ') {
+		at = ' at line '
+	}
+	if at != '' {
+		rest = rest[at.len..]
+		for {
+			num := leading_digits(rest)
+			if num == '' {
+				return error('no number after `at line`')
+			}
+			lines << num.int()
+			rest = rest[num.len..]
+			// The next number follows `, `; so does the next entry, which starts with no digit.
+			if !(rest.starts_with(', ') && leading_digits(rest[2..]) != '') {
+				break
+			}
+			rest = rest[2..]
+		}
+	}
+	if rest.starts_with(' [\$if ') {
+		close := rest.index(']') or { return error('a build tag with no `]`') }
+		rest = rest[close + 1..]
+	}
+	return CallerEntry{path, lines}, rest
 }
 
 // graphify_callers returns the callers of the declaration `selector` names, from the first
 // `called by` line of `graphify explain`: their files, the call-site lines in each, and how
 // many callers graphify cut from the list. It returns an error saying why the answer cannot
 // be used: graphify failed, the answer is about another declaration than `func_name` at the
-// selector's file and line, or it lists no callers. Asked by bare name, graphify prints a
-// block for each of a few declarations of that name, whose callers were merged, or only a
-// list for many.
+// selector's file and line, or its `called by` line is missing or cannot be read. Asked by
+// bare name, graphify prints a block for each of a few declarations of that name, whose
+// callers were merged, or only a list for many.
 fn graphify_callers(exe string, graph string, selector string, func_name string) !GraphCallers {
 	res := os.exec([exe, 'explain', selector, '--graph', graph])
 	// os.exec merges stderr into the output, where graphify puts each `note: ...` (a graph that
@@ -614,34 +686,35 @@ fn graphify_callers(exe string, graph string, selector string, func_name string)
 	mut lines_of := map[string][]int{}
 	mut no_line := map[string]bool{}
 	mut more := 0
-	mut start := 0
-	for {
-		o := l.index_after('(', start) or { break }
-		c := l.index_after(')', o + 1) or { break }
-		inner := l[o + 1..c]
-		start = c + 1
-		if inner.contains('(') {
+	// graph_ops.v `capped`: the entries joined by `, `, and ` … (+N more)` after the 40th.
+	mut s := l.all_after(':').trim_left(' ')
+	for s != '' {
+		entry, rest := read_entry(s) or {
+			return error('graphify explain ${selector}: cannot read the `called by` line at `${s}`: ${err.msg()}')
+		}
+		// `<<` adds a missing key, also for an entry with no line.
+		if entry.lines.len == 0 {
+			no_line[entry.path] = true
+		}
+		lines_of[entry.path] << entry.lines
+		if rest.starts_with(', ') {
+			s = rest[2..]
 			continue
 		}
-		// graph_ops.v `capped`: ` … (+N more)` after the 40th entry.
-		if inner.starts_with('+') && inner.ends_with(' more') {
-			more = inner[1..inner.len - ' more'.len].int()
-			continue
+		if rest != '' {
+			// `pre` ends in `+` and `post` starts with ` `, so the two cannot overlap.
+			pre, post := ' … (+', ' more)'
+			cut := if rest.starts_with(pre) && rest.ends_with(post) {
+				rest[pre.len..rest.len - post.len]
+			} else {
+				''
+			}
+			if cut == '' || leading_digits(cut) != cut {
+				return error('graphify explain ${selector}: cannot read the `called by` line at `${rest}`')
+			}
+			more = cut.int()
 		}
-		colon := inner.last_index(':') or { continue }
-		num := inner[colon + 1..]
-		if num.len == 0 || !num.bytes().all(it >= `0` && it <= `9`) {
-			continue
-		}
-		path := inner[..colon]
-		sites := call_site_lines(l[c + 1..])
-		if path !in lines_of {
-			lines_of[path] = []int{}
-		}
-		if sites.len == 0 {
-			no_line[path] = true
-		}
-		lines_of[path] << sites
+		break
 	}
 	mut keys := lines_of.keys()
 	keys.sort()
@@ -693,11 +766,11 @@ fn main() {
 	} else {
 		default_re
 	}
-	raw_lines := os.read_lines(file) or {
+	// read_lines ends a line at `\n`, `\r\n` or a lone `\r` (vlib/os/os.v), so no line holds a CR.
+	lines := os.read_lines(file) or {
 		println('cannot read ${file}')
 		exit(2)
 	}
-	lines := raw_lines.map(it.trim_right('\r'))
 	println('=== struct-wrapped resource leak detector: ${file} (resource: ${resource_re}) ===')
 	graphify_exe := os.getenv('GRAPHIFY_EXE')
 	graphify_graph := os.getenv('GRAPHIFY_GRAPH')
@@ -705,140 +778,119 @@ fn main() {
 	if repo_root == '' {
 		repo_root = os.getwd()
 	}
-	mut re_ok := true
-	re_opt := parse_ere(resource_re) or {
-		re_ok = false
-		[][]Node{}
-	}
+	// A regex outside the subset parses to no alternatives, which match no field, so the result
+	// is "nothing to check".
+	re_opt := parse_ere(resource_re) or { [][]Node{} }
 	mut found := false
 	mut any_struct := false
-	if re_ok {
-		for fi, fl in lines {
-			field_ln := fi + 1
-			field_name := field_decl(fl, re_opt) or { continue }
-			// Nearest struct header at or above the field (name is never reset).
-			mut struct_name := ''
-			for k := 0; k <= fi; k++ {
-				if n := struct_header(lines[k]) {
-					struct_name = n
-				}
+	for fi, fl in lines {
+		field_ln := fi + 1
+		field_name := field_decl(fl, re_opt) or { continue }
+		// Nearest struct header at or above the field (name is never reset).
+		mut struct_name := ''
+		for k := 0; k <= fi; k++ {
+			if n := struct_header(lines[k]) {
+				struct_name = n
 			}
-			if struct_name == '' {
+		}
+		if struct_name == '' {
+			continue
+		}
+		any_struct = true
+		println('--- struct ${struct_name}.${field_name} (${resource_re}), declared line ${field_ln} ---')
+		for si, sl in lines {
+			sig_ln := si + 1
+			func_name := fn_name(sl)
+			if func_name == '' {
 				continue
 			}
-			any_struct = true
-			println('--- struct ${struct_name}.${field_name} (${resource_re}), declared line ${field_ln} ---')
-			for si, sl in lines {
-				sig_ln := si + 1
-				func_name, is_fn := fn_name(sl)
-				if !is_fn || func_name == '' {
-					continue
+			// No tuple gives [''], whose one part names no struct.
+			mut parts := return_tuple(sl).split(',')
+			// `(A, B,)`: the empty part after the last comma is no return value.
+			if parts.last() == '' {
+				parts.delete_last()
+			}
+			// The struct's index among the return values (the last one when it is named twice).
+			mut struct_at := -1
+			for pi, part in parts {
+				if has_word_bounded(part, struct_name) {
+					struct_at = pi
 				}
-				ret_types := return_tuple(sl)
-				if ret_types == '' {
-					continue
-				}
-				mut parts := ret_types.split(',')
-				if parts.len > 1 && parts.last() == '' {
-					parts.delete_last()
-				}
-				mut struct_pos := 0
-				for pi, part in parts {
-					if has_word_bounded(part, struct_name) {
-						struct_pos = pi + 1
-					}
-				}
-				if struct_pos == 0 {
-					continue
-				}
-				println('  fn ${func_name}(...) returns ${struct_name} at position ${struct_pos}/${parts.len}')
+			}
+			if struct_at < 0 {
+				continue
+			}
+			println('  fn ${func_name}(...) returns ${struct_name} at position ${struct_at + 1}/${parts.len}')
 
-				mut scan_labels := [file]
-				mut scan_lines := [lines]
-				mut scan_sites := [call_sites(lines, func_name)]
-				if graphify_exe != '' && graphify_graph != '' && repo_root != ''
-					&& os.exists(graphify_exe) {
-					if callers := graph_callers_of(graphify_exe, graphify_graph, file, repo_root,
-						sig_ln, func_name)
-					{
-						scan_labels = []string{}
-						scan_lines = [][]string{}
-						scan_sites = [][][]string{}
-						for p in callers.paths {
-							abs := repo_root + '/' + p
-							if !os.is_file(abs) {
-								continue
-							}
-							// split_into_lines ends a line at `\n`, `\r\n` or a lone `\r`.
-							clines := (os.read_file(abs) or { continue }).split_into_lines()
-							sites, why := graph_sites(clines, func_name, callers.lines[p] or {
-								[]int{}
-							}, p in callers.no_line)
-							if why != '' {
-								println('  (graphify: ${p}: ${why}; scanning the file by name)')
-							}
-							scan_labels << p
-							scan_lines << clines
-							scan_sites << sites
+			mut scan_labels := [file]
+			mut scan_lines := [lines]
+			mut scan_sites := [call_sites(lines, func_name)]
+			// os.exists('') is false, so an unset GRAPHIFY_EXE needs no test of its own.
+			if graphify_graph != '' && repo_root != '' && os.exists(graphify_exe) {
+				if callers := graph_callers_of(graphify_exe, graphify_graph, file, repo_root,
+					sig_ln, func_name)
+				{
+					scan_labels = []string{}
+					scan_lines = [][]string{}
+					scan_sites = [][][]string{}
+					for p in callers.paths {
+						abs := repo_root + '/' + p
+						if !os.is_file(abs) {
+							println('  (graphify: ${p}: not on disk; not scanned)')
+							continue
 						}
-						println('  (graphify: ${scan_labels.len} caller file(s) across the codebase, not just ${file})')
-						if callers.more > 0 {
-							println('  (graphify listed only some callers: ${callers.more} more not scanned)')
+						// split_into_lines ends a line at `\n`, `\r\n` or a lone `\r`.
+						clines := (os.read_file(abs) or {
+							println('  (graphify: ${p}: cannot be read: ${err.msg()}; not scanned)')
+							continue
+						}).split_into_lines()
+						sites, why := graph_sites(clines, func_name, callers.lines[p] or {
+							[]int{}
+						}, p in callers.no_line)
+						if why != '' {
+							println('  (graphify: ${p}: ${why}; scanning the file by name)')
 						}
-					} else {
-						println('  (graphify: not used for ${func_name}: ${err.msg()})')
+						scan_labels << p
+						scan_lines << clines
+						scan_sites << sites
 					}
+					println('  (graphify: ${scan_labels.len} caller file(s) across the codebase, not just ${file})')
+					if callers.more > 0 {
+						println('  (graphify listed only some callers: ${callers.more} more not scanned)')
+					}
+				} else {
+					println('  (graphify: not used for ${func_name}: ${err.msg()})')
 				}
-				for idx, slines in scan_lines {
-					label := scan_labels[idx]
-					for site in scan_sites[idx] {
-						call_ln := site[0].int()
-						call_rest := site[1]
-						if label == file && call_ln == sig_ln {
-							continue
-						}
-						if call_rest.trim_left(' \t\n\v\f\r').starts_with('//') {
-							continue
-						}
-						lhs := lhs_of(call_rest)
-						if lhs == '' {
-							continue
-						}
-						lparts := lhs.split(',')
-						if lparts.len < struct_pos {
-							continue
-						}
-						v := strip_mut(lparts[struct_pos - 1])
-						if v == '' {
-							continue
-						}
-						if v == '_' {
-							println('    ${label}:${call_ln}: DISCARDED -> _ (call to ${func_name} discards its ${struct_name} return, dropping .${field_name})')
-							found = true
-							continue
-						}
-						free_call := '${v}.${field_name}.free()'
-						mut freed := false
-						for sl2 in slines {
-							mut s2 := 0
-							for {
-								j := sl2.index_after(free_call, s2) or { break }
-								s2 = j + 1
-								if j == 0 || !is_word(sl2[j - 1]) {
-									freed = true
-									break
-								}
-							}
-							if freed {
-								break
-							}
-						}
-						if freed {
-							println('    ${label}:${call_ln}: FREED     -> ${v}.${field_name}')
-						} else {
-							println('    ${label}:${call_ln}: LEAKED    -> ${v} (no `${v}.${field_name}.free()` anywhere in ${label})')
-							found = true
-						}
+			}
+			for idx, slines in scan_lines {
+				label := scan_labels[idx]
+				for site in scan_sites[idx] {
+					call_ln := site[0].int()
+					call_rest := site[1]
+					if label == file && call_ln == sig_ln {
+						continue
+					}
+					// A line that is no `a, b := ...` (a comment, a `return f()`) has no lhs:
+					// [''] here, whose one part is empty.
+					lparts := lhs_of(call_rest).split(',')
+					if lparts.len <= struct_at {
+						continue
+					}
+					// strip_mut leaves nothing of a part that is only `mut`.
+					v := strip_mut(lparts[struct_at])
+					if v == '' {
+						continue
+					}
+					if v == '_' {
+						println('    ${label}:${call_ln}: DISCARDED -> _ (call to ${func_name} discards its ${struct_name} return, dropping .${field_name})')
+						found = true
+						continue
+					}
+					if slines.any(has_call(it, '${v}.${field_name}.free()')) {
+						println('    ${label}:${call_ln}: FREED     -> ${v}.${field_name}')
+					} else {
+						println('    ${label}:${call_ln}: LEAKED    -> ${v} (no `${v}.${field_name}.free()` anywhere in ${label})')
+						found = true
 					}
 				}
 			}
