@@ -1,0 +1,45 @@
+workflow wf_ebda0cb1-eca (3 Sonnet finders, 3 Sonnet refuters per candidate), result.confirmed as printed by a scratch script:
+candidates 14 confirmed 14 unverified 0 setAside 43
+
+CONF correctness-robustness detectors/detect_cited_sections.v:492 votes KKK
+  clause_words returns no words when the cite is followed by ':' ',' '(' or stands at the end of the sentence (claim before the cite). check_row then has nothing to look up and still prints 'ok (words found; ...)'. The usual form 'RFC N section X: claim' is therefore never checked, and the ok text i
+
+CONF correctness-robustness detectors/detect_cited_sections.v:529 votes KKK
+  A quote or clause is matched against text normalized only by collapsing white space. RFC text breaks lines at hyphens ('pre-' newline 'shared'), so a correct quote of a hyphenated compound is flagged as not in the section.
+
+CONF correctness-robustness detectors/detect_cited_sections.v:472 votes KKK
+  section_text ends a section only at the next numbered heading. Unnumbered headings that follow the last numbered section (Contributors, Author's Address, Acknowledgements, Full Copyright Statement, etc.) are absorbed into that section, so words and quotes found only there count as in the section.
+
+CONF correctness-robustness detectors/detect_cited_sections.v:673 votes KRK
+  In --rfc mode a cite that names another RFC, or no RFC at all, is dropped without a trace, and the RESULT line says '0 check(s) ... none flagged' with exit 0. Only quotes get a 'not checked' note.
+
+CONF claims-parity detectors/detect_cited_sections.v:553 votes KKK
+  A correct quote that the RFC text breaks at a hyphen at the end of a line gets a false FLAG. normalize() only collapses white space, so `pre-` + newline + `shared` becomes `pre- shared`, and the quote `pre-shared` is not found. The page, the SKILL bullet and the doc comment all say a quote is read
+
+CONF claims-parity detectors/detect_cited_sections.v:747 votes KKK
+  Quotes are only checked in blocks of whole-line comments, and rfc_verdicts does `units_of(...).filter(it.prose)`. A quote in a trailing comment or in a string literal on a code line is never checked and nothing is printed about it. The batch mode of the same detector reads trailing comments and st
+
+CONF claims-parity detectors/detect_cited_sections.v:731 votes KKK
+  A citation with no RFC named (`Section 6.2 gives each alert a number.`) is dropped without a word in --rfc mode. rfc_verdicts only keeps rows whose document equals the RFC of the file. The output says `0 check(s) ... none flagged` and exits 0, while quotes that are skipped are counted in the RESUL
+
+CONF claims-parity detectors/detect_cited_sections.v:741 votes KKK
+  The SKILL tells the pass to run --rfc on `any text` of the commit, the message and PR body included. A commit message in a file with no .md, .yml or .yaml ending is read line by line as code, not as prose. A sentence wrapped over two lines loses the claim words on the second line, and its quotes a
+
+CONF claims-parity detectors/detect_cited_sections.v:680 votes KKK
+  quote_items_of pairs the double quote marks of a block in order. One unpaired `"` (an inch mark, a stray quote) shifts every later pair, so the prose between two quotes is checked as if it were a quote. That gives a false FLAG on text nobody quoted, and the real quote after it is never checked.
+
+CONF test-adequacy tests/detect_cited_sections/known_good/rfc_clause_stops/sample.v:1 votes KKK
+  Test gap: the clause stops ':' '"' '(' ')' ';' in clause_words and the fallback cuts all_after_last(',') / ';' are not pinned by any fixture. Each removal passes all 88 fixtures (a false FLAG that the suite misses).
+
+CONF test-adequacy detectors/detect_cited_sections.v:431 votes KKK
+  Test gap: no fixture has the real xml2rfc header shape `Request for Comments: 6066<spaces>Huawei`. Dropping .all_before(' ') passes all 88 fixtures and then makes the detector report `0 check(s)` and exit 0 for every cite. Same line, in the original: a tab after the number gives the same silent ex
+
+CONF test-adequacy detectors/detect_cited_sections.v:474 votes KKK
+  Test gap: no fixture cites a section number that is only a prefix of a heading in the file (6.1 vs 6.10). `if h.number != number` -> `!h.number.starts_with(number)` passes all 88 fixtures.
+
+CONF test-adequacy detectors/detect_cited_sections.v:745 votes KKK
+  Test gap: no fixture has an RFC file without a `Request for Comments:` line. `if rfc.name == '' {` -> `if false {` passes all 88 fixtures, and the mutant then checks cites that name no RFC against the file.
+
+CONF test-adequacy detectors/detect_cited_sections.v:484 votes KKK
+  Test gap: no fixture has a claim word that occurs only in the section's own heading line. Starting the text one line later (skipping the heading) passes all 88 fixtures. The same holds for '!' as a sentence end (line 291).
+

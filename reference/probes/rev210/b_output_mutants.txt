@@ -1,0 +1,51 @@
+pristine: control (=== fixtures: 125 passed, 0 failed, 0 skipped ===) 
+hdr_nofields: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_header_tab_after_number
+hdr_spaceonly: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_header_spaces_after_number
+prefix_num: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_prefix_number_bad
+norfcline: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_no_rfc_line
+skip_heading_line: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_claim_word_only_in_heading
+no_bang: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_bang_ends_sentence
+stop_colon: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_after_stops
+stop_quote: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_good/rfc_clause_after_stops known_good/rfc_two_sections_one_quote
+stop_open: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_after_stops
+stop_close: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_after_stops
+stop_semi: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_after_stops
+stop_comma: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_good/rfc_clause_after_stops known_good/rfc_clause_stops
+tail_semi: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_before_stops
+tail_open: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_good/rfc_clause_before_stops known_good/rfc_clause_stops
+tail_close: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_before_stops
+tail_comma: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_clause_before_stops
+lead_trim_colon: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_colon_form_bad known_good/rfc_cite_forms_good
+lead_trim_comma: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_comma_form_bad known_good/rfc_cite_forms_good
+lead_trim_open: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_paren_after_bad known_good/rfc_cite_forms_good
+lead_trim_none: KILLED (=== fixtures: 121 passed, 4 failed, 0 skipped ===) known_bad/rfc_colon_form_bad known_bad/rfc_comma_form_bad known_bad/rfc_paren_after_bad known_good/rfc_cite_forms_good
+open_fallback_off: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_claim_before_paren_bad known_good/rfc_cite_forms_good
+open_fallback_always: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_closed_paren_not_checked
+hyphen_off: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_hyphen_quote_good
+hyphen_noletter_before: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_dash_not_joined_bad
+hyphen_noletter_after: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_hyphen_before_digit_not_joined_bad
+unnum_len: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_heading_lines_not_headings
+unnum_double_space: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_heading_stray_capital
+unnum_apos: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_unnumbered_heading_apostrophe_bad
+unnum_hyphen: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_unnumbered_heading_hyphen_bad
+cover_off: KILLED (=== fixtures: 113 passed, 12 failed, 0 skipped ===) known_good/rfc_body_lines_like_furniture known_good/rfc_cites_ok known_good/rfc_heading_lines_not_headings known_good/rfc_heading_stray_capital known_good/rfc_heading_stray_lowercase known_good/rfc_hyphen_quote_good known_good/rfc_page_break known_good/rfc_page_break_formfeed known_good/rfc_page_footer_trailing_space known_good/rfc_quote_over_sentence_break_true known_good/rfc_trailing_comment_quote_good known_good/rfc_two_sections_one_quote
+cover_on: KILLED (=== fixtures: 120 passed, 5 failed, 0 skipped ===) known_bad/rfc_closed_paren_not_checked known_bad/rfc_no_claim_words_not_checked known_bad/rfc_odd_marks_cite_not_covered_bad known_bad/rfc_other_rfc_quote_not_covering_bad known_bad/rfc_short_word_not_checked
+cover_skip: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_odd_marks_cite_not_covered_bad
+cover_other: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_other_rfc_quote_not_covering_bad
+cover_window1: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_trailing_comment_quote_good
+cover_window2: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_quote_over_sentence_break_true
+trail_off: KILLED (=== fixtures: 121 passed, 4 failed, 0 skipped ===) known_bad/rfc_trailing_after_escaped_quote_bad known_bad/rfc_trailing_after_string_url_bad known_bad/rfc_trailing_comment_quote_bad known_good/rfc_trailing_comment_quote_good
+trail_instring: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_trailing_after_escaped_quote_bad known_bad/rfc_trailing_after_string_url_bad
+literal_nocite: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_string_literal_without_cite_good
+literal_always_check: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_string_literal_quote_not_checked
+odd_off: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_odd_quote_marks_not_checked
+odd_literal: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_good/rfc_code_quote_char_good
+odd_even: KILLED (=== fixtures: 73 passed, 52 failed, 0 skipped ===) known_bad/rfc_dash_not_joined_bad known_bad/rfc_document_carries_over known_bad/rfc_hyphen_before_digit_not_joined_bad known_bad/rfc_mixed_sentence_not_checked known_bad/rfc_new_beside_old_bad known_bad/rfc_odd_quote_marks_not_checked known_bad/rfc_order_bad_first_quote known_bad/rfc_order_bad_last_quote known_bad/rfc_order_quotes_bad_first known_bad/rfc_order_quotes_bad_second known_bad/rfc_quote_cite_after_break known_bad/rfc_quote_four_words known_bad/rfc_quote_in_later_section known_bad/rfc_quote_in_other_section known_bad/rfc_quote_not_in_file known_bad/rfc_quote_not_in_file_pinned known_bad/rfc_quote_ok_pinned known_bad/rfc_quote_over_sentence_break known_bad/rfc_quote_window_sentences known_bad/rfc_result_counts_not_checked known_bad/rfc_same_quote_new_sentence known_bad/rfc_section_nesting known_bad/rfc_section_without_document known_bad/rfc_section_without_document_bad known_bad/rfc_trailing_after_escaped_quote_bad known_bad/rfc_trailing_after_string_url_bad known_bad/rfc_trailing_comment_quote_bad known_good/rfc_body_lines_like_furniture known_good/rfc_cite_forms_good known_good/rfc_cites_ok known_good/rfc_claim_word_only_in_heading known_good/rfc_clause_after_stops known_good/rfc_clause_before_stops known_good/rfc_clause_stops known_good/rfc_code_quote_char_good known_good/rfc_header_spaces_after_number known_good/rfc_header_tab_after_number known_good/rfc_heading_appendix known_good/rfc_heading_lines_not_headings known_good/rfc_heading_stray_capital known_good/rfc_heading_stray_lowercase known_good/rfc_hyphen_quote_good known_good/rfc_old_bad_moved known_good/rfc_page_break known_good/rfc_page_break_formfeed known_good/rfc_page_footer_trailing_space known_good/rfc_prose_wrapped_good known_good/rfc_quote_in_file_across_lines known_good/rfc_quote_over_sentence_break_true known_good/rfc_string_literal_without_cite_good known_good/rfc_trailing_comment_quote_good known_good/rfc_two_sections_one_quote
+note_other_off: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_cite_other_rfc_not_checked known_bad/rfc_other_document_carries_over
+exit_unchecked: KILLED (=== fixtures: 112 passed, 13 failed, 0 skipped ===) known_bad/rfc_cite_no_rfc_not_checked known_bad/rfc_cite_other_rfc_not_checked known_bad/rfc_closed_paren_not_checked known_bad/rfc_no_claim_words_not_checked known_bad/rfc_odd_marks_cite_not_covered_bad known_bad/rfc_odd_quote_marks_not_checked known_bad/rfc_other_document_carries_over known_bad/rfc_other_rfc_quote_not_covering_bad known_bad/rfc_quote_cite_after_break known_bad/rfc_rfc_without_section_not_checked known_bad/rfc_section_without_document known_bad/rfc_short_word_not_checked known_bad/rfc_string_literal_quote_not_checked
+count_unchecked: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_result_counts_not_checked
+prose_off: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_bad/rfc_prose_wrapped_bad known_good/rfc_prose_wrapped_good
+all_before_old: KILLED (=== fixtures: 123 passed, 2 failed, 0 skipped ===) known_good/rfc_header_spaces_after_number known_good/rfc_header_tab_after_number
+unnum_off2: KILLED (=== fixtures: 122 passed, 3 failed, 0 skipped ===) known_bad/rfc_unnumbered_heading_apostrophe_bad known_bad/rfc_unnumbered_heading_ends_section_bad known_bad/rfc_unnumbered_heading_hyphen_bad
+comment_escape: KILLED (=== fixtures: 124 passed, 1 failed, 0 skipped ===) known_bad/rfc_trailing_after_escaped_quote_bad
+comment_start_none: KILLED (=== fixtures: 121 passed, 4 failed, 0 skipped ===) known_bad/rfc_trailing_after_escaped_quote_bad known_bad/rfc_trailing_after_string_url_bad known_bad/rfc_trailing_comment_quote_bad known_good/rfc_trailing_comment_quote_good

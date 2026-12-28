@@ -1,0 +1,7 @@
+Request for Comments: 9846
+
+6.  Alerts
+
+   One of the legal alerts is sent with a list of 4 items on the
+   pages 3-
+   4 and the client- (and server) side of it.

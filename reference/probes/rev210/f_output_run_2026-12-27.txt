@@ -1,0 +1,154 @@
+== clean old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== clean new: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== plain old: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: quote "zebras are very very fatal" | FLAG: the quote is not in the cited section
+RESULT: 1 of 2 check(s) against RFC 9846 flagged.
+== plain new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: quote "zebras are very very fatal" | FLAG: the quote is not in the cited section
+RESULT: 1 of 2 check(s) against RFC 9846 flagged.
+== block old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== block new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 2: quote "zebras are very very fatal" | FLAG: the quote is not in the file
+RESULT: 1 of 2 check(s) against RFC 9846 flagged.
+== vstring old: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== vstring new: exit 1
+  [1] line 1: quote "zebras are very very fatal" | FLAG: the quote is not in the file
+RESULT: 1 of 1 check(s) against RFC 9846 flagged.
+== curly old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== curly new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: "RFC 9846 section 6.2 says “error alerts use the fatal key”." | not checked: not read: a quote mark other than "
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 1 not checked.
+== short old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== short new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: quote "never fatal" | not checked: under four words
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 1 not checked.
+== list old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 2 check(s) against RFC 9846, none flagged.
+== list new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [3] line 1: "RFC 9846 section 6.2 says error alerts are fatal, see section 6.2 and 9.9." | not checked: not read: section number 9.9
+RESULT: 0 of 3 check(s) against RFC 9846 flagged, 1 not checked.
+== slash old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 2 check(s) against RFC 9846, none flagged.
+== slash new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [3] line 1: "RFC 9846 section 6.2 says error alerts are fatal, see sections 6.2/9.9." | not checked: not read: section number 9.9
+RESULT: 0 of 3 check(s) against RFC 9846 flagged, 1 not checked.
+== commas old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 2 check(s) against RFC 9846, none flagged.
+== commas new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [3] line 1: "RFC 9846 section 6.2 says error alerts are fatal, see section 6.2, 9.9 and 8.8." | not checked: not read: section number 9.9
+  [4] line 1: "RFC 9846 section 6.2 says error alerts are fatal, see section 6.2, 9.9 and 8.8." | not checked: not read: section number 8.8
+RESULT: 0 of 4 check(s) against RFC 9846 flagged, 2 not checked.
+== plural old: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== plural new: exit 1
+  [1] line 1: "RFCs 9846 and 5246 define it." | not checked: not read: RFC number 9846
+  [2] line 1: "RFCs 9846 and 5246 define it." | not checked: not read: RFC number 5246
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 2 not checked.
+== two old: exit 0
+  [1] line 1: RFC 9846 §6.1 | ok (heading found; the quote in the sentence is checked)
+  [2] line 1: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+  [3] line 1: quote "The closure alerts are used to indicate" | ok (words found; the claim itself is read by a human)
+RESULT: 3 check(s) against RFC 9846, none flagged.
+== two new: exit 1
+  [1] line 1: RFC 9846 §6.1 | ok (heading found; see the line of the quote)
+  [2] line 1: RFC 9846 §6.2 | not checked: the quote is not in this section
+  [3] line 1: quote "The closure alerts are used to indicate" | not checked: the quote is not in §6.2
+RESULT: 0 of 3 check(s) against RFC 9846 flagged, 2 not checked.
+== carried old: exit 0
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+RESULT: 2 check(s) against RFC 9846, none flagged.
+== carried new: exit 0
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [2] line 1: RFC 9846 §6.2 | ok (heading found; see the line of the quote)
+  [3] line 1: quote "Error alerts are fatal and" | ok (words found; the claim itself is read by a human)
+RESULT: 3 check(s) against RFC 9846, none flagged.
+== apostrophe old: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== apostrophe new: exit 1
+  [1] line 1: "the text says ‘a peer’s key must be ten always’ here." | not checked: not read: a quote mark other than "
+RESULT: 0 of 1 check(s) against RFC 9846 flagged, 1 not checked.
+== middle old: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== middle new: exit 1
+  [1] line 1: "It says “One is here." | not checked: not read: a quote mark other than "
+  [2] line 1: "Three is here” today." | not checked: not read: a quote mark other than "
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 2 not checked.
+== other old: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+  [2] line 4: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+  [3] line 4: quote "Error alerts are fatal and" | ok (words found; the claim itself is read by a human)
+RESULT: 3 check(s) against RFC 9846, none flagged.
+== other new: exit 1
+  [1] line 1: RFC 9846 §6.2 | not checked: no claim verb with a word of five letters beside the cite
+  [2] line 4: RFC 9846 §6.2 | ok (heading found; see the line of the quote)
+  [3] line 4: quote "Error alerts are fatal and" | ok (words found; the claim itself is read by a human)
+RESULT: 0 of 3 check(s) against RFC 9846 flagged, 1 not checked.
+== u2019 old: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== u2019 new: exit 0
+RESULT: 0 check(s) against RFC 9846, none flagged.
+== latin1 old: exit 1
+  [1] line 1: RFC 9846 §6.2 | not checked: no claim verb with a word of five letters beside the cite
+RESULT: 0 of 1 check(s) against RFC 9846 flagged, 1 not checked.
+== latin1 new: exit 1
+  [1] line 1: RFC 9846 §6.2 | not checked: no claim verb with a word of five letters beside the cite
+  [2] line 1: "caf� ���� RFC 9846 section 6.2 “key” ���." | not checked: not read: a quote mark other than "
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 2 not checked.
+== "and PSK 4.2.11 too" broad: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== "and PSK 4.2.11 too" new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: "RFC 9846 section 6.2 says error alerts are fatal and PSK 4.2.11 too." | not checked: not read: section number 4.2.11
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 1 not checked.
+== "in TLS, 7.1 too" broad: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== "in TLS, 7.1 too" new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: "RFC 9846 section 6.2 says error alerts are fatal in TLS, 7.1 too." | not checked: not read: section number 7.1
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 1 not checked.
+== "with TLS 1.3 and 7.1 too" broad: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== "with TLS 1.3 and 7.1 too" new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: "RFC 9846 section 6.2 says error alerts are fatal with TLS 1.3 and 7.1 too." | not checked: not read: section number 7.1
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 1 not checked.
+== "and HTTP 6.1 too" broad: exit 0
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+== "and HTTP 6.1 too" new: exit 1
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 1: "RFC 9846 section 6.2 says error alerts are fatal and HTTP 6.1 too." | not checked: not read: section number 6.1
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 1 not checked.
+== backslash quotes reach the program: "/plugin"/detectors/x.v

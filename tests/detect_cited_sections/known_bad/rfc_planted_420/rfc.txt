@@ -1,0 +1,6 @@
+Request for Comments: 9846
+
+6.  Closure
+
+   closure alerts end politely
+

@@ -1,0 +1,5 @@
+Internet Engineering Task Force
+
+6.  Alert Protocol
+
+   One of the legal alerts is sent here.

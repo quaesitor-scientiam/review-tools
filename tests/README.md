@@ -28,6 +28,7 @@ Control files inside a case (all optional):
 | `needs_git` | build a throwaway repo: `master` has an empty baseline commit, `feature` adds the case files (for detectors that call `git merge-base`/`diff`/`show`) |
 | `expect_rc` | override the expected exit code |
 | `expect_out` | pattern that some line of the output must match (known_bad) / that no line may match (known_good); for enumerate-and-verify tools that always exit 0. V's `regex.pcre` reads it, one line at a time; a POSIX class such as `[[:space:]]` fails the case, because that module reads it as no match |
+| `expect_stdout`, `expect_stderr` | the same as `expect_out`, read on the detector's stdout alone and its stderr alone |
 
 ## Running
 
