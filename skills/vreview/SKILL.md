@@ -910,10 +910,10 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists,
   one per comment sentence the diff adds or edits about the project's own code, quoted (rev 181),
   one per line `detect_cited_sections` lists, with the words copied from that section (rev 185),
-  plus one per citation it did not list, added by hand (rev 209),
+  plus one per citation it did not list, added by hand (rev 210),
   and each RFC the commit names run with `--rfc` on each changed file, with `--prose` on the
   commit message and PR body, one row per `FLAG:` or `not checked:` line with what was done
-  about it or the reason it needs nothing (rev 209),
+  about it or the reason it needs nothing (rev 210),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
   Since rev 197 also one row per sentence of the commit message and PR body about cause, coverage
@@ -925,28 +925,28 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       each list it is drawn from,
       that list's first entry planted, the test that fails> (or "no changed line picks one entry out
       of several")
-- [ ] Pinned numbers (Angle J, rev 209): <one row per constant, enum member or wire number the diff
+- [ ] Pinned numbers (Angle J, rev 210): <one row per constant, enum member or wire number the diff
       adds or changes: the number and the section and words of the specification that give it, the
       test line that writes that literal, the planted change of the value, the test that fails>
       (or "the diff adds no such value"). `vprobe mutate` does not change enum values: plant by hand
-- [ ] Order claims (Angle J, rev 209): <one row per claim that a check runs before another, in the
+- [ ] Order claims (Angle J, rev 210): <one row per claim that a check runs before another, in the
       brief, the commit message, a comment or a test name: the whole input that holds every fault,
       the planted order, the test that fails and the words of its failure message>
       (or "no order claim")
-- [ ] Order pairs (Angle D, rev 209): <one row per pair of checks that can both fire, a check in
+- [ ] Order pairs (Angle D, rev 210): <one row per pair of checks that can both fire, a check in
       another function of the same path included: the input that carries both triggers, the code or
       alert on base and on head, whether the commit message lists the pair> (or "no check moves")
-- [ ] Error exits (Angle J, rev 209): <the search over the new lines for `!`, `return error` and
+- [ ] Error exits (Angle J, rev 210): <the search over the new lines for `!`, `return error` and
       `or {` with its count, then one row per exit: the test line that reads its code, the planted
       other code, the test that fails> (or "the diff adds no error exit")
-- [ ] Value classes (Angle J, rev 209): <per guard on a field of a message, header or record: the
+- [ ] Value classes (Angle J, rev 210): <per guard on a field of a message, header or record: the
       first, a middle and the last value of the field with the row that runs each, the mutant that
       narrows the guard to the sample, the test that fails> (or "no changed guard on a field")
-- [ ] Lookups by id (Angle J, rev 209): <one row per lookup of the code under review that finds a
+- [ ] Lookups by id (Angle J, rev 210): <one row per lookup of the code under review that finds a
       thing by a number, a name or a key (a section, a header, a map key): the two ids where one
       is only the start of the other, the test line that runs the pair, the planted mutant that
       makes the equality a prefix or a contains test, the test that fails> (or "no lookup by id")
-- [ ] Equivalent mutants (Angle J, rev 209): <one row per survivor filed as equivalent, in the
+- [ ] Equivalent mutants (Angle J, rev 210): <one row per survivor filed as equivalent, in the
       survivors file or in the report: the input built to tell it from the original (for a set of
       characters or words, one input per member), the output of the original and of the mutant on
       it, from a run, or the run that shows no input can tell them apart> (or "no survivor filed
@@ -2336,7 +2336,7 @@ For each touched file, after reading it in full:
   (enumerate-and-verify: lists every function with 2+ early-return single-
   field boolean checks, in source order, for an explicit both-true review).
 - **A check made to run after new parsing is crossed with the faults that parsing can report
-  (rev 209).** When the diff makes an existing refusal run after a step that can also refuse
+  (rev 210).** When the diff makes an existing refusal run after a step that can also refuse
   (reading what follows it, a new check placed ahead of it), the outcome of the first refusal
   moves for every input that carries its trigger and a fault of the new step. Cross them: one row
   per pair, the old trigger with each fault of each step now ahead of it, run on base and on
@@ -2348,7 +2348,7 @@ For each touched file, after reading it in full:
   id and a repeated extension, a wrong extension length, a body cut off after the id, or a
   malformed version list now got a decode error. The brief and the pass crossed the new checks
   with each other, and no row crossed them with the old session id refusal.
-  **Order changes are listed per pair of checks that can both fire (rev 209).** A pair includes a
+  **Order changes are listed per pair of checks that can both fire (rev 210).** A pair includes a
   check in another function of the same path (the hello is read in one function, its cipher suites
   refused in another). List each pair with the code or alert of base and of head, in the commit
   message too. Missed on the same branch (found in the same session after adversarial round 2,
@@ -4189,7 +4189,7 @@ changes:
   suspicions the finders had set aside, confirmed by running them): `new` took ALPN names of 0 and
   256 bytes, and one PEM block with two certificates in it was loaded as one.
 - **Every text of the commit is searched for citations, and a permissive rule needs its
-  sentence (rev 209).** The citation search reads the commit message, the PR body and the
+  sentence (rev 210).** The citation search reads the commit message, the PR body and the
   comments of the test files as well as the source comments, and every document they name, not
   only the one the change implements (rev 150 made the message a doc and rev 185 made a citation
   a quote; this joins them). A sentence that says a document tells an actor to ignore, accept or
@@ -4201,7 +4201,7 @@ changes:
   length field and that names may be treated as opaque. The ledger of the pass held quoted rows
   for the sentences of the source comments that cite RFC 9846 and none for the test comment or
   the message.
-- **A cited section and a quoted sentence are run against the text of the RFC (rev 209).** For each
+- **A cited section and a quoted sentence are run against the text of the RFC (rev 210).** For each
   RFC the commit names, in any text of it, run this on every changed file (<rfc> is the text
   of the RFC, <base> the file before the change; the batch does not pass `--rfc`, so it is by hand):
   `v run "${CLAUDE_PLUGIN_ROOT}"/detectors/detect_cited_sections.v --rfc <rfc> <file> <base>`
@@ -4217,7 +4217,7 @@ changes:
   of 2 refuters): a test comment said RFC 9846 section 6.2 gives each alert a number; 6.2 has
   descriptions and the numbers are in the enum of section 6. Round 1 had one false citation too
   (RFC 6066 section 3), so the class came back in two rounds.
-- **A checker of another document is run on a real copy of it, one form at a time (rev 209).**
+- **A checker of another document is run on a real copy of it, one form at a time (rev 210).**
   Reading the checker and planting mutants finds what its author thought of; the document holds
   forms the author did not. List them from a copy of the document with a command, never from
   memory: the lines in column 0 that are no numbered heading, each line that ends in a hyphen,
@@ -4229,13 +4229,13 @@ changes:
   reading: write a file with sections 6.1 and 6.10, cite one, and run it. A checker that reads the
   words next to a cite gets one false word in each place a claim can stand: before the cite, after
   it, past a bracket or a comma, after `and`, in a heading only, after a `!`. A false word that
-  prints ok is a finding. Missed on review-tools rev 209 (two blind passes of rev 209,
+  prints ok is a finding. Missed on review-tools rev 210 (two blind passes of rev 210,
   2026-12-23, 8 and 9 of 14 caught): the first named the skipped cites but not a quote broken at
   a hyphen, an unnumbered heading that ends no section, a message read without `--prose`, a
   prefix section number or a file with no name line. The second missed the prefix number again
   (read, not run), a claim word only in a heading and `!`, and passed `RFC 9846 section 6.2
   (Error Alerts) says zebras are fatal.` and `zebra alerts are in RFC 9846 section 6.2 and fatal.`
-- **A sentence that says all, every, each or never is checked against every row (rev 209).** In a
+- **A sentence that says all, every, each or never is checked against every row (rev 210).** In a
   comment on a table of test rows, a list of cases or a set of branches, the claim is read against
   each member, and the ledger row says which were read. Missed on vlang/v
   branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, confirmed by 1 of 2
@@ -4378,7 +4378,7 @@ changes:
   **Artifact: comment ledger.** One row per line the detector lists, per comment sentence the
   diff adds or edits about the project's own code (rev 181), per line `detect_cited_sections`
   lists and per citation it missed
-  (rev 209), per `FLAG:` or `not checked:` line of its `--rfc` runs (rev 209), and per comment line
+  (rev 210), per `FLAG:` or `not checked:` line of its `--rfc` runs (rev 210), and per comment line
   a rerun's fix adds: `file:line — claim — program and consumers run — code it describes and
   whether it matches — result`.
 
@@ -5094,7 +5094,7 @@ adds or changes:
   property makes the test pass trivially. vlang/v#31799 round 2: compact-mode
   coverage depended on `starts_with('math')` in the compact-naming rule; the
   test now asserts `__vf_function_mathgeom__Pair_sum(i64 ` in each mode.
-- **A test pins a number from the specification (rev 209).** An expected value that the test
+- **A test pins a number from the specification (rev 210).** An expected value that the test
   computes with the function or constant under test holds for every value that constant takes.
   For each constant, enum member or wire number the diff adds, plant a change of its value; a
   survivor needs a row that writes the number from the specification. Missed on vlang/v branch
@@ -5103,19 +5103,19 @@ adds or changes:
   was built from the name of the alert. No mutant of the pass changed that value.
   `vprobe mutate` does not change an enum value, so plant it by hand. The pass writes a Pinned
   numbers row for each, with the words of the specification that give the number.
-- **An added error exit has a test that reads its code (rev 209).** For each added error exit
+- **An added error exit has a test that reads its code (rev 210).** For each added error exit
   (a propagating !, an or block that returns an error), plant a different code on it and read
   that a test fails on the code, not only on is-an-error. Missed on vlang/v branch
   claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): replacing the
   propagated parse error of the version list by a version alert left both test files green,
   because no row sent a broken version list and asserted its code.
   Count the exits from the source (a search over the new lines for `!`, `return error` and `or {`),
-  one row each (rev 209). Missed again on the same branch (round 2, 2026-12-23, confirmed by 2 of 2
+  one row each (rev 210). Missed again on the same branch (round 2, 2026-12-23, confirmed by 2 of 2
   refuters): three exits of the fixed part (cipher suites length, cut off after the session id,
   missing extensions length) were each swapped for a version alert and the tests passed, since the
   rows of the fixed part read `err.msg()` and none read `err.code()`. The Error exits row of the
   Artifacts block holds the count.
-- **A kill counts for the reason the test names (rev 209).** Hard rule 5 says a kill belongs to
+- **A kill counts for the reason the test names (rev 210).** Hard rule 5 says a kill belongs to
   the test written for that line; read the failure message of the killing test as well. An order
   test that fails because its fixture is cut short (a body ending after a length byte, so a
   truncation error comes first) kills the planted order for an incidental reason and pins
@@ -5126,7 +5126,7 @@ adds or changes:
   an offer of TLS 1.3 and a session id.
   The pass writes an Order claims row for each order claim, with the failure message of the
   test that kills the planted order. A pass that does not read that message has not run it.
-- **A guard on a field is pinned by rows for each class of its values (rev 209).** A guard that
+- **A guard on a field is pinned by rows for each class of its values (rev 210).** A guard that
   reads one value of a field (a type byte, a length, a count) also decides the outcome for every
   other value, so one sample row pins one point. Write rows at the first, a middle and the last
   value of the field (types 1, a middle one and 255; lengths 1, a middle one and the maximum a
@@ -5137,27 +5137,27 @@ adds or changes:
   used type 1, so a mutant `name_type != 1` survived; every session id row had one id of one
   byte, so `session_id_len == 1` survived, and a client sends 32. The Value classes row of the
   Artifacts block holds the rows.
-- **A mutant is equivalent when a run says so, not a reading (rev 209).** A survivor that is
+- **A mutant is equivalent when a run says so, not a reading (rev 210).** A survivor that is
   filed as equivalent gets an Equivalent mutants row: the input built to tell it from the
   original, one per member when the code tests a set (`.`, `?` and `!` as sentence ends; a
   header with spaces and with a tab after the number), and the output of both builds; where
   `vprobe` asks its dispositions file to quote code for an equivalent row, quote it there too. A
-  row that differs is a missing test. Missed on review-tools rev 209 (blind passes 3 and 4,
+  row that differs is a missing test. Missed on review-tools rev 210 (blind passes 3 and 4,
   2026-12-23 and 12-24): both left `!` as a sentence end unnamed, and pass 4 judged the three
   sentence-end mutants "equivalent by reading" when no fixture of the 88 holds a `!`; both named
   the name line but not the text after the number. The bullet on a
   checker's skip lists these forms, and
   two passes in a row did not run them.
-- **A lookup by id is a row of the Artifacts block, with its prefix pair run (rev 209).** Code that
+- **A lookup by id is a row of the Artifacts block, with its prefix pair run (rev 210).** Code that
   finds a thing by a number, a name or a key (a section `6.1` beside `6.10`, a header, a map key)
   gets one Lookups by id row: the two ids where one starts the other, the test that runs them,
   and the mutant that turns the equality into a prefix or contains test with the test that
   fails. Running the pair and seeing the right answer is half a row: the other half is the test
-  that would notice the wrong one. Missed on review-tools rev 209 (blind passes 2 and 3
-  of rev 209, 2026-12-23): the first read the lookup as exact equality and ran nothing; the
+  that would notice the wrong one. Missed on review-tools rev 210 (blind passes 2 and 3
+  of rev 210, 2026-12-23): the first read the lookup as exact equality and ran nothing; the
   second ran 6.1 and 6.10, saw correct output and named no missing fixture. Two passes in a row
   missed it with the rule in a bullet, so the row is part of the Artifacts block.
-- **A checker's skip is printed, counted and not a pass; its fixtures pin each stop (rev 209).**
+- **A checker's skip is printed, counted and not a pass; its fixtures pin each stop (rev 210).**
   A detector or pass that cannot check a cite, a quote or a file prints that line with the
   reason, counts it in its result and does not exit 0. Its own fixtures hold a row for each
   character that ends a clause, each heading shape, each header form (spaces and a tab after the
@@ -5166,12 +5166,12 @@ adds or changes:
   word that stands only in a heading, a file with no name line, and each kind of skip; plant the
   mutant that removes each and read which fixture fails. A skip that exits 0 is a finding unless
   the checker documents that it leaves that out; an untested stop is a finding. Missed on
-  review-tools rev 209 (adversarial round 1, 2026-12-23, 14
+  review-tools rev 210 (adversarial round 1, 2026-12-23, 14
   confirmed: 13 by 3 of 3 refuters, one by 2 of 3): `--rfc` dropped a cite of another RFC, a cite
   with no RFC, and a quote in a trailing comment with "none flagged" and exit 0; the form
   `section 6.2: claim` read no words and printed ok; five stops and shapes had no fixture.
 - **What a checker's reader did not take is listed from the raw text, and a filter that
-  quiets a line is run on what it must still list (rev 209).** A printed skip covers only the
+  quiets a line is run on what it must still list (rev 210).** A printed skip covers only the
   inputs the reader saw. Count the same things a second way, on the text before any parsing (each
   number behind a section word, each quote mark), and list every one that no result row took.
   A comment or a string is found by the language's own scanner, not by the look of a line. A
@@ -5181,7 +5181,7 @@ adds or changes:
   base-copy key holds everything whose change has to bring the line back. A filter
   added to quiet a false line gets one run per way
   the quieted shape can be a real input, each of which must still be listed, and a command
-  written in a skill is run as written. Missed on review-tools rev 209 (/vreview at
+  written in a skill is run as written. Missed on review-tools rev 210 (/vreview at
   09d3c1b, 2026-12-24): a false quote in a bare line of a block comment, behind a V string that
   holds a double quote, or in curly marks, and the later numbers of `section 6.2 and 9.9`,
   exited 0; the first rule that quieted `TLS 1.3` also quieted `PSK 4.2.11`. The second look
@@ -7239,37 +7239,37 @@ field or form — smallest, largest, one beyond each — result per cell>
 <J: the check — state 1: test, state 2: test or GAP ; the value stored — test with a second one>
 <J: the list — the test whose result needs the second entry, or GAP — first-entry mutant>
 (per kind "none — why" where the diff has none)
-Pinned numbers (Angle J, rev 209):
+Pinned numbers (Angle J, rev 210):
 <file:line — the constant, enum member or wire number — the specification's number, with the
 section and its words — the test line that writes that literal — the planted change of the
 value — the test that fails, or SURVIVED (= finding)> (or "the diff adds no such value").
 Planted by hand where `vprobe mutate` does not change the kind of value.
 
-Order claims (Angle J, rev 209):
+Order claims (Angle J, rev 210):
 <the claim, quoted — the whole input holding every fault the claim crosses — the planted
 order — the test that fails and the words of its failure message; a fixture cut short or a
 failure for another reason is SURVIVED (= finding)> (or "no order claim in the brief, message,
 comments or test names")
 
-Order pairs (Angle D, rev 209):
+Order pairs (Angle D, rev 210):
 <the pair of checks, across functions too — the input holding both triggers — the code or alert
 on base and on head — listed in the commit message: yes, or NO (= finding)> (or "no check moves")
 
-Error exits (Angle J, rev 209):
+Error exits (Angle J, rev 210):
 <the search and its count — per exit: file:line — the test line that reads its code — the planted
 other code — the test that fails, or SURVIVED (= finding)> (or "the diff adds no error exit")
 
-Value classes (Angle J, rev 209):
+Value classes (Angle J, rev 210):
 <file:line of the guard — the field — rows at its first, a middle and its last value — the mutant
 that narrows the guard to the sample — the test that fails, or SURVIVED (= finding)> (or "no
 changed guard on a field")
 
-Lookups by id (Angle J, rev 209):
+Lookups by id (Angle J, rev 210):
 <file:line of the lookup — the two ids, one the start of the other — the test line that runs the
 pair — the mutant that makes the equality a prefix or contains test — the test that fails, or
 SURVIVED (= finding); "correct by reading" is not a cell> (or "no lookup by id")
 
-Equivalent mutants (Angle J, rev 209):
+Equivalent mutants (Angle J, rev 210):
 <the mutant — the input that should tell it from the original — the output and exit of the
 original and of the mutant — DIFFERS (= not equivalent, a finding) or SAME on every input tried,
 with the inputs> (or "no survivor filed as equivalent"); "equivalent by reading" is not a cell
@@ -7319,11 +7319,11 @@ Comment ledger (Angle I, rev 101):
 found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
 <n>, rows: <n> (rev 185)
 <per RFC the commit names: the `--rfc` run on each changed file, each FLAG line and each quote
-not checked, with what was done about it (rev 209), and each `not checked:` line with the check
-by hand or the reason it needs none (rev 209); the same for the `--prose` run on the commit
-message and PR body; and each citation the runs did not list, added by hand (rev 209)>
+not checked, with what was done about it (rev 210), and each `not checked:` line with the check
+by hand or the reason it needs none (rev 210); the same for the `--prose` run on the commit
+message and PR body; and each citation the runs did not list, added by hand (rev 210)>
 <per sentence that says all, every, each or never: the members read and the one that differs
-(rev 209)>
+(rev 210)>
 (or "the diff adds or edits no comment")
 <commit message and PR body — each sentence about cause, coverage or a count, quoted — the
 command and what it listed; a cause: the differences between the readers and the captured state

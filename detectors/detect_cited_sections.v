@@ -24,7 +24,7 @@
 //
 // Usage: detect_cited_sections [--rfc <rfc_text_file>] [--prose] <file> [base_copy_or_empty]
 // Exit: 1 = at least one citation listed; 0 = none; 2 = usage error.
-// With `--rfc` (rev 209) the new sentences are checked against that RFC text, and exit 1 means a
+// With `--rfc` (rev 210) the new sentences are checked against that RFC text, and exit 1 means a
 // check flagged or something was not checked (a citation, a quote, text that was not read, or
 // the comments of a file with no reader); see the `--rfc mode` block below.
 module main
@@ -224,7 +224,7 @@ const section_words = ['sections', 'section', 'sec.', 'appendix']
 
 // sections_at reads the sections named at `at`: `§4.2`, `§§4.1 and 4.2`, `section 4.2`. The list is
 // empty when the sign or the word stands there without a number. The byte of each number is given
-// with it (rev 209).
+// with it (rev 210).
 fn sections_at(text string, lower string, at int) ?([]string, []int, int) {
 	sign := '§'
 	if stands_at(text, at, sign) {
@@ -835,7 +835,7 @@ fn unread_of(units []Unit) []Unread {
 	return out
 }
 
-// ---- --rfc mode (rev 209) --------------------------------------------------------------------
+// ---- --rfc mode (rev 210) --------------------------------------------------------------------
 // With `--rfc <file>` the new sentences are also checked against the text of one RFC. This is a
 // partial first pass. It misses citations, quotes and claim words, so exit 0 does not show that a
 // text is right: read each cite against its section.
@@ -1418,7 +1418,7 @@ fn rfc_verdicts(r Rfc, units []Unit, old map[string]bool) []Verdict {
 			out << check_row(r, row, by_unit[row.unit].filter(it.covers(r, row)).map(it.quote))
 			continue
 		}
-		// No check reaches this citation: say so, with the reason (rev 209, round 1).
+		// No check reaches this citation: say so, with the reason (rev 210, round 1).
 		reason := if c.document != '' && c.document != r.name {
 			'cites ${c.document}, the file is ${r.name}'
 		} else if c.document == '' {

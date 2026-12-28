@@ -130,12 +130,18 @@ struct Case {
 	// GRAPHIFY_REPO_ROOT is the whole disk (`S:\` or `/`), so the paths in the selector and in
 	// the answer are the case folder's path from the disk root plus `/a.v`, `/b.v`.
 	disk_root bool
-	rc        int // the detector's expected exit code
-	ran       bool = true // the stub must have run, as `explain a.v:9 --graph <graph>`
-	has       []string
-	hasnt     []string
-	order     []string // these appear in the output in this order
-	once      []string // these appear in the output exactly once
+	no_graph  bool // GRAPHIFY_GRAPH is empty
+	// GRAPHIFY_EXE names a file that does not exist
+	missing_exe bool
+	// the working folder is removed and GRAPHIFY_REPO_ROOT is unset, so there is no root; not on
+	// Windows, which cannot remove a process's working folder
+	gone_cwd bool
+	rc       int // the detector's expected exit code
+	ran      bool = true // the stub must have run, as `explain a.v:9 --graph <graph>`
+	has      []string
+	hasnt    []string
+	order    []string // these appear in the output in this order
+	once     []string // these appear in the output exactly once
 }
 
 fn main() {
@@ -174,6 +180,10 @@ fn main() {
 	os.write_file(os.join_path(root, 'w.v'), b_v.replace('\n', '\r\n'))!
 	os.write_file(os.join_path(root, 'x.v'), e_v.replace('\n', '\r\n'))!
 	os.write_file(os.join_path(root, '+p.v'), b_v)!
+	for sub in ['foo (copy)', 'p, q'] {
+		os.mkdir_all(os.join_path(root, sub))!
+		os.write_file(os.join_path(root, sub, 'x.v'), b_v)!
+	}
 	elsewhere := os.join_path(work, 'elsewhere')
 	os.mkdir_all(elsewhere)!
 	graph := os.join_path(work, 'graph.json')
@@ -414,14 +424,146 @@ fn main() {
 			rc:     1
 			once:   ['f.v:4: DISCARDED']
 		},
-		// Groups graphify does not print as a caller or a count: no line number after the
-		// colon, or a count with no `+`. None names a caller of e.v line 10 or cuts the list.
+		// Entries graphify does not print, before a good one: the line cannot be read, so the
+		// graph is not used for the function (and the good entry is not trusted either).
 		Case{
-			name:   'not_callers'
-			answer: 'fn make_holder  (a.v:9)\ncalled by     : x (e.v:) at line 10, x (e.v:-1) at line 10, x (e.v:x) at line 10, x (13 more), discard_it (b.v:3) at line 4\n'
+			name:   'entry_without_line_number'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : x (e.v:) at line 10, discard_it (b.v:3) at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:', 'e.v:10:']
+		},
+		Case{
+			name:   'entry_with_negative_line'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : x (e.v:-1) at line 10, discard_it (b.v:3) at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:', 'e.v:10:']
+		},
+		Case{
+			name:   'entry_without_parentheses'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it b.v:3 at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:']
+		},
+		// graph_ops.v `label` prints a caller it cannot find as its bare id. After a good entry
+		// the id is an entry that cannot be read; before one, it reads as part of that entry's
+		// name, and the good entry's file is still scanned.
+		Case{
+			name:   'bare_id_after_entry'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4, vlib.gone.caller\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:']
+		},
+		Case{
+			name:   'bare_id_before_entry'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : vlib.gone.caller, discard_it (b.v:3) at line 4\n'
 			rc:     1
 			has:    ['b.v:4: DISCARDED', '1 caller file(s)']
-			hasnt:  ['e.v', 'more not scanned']
+		},
+		Case{
+			name:   'count_without_plus'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4 (13 more)\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:', 'more not scanned']
+		},
+		Case{
+			name:   'path_with_unbalanced_parenthesis'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (d:1)x/b.v:3) at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:']
+		},
+		// Paths with `(`, `)` and `, `, first, in the middle and last; a build tag with nested
+		// parentheses; a cut count after a build tag.
+		Case{
+			name:   'path_with_parentheses'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (foo (copy)/x.v:3) at line 4\n'
+			rc:     1
+			has:    ['foo (copy)/x.v:4: DISCARDED', '1 caller file(s)']
+		},
+		Case{
+			name:   'paths_with_parentheses_and_comma_in_the_middle'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4, discard_it (foo (copy)/x.v:3) at line 4, discard_it (p, q/x.v:3) [inferred] at line 4 [\$if (a || b) && !(c || d)], keep_it (d.v:3) at line 4\n'
+			rc:     1
+			order:  ['b.v:4: DISCARDED', 'd.v:4: DISCARDED', 'foo (copy)/x.v:4: DISCARDED',
+				'p, q/x.v:4: DISCARDED']
+			has:    ['4 caller file(s)']
+		},
+		Case{
+			name:   'cut_after_build_tag'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4 [\$if (a || b)] … (+2 more)\n'
+			rc:     1
+			has:    ['b.v:4: DISCARDED', 'graphify listed only some callers: 2 more not scanned']
+		},
+		// More shapes graphify does not print: a path with an unclosed `(` or nothing before
+		// `:line)`, a build tag before the lines, no number before the next entry, a cut count
+		// with no ` more)` or no number. A `:digits` that no `)` follows is part of the path.
+		Case{
+			name:   'path_with_unclosed_parenthesis'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (a(b.v:3) at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['not on disk']
+		},
+		Case{
+			name:   'entry_with_empty_path'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : x (:3) at line 4, discard_it (b.v:3) at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['not on disk', 'b.v:4:']
+		},
+		Case{
+			name:   'build_tag_before_lines'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) [\$if a] at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:']
+		},
+		Case{
+			name:   'no_number_before_next_entry'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line , discard_it (b.v:3) at line 4\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'no number after `at line`']
+			hasnt:  ['b.v:4:', 'e.v:10:']
+		},
+		Case{
+			name:   'cut_count_without_more'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4 … (+12345678\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:', 'more not scanned']
+		},
+		Case{
+			name:   'cut_count_not_a_number'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : discard_it (b.v:3) at line 4 … (+x more)\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['b.v:4:']
+		},
+		Case{
+			name:   'path_with_colon_and_digit'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : x (d:1x/b.v:3) at line 4, discard_it (b.v:3) at line 4\n'
+			rc:     1
+			has:    ['d:1x/b.v: not on disk', 'b.v:4: DISCARDED', '1 caller file(s)']
+		},
+		// A `called by` line with no entry lists no caller file.
+		Case{
+			name:   'empty_called_by'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : \n'
+			rc:     0
+			has:    ['0 caller file(s)']
+			hasnt:  ['cannot read']
+		},
+		// A caller file graphify lists that is not on disk is named, and the others are scanned.
+		Case{
+			name:   'caller_file_not_on_disk'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : gone (nope.v:3) at line 4, discard_it (b.v:3) at line 4\n'
+			rc:     1
+			has:    ['nope.v: not on disk; not scanned', 'b.v:4: DISCARDED', '1 caller file(s)']
 		},
 		// The `.free()` is looked for in the caller's own file: e.v frees the key, l.v does not.
 		Case{
@@ -437,19 +579,28 @@ fn main() {
 			name:   'letter_after_line_number'
 			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4z, 10\n'
 			rc:     0
-			hasnt:  ['e.v:10', 'scanning the file by name']
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['e.v:4:', 'e.v:10:']
 		},
 		Case{
 			name:   'number_after_other_text'
 			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line 4zz10\n'
 			rc:     0
-			hasnt:  ['e.v:10', 'scanning the file by name']
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['e.v:4:', 'e.v:10:']
 		},
 		Case{
 			name:   'no_number_after_at_line'
 			answer: 'fn make_holder  (a.v:9)\ncalled by     : keep (e.v:3) at line x\n'
+			rc:     0
+			has:    ['graphify: not used for make_holder', 'cannot read']
+			hasnt:  ['e.v:4:', 'e.v:10:']
+		},
+		Case{
+			name:   'line_numbers_then_next_entry'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : k (f.v:13) at lines 14, 15, discard_it (b.v:3) at line 4\n'
 			rc:     1
-			has:    ['e.v:10: DISCARDED', 'e.v: graphify gives no call-site line']
+			has:    ['f.v:14: DISCARDED', 'f.v:15: DISCARDED', 'b.v:4: DISCARDED', '2 caller file(s)']
 		},
 		// A caller file whose name starts with `+` is a caller, not the `(+N more)` count.
 		Case{
@@ -489,6 +640,31 @@ fn main() {
 			has:    ['b.v:4: DISCARDED']
 			hasnt:  ['more not scanned']
 		},
+		// No graph, no graphify program or no root: graphify is not asked, and a.v is scanned alone.
+		Case{
+			name:     'no_graph'
+			answer:   ours
+			no_graph: true
+			rc:       0
+			ran:      false
+			hasnt:    ['(graphify', 'b.v']
+		},
+		Case{
+			name:        'exe_not_on_disk'
+			answer:      ours
+			missing_exe: true
+			rc:          0
+			ran:         false
+			hasnt:       ['(graphify', 'b.v']
+		},
+		Case{
+			name:     'no_root'
+			answer:   ours
+			gone_cwd: true
+			rc:       0
+			ran:      false
+			hasnt:    ['(graphify', 'b.v']
+		},
 		Case{
 			name:    'outside_root'
 			answer:  ours
@@ -517,8 +693,13 @@ fn main() {
 		os.write_file(os.join_path(data, 'graphify_code'), c.code.str())!
 		os.write_file(os.join_path(data, 'graphify_err'), c.err)!
 		os.setenv('LEAK_DATA', data, true)
-		os.setenv('GRAPHIFY_EXE', stub, true)
-		os.setenv('GRAPHIFY_GRAPH', graph, true)
+		os.setenv('GRAPHIFY_EXE', if c.missing_exe { stub + '_missing' } else { stub }, true)
+		os.setenv('GRAPHIFY_GRAPH', if c.no_graph { '' } else { graph }, true)
+		if c.gone_cwd && os.user_os() == 'windows' {
+			println('skip ${c.name}: not on Windows')
+			skipped++
+			continue
+		}
 		if c.upper_root && os.user_os() != 'windows' {
 			println('skip ${c.name}: Windows only')
 			skipped++
@@ -535,9 +716,17 @@ fn main() {
 		} else {
 			root
 		}
-		os.setenv('GRAPHIFY_REPO_ROOT', given_root, true)
-		os.chdir(root)!
-		arg := if c.absolute { os.join_path(root, 'a.v') } else { 'a.v' }
+		if c.gone_cwd {
+			os.unsetenv('GRAPHIFY_REPO_ROOT')
+			gone := os.join_path(work, 'gone_${c.name}')
+			os.mkdir_all(gone)!
+			os.chdir(gone)!
+			os.rmdir(gone)!
+		} else {
+			os.setenv('GRAPHIFY_REPO_ROOT', given_root, true)
+			os.chdir(root)!
+		}
+		arg := if c.absolute || c.gone_cwd { os.join_path(root, 'a.v') } else { 'a.v' }
 		res := os.exec([detector, arg])
 		ran_file := os.join_path(data, 'graphify_ran')
 		ran := os.read_file(ran_file) or { '' }
