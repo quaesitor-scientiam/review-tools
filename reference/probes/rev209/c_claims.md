@@ -1,7 +1,7 @@
 # rev 209 claims
 
 `c_run.vsh` lists, from a text of an RFC, the forms the rev 209 detector (commit `a25934e`) did not
-handle, and runs the detector of that commit and the current one on four fixtures (macOS arm64).
+handle, and runs the detector of that commit and of commit `d0c8d43` on four fixtures (macOS arm64).
 Output: `c_output_run.txt`. The blind pass itself is a subagent report and is not in this folder; its
 numbers (8 of 14 caught, one in part) are counted from that report by hand in the table of the
 corpus rows and the page: caught are the cites of another RFC and with no RFC, the quote in a
@@ -21,10 +21,10 @@ heading (`Author's Address`), a message in a file that does not end in `.md` rea
 | `zebra alerts are in RFC 9846 section 6.2 and fatal.` printed ok on rev 209 (corpus, rule) | yes | `c_output_claims_2026-12-27.txt`: `rev 209: exit 0 ... ok`, `now: exit 1 ... FLAG ... zebra` |
 | `nature` passed on `signatures` on rev 209 (page, corpus) | yes | `c_output_claims_2026-12-27.txt`, the `defines nature` line: `rev 209: exit 0`, `now: exit 1` |
 
-`c_claims.vsh` builds the detector of commit `2115557` from `git show` and the working tree's detector,
+`c_claims.vsh` builds the detector of commit `2115557` from `git show` and that of commit `d0c8d43`,
 then runs both on five one-line comments (macOS arm64). Controls: `lists the error alerts` exits 0 on
 both and `lists the zebra alerts` exits 1 on both.
 
 These files, prefixed `c_`, were first in `reference/probes/rev197`; the branch's revs are folded into
 one. The recorded output files were not edited, so they keep the old numbers and paths: the rows
-above that name `rev 209:` are read in `c_output_claims_2026-12-27.txt`, run with this tree.
+above that name `rev 209:` are read in `c_output_claims_2026-12-27.txt`, run with the detector of commit `d0c8d43`.

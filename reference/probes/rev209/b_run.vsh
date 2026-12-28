@@ -14,6 +14,9 @@
 // controls: known-pass = the fixture `rfc_cite_forms_good` (every form of a cite with true words)
 // exits 0 on both detectors; known-fail = `rfc_colon_form_bad` exits 0 on the old and 1 on the new.
 //
+// Since 2026-12-27 the detector under test is built from commit d0c8d43, not from the checkout,
+// so a later change of the detector leaves the recorded run true.
+//
 // Usage: v run b_run.vsh [--old-commit a25934e] [--out <folder>]
 import os
 import flag
@@ -59,7 +62,13 @@ fn main() {
 		exit(2)
 	}
 	root := os.dir(os.dir(os.dir(os.dir(@FILE))))
-	new_src := os.join_path(root, 'detectors', 'detect_cited_sections.v')
+	new_text := os.exec(['git', '-C', root, 'show', 'd0c8d43:detectors/detect_cited_sections.v'])
+	if new_text.exit_code != 0 {
+		eprintln('git show failed: ${new_text.output}')
+		exit(2)
+	}
+	new_src := os.join_path(out_dir, 'new_detect_cited_sections.v')
+	os.write_file(new_src, new_text.output)!
 	old_text := os.exec(['git', '-C', root, 'show', '${old_commit}:detectors/detect_cited_sections.v'])
 	if old_text.exit_code != 0 {
 		eprintln('git show failed: ${old_text.output}')

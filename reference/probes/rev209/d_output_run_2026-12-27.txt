@@ -9,4 +9,4 @@
   [1] line 1: RFC 9846 §6.1 | FLAG: no heading 6.1 in the file
   [2] line 1: "RFC 9846 section 6.1 and 6.2 closure." | not checked: not read: section number 6.2
 fixtures named for a prefix at a25934e: 0 []
-fixtures named for a prefix at HEAD: 1 ['rfc_prefix_number_bad']
+fixtures named for a prefix at d0c8d43: 1 ['rfc_prefix_number_bad']

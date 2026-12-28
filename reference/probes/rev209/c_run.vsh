@@ -14,6 +14,9 @@
 // 0 on both detectors; known-fail = the old detector exits 1 on `rfc_hyphen_quote_good`, which is
 // a known_good fixture, so the row shows the old build failing where the current one passes.
 //
+// Since 2026-12-27 the detector under test is built from commit d0c8d43, not from the checkout,
+// so a later change of the detector leaves the recorded run true.
+//
 // Usage: v run c_run.vsh [--rfc <rfc text>] [--old-commit a25934e] [--out <folder>]
 import os
 import flag
@@ -99,7 +102,13 @@ fn main() {
 	census('sample', census_sample)
 	census('RFC 9846', os.read_file(rfc_path)!)
 	root := os.dir(os.dir(os.dir(os.dir(@FILE))))
-	new_src := os.join_path(root, 'detectors', 'detect_cited_sections.v')
+	new_text := os.exec(['git', '-C', root, 'show', 'd0c8d43:detectors/detect_cited_sections.v'])
+	if new_text.exit_code != 0 {
+		eprintln('git show failed: ${new_text.output}')
+		exit(2)
+	}
+	new_src := os.join_path(out_dir, 'new_detect_cited_sections.v')
+	os.write_file(new_src, new_text.output)!
 	old_text := os.exec(['git', '-C', root, 'show', '${old_commit}:detectors/detect_cited_sections.v'])
 	if old_text.exit_code != 0 {
 		eprintln('git show failed: ${old_text.output}')

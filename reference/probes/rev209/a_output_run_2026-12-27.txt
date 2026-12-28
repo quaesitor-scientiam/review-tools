@@ -1,22 +1,30 @@
 comment lines replaced in the corrected copy: 1
 --- head (committed): exit 1, FLAG lines: 1
-=== cited section detector: /private/tmp/claude-501/s/014385014244/scratchpad/p9/re/a2/rev209_head.v ===
+=== cited section detector: /tmp/rev209_head.v ===
   [1] line 876: RFC 9001 §8.4 | not checked: cites RFC 9001, the file is RFC 9846
   [2] line 1415: RFC 9846, no section named | not checked: no section named
   [3] line 1654: RFC 6066 §3 | not checked: cites RFC 6066, the file is RFC 9846
   [4] line 1672: RFC 9846 §6.2 | FLAG: the section has not the word(s) number of the claim; read it
   [5] line 1673: RFC 9001 §4.8 | not checked: cites RFC 9001, the file is RFC 9846
 RESULT: 1 of 5 check(s) against RFC 9846 flagged, 4 not checked.
---- corrected: exit 1, FLAG lines: 0
-=== cited section detector: /private/tmp/claude-501/s/014385014244/scratchpad/p9/re/a2/rev209_fixed.v ===
+--- reworded: exit 1, FLAG lines: 0
+=== cited section detector: /tmp/rev209_fixed.v ===
   [1] line 876: RFC 9001 §8.4 | not checked: cites RFC 9001, the file is RFC 9846
   [2] line 1415: RFC 9846, no section named | not checked: no section named
   [3] line 1654: RFC 6066 §3 | not checked: cites RFC 6066, the file is RFC 9846
   [4] line 1672: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
   [5] line 1673: RFC 9001 §4.8 | not checked: cites RFC 9001, the file is RFC 9846
 RESULT: 0 of 5 check(s) against RFC 9846 flagged, 4 not checked.
+--- vlang 15b2494ab7: exit 1, FLAG lines: 1
+=== cited section detector: /tmp/rev209_vlang.v ===
+  [1] line 876: RFC 9001 §8.4 | not checked: cites RFC 9001, the file is RFC 9846
+  [2] line 1415: RFC 9846, no section named | not checked: no section named
+  [3] line 1654: RFC 6066 §3 | not checked: cites RFC 6066, the file is RFC 9846
+  [4] line 1672: RFC 9846 §6 | FLAG: the section has not the word(s) number of the claim; read it
+  [5] line 1673: RFC 9001 §4.8 | not checked: cites RFC 9001, the file is RFC 9846
+RESULT: 1 of 5 check(s) against RFC 9846 flagged, 4 not checked.
 --- base alone: exit 1, FLAG lines: 0
-=== cited section detector: /private/tmp/claude-501/s/014385014244/scratchpad/p9/re/a2/rev209_base.v ===
+=== cited section detector: /tmp/rev209_base.v ===
   [1] line 14: RFC 8446, no section named | not checked: cites RFC 8446, the file is RFC 9846
   [2] line 431: RFC 8446 §4.1.4 | not checked: cites RFC 8446, the file is RFC 9846
   [3] line 554: RFC 8448, no section named | not checked: cites RFC 8448, the file is RFC 9846

@@ -1,6 +1,6 @@
 # rev 209 claims
 
-`f_run.vsh` builds the detector of commit `09d3c1b` (rev 209), the one in this checkout, and this one
+`f_run.vsh` builds the detector of commit `09d3c1b` (rev 209), that of commit `d0c8d43`, and this one
 with the first version rule put back, and runs them on small inputs (macOS arm64). Output:
 `f_output_run.txt`.
 

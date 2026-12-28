@@ -12,7 +12,7 @@ confirmed list of the adversarial round as the workflow returned it.
 
 | Claim (where) | Stands | Output line |
 | --- | --- | --- |
-| `RFC 9846 section 6.1: zebra quokka numbers.` printed ok on rev 209 and was flagged after the round (corpus, SKILL.md). The detector of this tree lists it `not checked`, for it has no claim verb, and flags `... numbers are.` | yes | `b_output_run.txt`, `rfc_colon_form_bad`: old exit 0 `ok (words found; ...)`, new exit 1 `FLAG`; `b_output_run_2026-12-27.txt`, the same case with `are` |
+| `RFC 9846 section 6.1: zebra quokka numbers.` printed ok on rev 209 and was flagged after the round (corpus, SKILL.md). The detector of commit `d0c8d43` lists it `not checked`, for it has no claim verb, and flags `... numbers are.` | yes | `b_output_run.txt`, `rfc_colon_form_bad`: old exit 0 `ok (words found; ...)`, new exit 1 `FLAG`; `b_output_run_2026-12-27.txt`, the same case with `are` |
 | A cite of another RFC printed `RESULT: 0 check(s) against RFC 9846, none flagged.` on rev 209 (corpus) | yes | `b_output_run.txt`, `rfc_cite_other_rfc_not_checked`: old exit 0; new exit 1 `not checked: cites RFC 9001, the file is RFC 9846` |
 | An odd number of quote marks made the prose a quote on rev 209 (corpus) | yes | `b_output_run.txt`, `rfc_odd_quote_marks_not_checked`: old `quote "disk. RFC 9846 section 6.1:" \| FLAG` |
 | Without `.all_before(' ')` every cite is dropped and the run reports 0 checks (corpus) | yes | `b_output_run.txt`, `rfc_header_spaces_after_number`, third block |
@@ -21,4 +21,4 @@ confirmed list of the adversarial round as the workflow returned it.
 
 These files, prefixed `b_`, were first in `reference/probes/rev196`; the branch's revs are folded into
 one. The recorded output files were not edited, so they keep the old numbers and paths.
-`b_output_run_2026-12-27.txt` is the run of the detector of this tree.
+`b_output_run_2026-12-27.txt` is the run of the detector of commit `d0c8d43`.

@@ -1,13 +1,16 @@
 #!/usr/bin/env -S v
 
 // rev 209 probe: inputs that detect_cited_sections --rfc of the old commit exits 0 on, run on the
-// old detector and the one in this checkout, and the first version rule run on what it dropped.
+// old detector and the pinned one (below), and the first version rule run on what it dropped.
 //
 // trace: input `block` is a block comment whose quote stands on a line without a leading `*`. The
 // old reader takes comment lines by their first characters, so the line is no comment: 0 checks,
 // exit 0. The new one reads comments with V's scanner and flags the quote: exit 1.
 // controls: known-pass = `clean` (a true cite) exits 0 on both builds; known-fail = `plain` (a
 // false quote on one `//` line) exits 1 on both builds.
+//
+// Since 2026-12-27 the detector under test is built from commit d0c8d43, not from the checkout,
+// so a later change of the detector leaves the recorded run true.
 //
 // Usage: v run f_run.vsh [--old 09d3c1b]
 import os
@@ -103,7 +106,7 @@ rel := 'detectors/detect_cited_sections.v'
 tmp := os.join_path(os.vtmp_dir(), 'rev209_probe_${os.getpid()}')
 os.mkdir_all(tmp)!
 os.write_file(os.join_path(tmp, 'rfc.txt'), rfc_text)!
-new_src := os.read_file(os.join_path(root, rel))!
+new_src := must(['git', '-C', root, 'show', 'd0c8d43:${rel}'])
 from := new_src.index('// protocol_names are') or { panic('no start of the version rule') }
 to := new_src.index('// lone_letter gives') or { panic('no end of the version rule') }
 sources := {

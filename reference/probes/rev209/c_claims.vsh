@@ -1,14 +1,14 @@
 #!/usr/bin/env -S v
 
 // rev 209 probe, second part: five one-line comments run through the detector of rev 209 (commit
-// 2115557) and through the working tree's detector, with the text of RFC 9846.
+// 2115557) and through the detector of commit d0c8d43, with the text of RFC 9846.
 //
 // trace: the line `// RFC 9846 section 6.2 lists the zebra alerts.` has the claim verb `lists`
 // (a stop word, not checked) and the words `zebra` and `alerts`; section 6.2 has `alerts` and not
 // `zebra`, so both detectors print FLAG with `zebra` and exit 1.
 // controls: known-pass = `lists the error alerts` exits 0 on both detectors; known-fail = the
 // `zebra` line exits 1 on both. The two zebra forms with a bracket and with `and` exit 0 on the
-// detector of rev 209 and 1 on the current one.
+// detector of rev 209 and 1 on that one.
 //
 // Usage: v run c_claims.vsh [--rfc <rfc text>] [--old-commit 2115557]
 import os
@@ -54,7 +54,14 @@ fn main() {
 	r := os.exec(['git', 'show', '${old_commit}:detectors/detect_cited_sections.v'])
 	os.write_file(old_src, r.output)!
 	build(old_src, os.join_path(work, 'old'))
-	build('detectors/detect_cited_sections.v', os.join_path(work, 'new'))
+	pinned := os.exec(['git', 'show', 'd0c8d43:detectors/detect_cited_sections.v'])
+	if pinned.exit_code != 0 {
+		eprintln(pinned.output)
+		exit(2)
+	}
+	new_src := os.join_path(work, 'new_detect.v')
+	os.write_file(new_src, pinned.output)!
+	build(new_src, os.join_path(work, 'new'))
 	for i, line in lines {
 		f := os.join_path(work, 'line${i}.v')
 		os.write_file(f, line + '\n')!

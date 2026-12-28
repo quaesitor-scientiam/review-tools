@@ -11,6 +11,9 @@
 // and lists 6.2 as not checked.
 // controls: known-pass = the 6.10 comment exits 0; known-fail = the 6.1 comment exits 1.
 //
+// Since 2026-12-27 the detector under test is built from commit d0c8d43, not from the checkout,
+// so a later change of the detector leaves the recorded run true.
+//
 // Usage: v run d_run.vsh [--rfc <rfc text>] [--old-commit a25934e]
 import os
 import flag
@@ -31,7 +34,14 @@ fn main() {
 		os.rmdir_all(work) or {}
 	}
 	exe := os.join_path(work, 'det')
-	b := os.exec(['v', '-o', exe, 'detectors/detect_cited_sections.v'])
+	pinned := os.exec(['git', 'show', 'd0c8d43:detectors/detect_cited_sections.v'])
+	if pinned.exit_code != 0 {
+		eprintln(pinned.output)
+		exit(2)
+	}
+	src := os.join_path(work, 'det.v')
+	os.write_file(src, pinned.output)!
+	b := os.exec(['v', '-o', exe, src])
 	if b.exit_code != 0 {
 		eprintln(b.output)
 		exit(2)
@@ -48,7 +58,7 @@ fn main() {
 			}
 		}
 	}
-	for rev in [old_commit, 'HEAD'] {
+	for rev in [old_commit, 'd0c8d43'] {
 		t := os.exec(['git', 'ls-tree', '-r', '--name-only', rev, 'tests/detect_cited_sections'])
 		mut names := []string{}
 		for l in t.output.split_into_lines() {
