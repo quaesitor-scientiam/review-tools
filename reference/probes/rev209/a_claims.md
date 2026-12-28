@@ -20,3 +20,4 @@ alert its value` for `value` (section 6 has `values` only), and vlang's own late
 These files, prefixed `a_`, were first in `reference/probes/rev195`; the branch's revs are folded into
 one. The recorded output files were not edited, so they keep the old numbers and paths.
 `a_output_run_2026-12-27.txt` is the run of the detector of commit `d0c8d43`.
+The `Output:` file named at the top is an earlier run of an earlier detector.

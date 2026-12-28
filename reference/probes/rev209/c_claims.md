@@ -28,3 +28,6 @@ both and `lists the zebra alerts` exits 1 on both.
 These files, prefixed `c_`, were first in `reference/probes/rev197`; the branch's revs are folded into
 one. The recorded output files were not edited, so they keep the old numbers and paths: the rows
 above that name `rev 209:` are read in `c_output_claims_2026-12-27.txt`, run with the detector of commit `d0c8d43`.
+
+The `Output:` file named at the top was recorded with an earlier detector. The run of the detector
+of commit `d0c8d43` is `c_output_run_2026-12-27.txt`; it differs in the wording of the `ok` rows only.

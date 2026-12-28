@@ -22,3 +22,4 @@ confirmed list of the adversarial round as the workflow returned it.
 These files, prefixed `b_`, were first in `reference/probes/rev196`; the branch's revs are folded into
 one. The recorded output files were not edited, so they keep the old numbers and paths.
 `b_output_run_2026-12-27.txt` is the run of the detector of commit `d0c8d43`.
+The `Output:` file named at the top is an earlier run of an earlier detector.

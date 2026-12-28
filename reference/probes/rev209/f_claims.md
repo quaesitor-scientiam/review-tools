@@ -30,3 +30,6 @@ look, which was never committed. Its own output on them is recorded in `f_output
 
 These files, prefixed `f_`, were first in `reference/probes/rev200`; the branch's revs are folded into
 one, and the recorded output files were not edited, so they keep the old numbers and paths.
+
+The `Output:` file named at the top was recorded with an earlier detector. The run of the detector
+of commit `d0c8d43` is `f_output_run_2026-12-27.txt`; it differs in the wording of the `ok` rows only.
