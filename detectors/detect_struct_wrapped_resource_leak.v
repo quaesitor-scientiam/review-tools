@@ -17,12 +17,18 @@
 //   a base copy there, or an empty argument when there is none; both select the default
 //   regex. The .sh original read the base copy as the regex
 //   and found nothing through the runner. The known_bad case with_base_copy_in_second_slot
-//   and the known_good case regex_in_second_slot hold both sides of the port's fix. A regex
-//   that does not compile matches nothing (grep -E would error out and yield no hits either).
+//   and the known_good case regex_in_second_slot hold both sides of the port's fix. A regex the
+//   matcher cannot parse (a parenthesis or bracket left open, or a `)` with no `(`) is a usage error:
+//   it is named and the exit is 2, not "nothing to check" (known_bad regex_*).
+//
+// A generic function, `fn f[T](...)` or `fn (r R) f[T](...)`, is checked like any other, and a
+// call that names its type arguments, `f[int](...)`, is one of its call sites.
 //
 // Graphify integration IS ported: with GRAPHIFY_EXE and GRAPHIFY_GRAPH set it runs
 // `<exe> explain <path>:<line> --graph <graph>` for the one declaration (path relative to
-// GRAPHIFY_REPO_ROOT, default: current directory), skips graphify's `note: ` lines, checks
+// GRAPHIFY_REPO_ROOT, default: current directory; when that is unset or empty and the current
+// directory cannot be read, it says graphify is not used and scans the file alone), skips
+// graphify's `note: ` lines, checks
 // that the answer is about that function at that file and line, reads its first `called by`
 // line entry by entry (`name (path:line)`, tags, ` at line N` or ` at lines N, M`, a build
 // tag; the path ends at the first `:line)` and its parentheses balance) and scans those files
@@ -382,8 +388,9 @@ fn struct_header(l string) ?string {
 	return none
 }
 
-// fn_name parses `^\s*(pub\s+)?fn\s+(\([^)]*\)\s+)?ident(` and returns ident, or '' when the
-// line is no such line.
+// fn_name parses `^\s*(pub\s+)?fn\s+(\([^)]*\)\s+)?ident(\[...\])?(` and returns ident, or ''
+// when the line is no such line. The `[...]` holds a generic function's type parameters; its
+// brackets must balance (type_args_end).
 fn fn_name(l string) string {
 	mut i := skip_ws(l, 0)
 	if l[i..].starts_with('pub') {
@@ -408,10 +415,34 @@ fn fn_name(l string) string {
 		return ''
 	}
 	e := skip_word(l, i)
-	if e < l.len && l[e] == `(` {
+	// A generic function's type parameters, `fn f[T, U](`, come between the name and `(`.
+	p := type_args_end(l, e)
+	if p >= 0 && p < l.len && l[p] == `(` {
 		return l[i..e]
 	}
 	return ''
+}
+
+// type_args_end returns the index just after the `[...]` that starts at `i` in `l`, whose
+// brackets must balance (`[map[string]int]`), or `i` itself when `l[i]` is no `[` or `i` is the
+// end of `l`; -1 when that `[` is never closed. It reads the type parameters of a generic
+// function, `fn f[T](`, and the type arguments of a call, `f[int](`.
+fn type_args_end(l string, i int) int {
+	if i >= l.len || l[i] != `[` {
+		return i
+	}
+	mut depth := 0
+	for k := i; k < l.len; k++ {
+		if l[k] == `[` {
+			depth++
+		} else if l[k] == `]` {
+			depth--
+			if depth == 0 {
+				return k + 1
+			}
+		}
+	}
+	return -1
 }
 
 // has_call reports whether `l` holds `call` with no letter, digit or `_` just before it, so
@@ -479,16 +510,22 @@ fn has_word_bounded(s string, name string) bool {
 	return false
 }
 
-// call_sites returns (1-based line, line) for lines containing `\bname\(`.
+// call_sites returns (1-based line, line) for lines containing `\bname\(`, or `\bname[...](`, a
+// call that names its type arguments (`name[int](`, `name[map[string]int](`). An index into an
+// array of functions with the same name, `name[0](`, reads as a call too.
 fn call_sites(lines []string, name string) [][]string {
 	mut out := [][]string{}
-	needle := name + '('
 	for i, l in lines {
 		mut start := 0
 		for {
-			idx := l.index_after(needle, start) or { break }
+			idx := l.index_after(name, start) or { break }
 			start = idx + 1
 			if idx > 0 && is_word(l[idx - 1]) {
+				continue
+			}
+			// A longer name, `name2(`, has a word byte here, which is neither `[` nor `(`.
+			p := type_args_end(l, idx + name.len)
+			if p < 0 || p >= l.len || l[p] != `(` {
 				continue
 			}
 			out << ['${i + 1}', l]
@@ -778,9 +815,12 @@ fn main() {
 	if repo_root == '' {
 		repo_root = os.getwd()
 	}
-	// A regex outside the subset parses to no alternatives, which match no field, so the result
-	// is "nothing to check".
-	re_opt := parse_ere(resource_re) or { [][]Node{} }
+	// parse_ere refuses only a `)` with no `(`, a `(` with no `)` and a `[` with no `]`; any other
+	// text it reads as the subset or as literal bytes.
+	re_opt := parse_ere(resource_re) or {
+		println("cannot parse resource regex '${resource_re}': a ( or [ is not closed, or a ) has no (")
+		exit(2)
+	}
 	mut found := false
 	mut any_struct := false
 	for fi, fl in lines {
@@ -826,9 +866,11 @@ fn main() {
 			mut scan_lines := [lines]
 			mut scan_sites := [call_sites(lines, func_name)]
 			// os.exists('') is false, so an unset GRAPHIFY_EXE needs no test of its own.
-			if graphify_graph != '' && repo_root != '' && os.exists(graphify_exe) {
-				if callers := graph_callers_of(graphify_exe, graphify_graph, file, repo_root,
-					sig_ln, func_name)
+			if graphify_graph != '' && os.exists(graphify_exe) {
+				if repo_root == '' {
+					println('  (graphify: not used for ${func_name}: GRAPHIFY_REPO_ROOT is unset or empty and the current folder cannot be read)')
+				} else if callers := graph_callers_of(graphify_exe, graphify_graph, file,
+					repo_root, sig_ln, func_name)
 				{
 					scan_labels = []string{}
 					scan_lines = [][]string{}

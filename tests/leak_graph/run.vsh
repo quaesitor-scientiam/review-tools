@@ -115,6 +115,19 @@ fn leak_it() ! {
 }
 '
 
+// t.v: a generic make_holder, its signature on line 9 as in a.v.
+const t_v = a_v.replace('fn make_holder() !', 'fn make_holder[T]() !')
+
+// u.v calls t.v's make_holder with type arguments on lines 4 and 5 and drops both Holders.
+const u_v = 'module main
+
+fn drop_typed() ! {
+	_, n := make_holder[int]()!
+	_, m := make_holder[map[string]int]()!
+	println(n + m)
+}
+'
+
 const ours = 'fn make_holder  (a.v:9)\nfn make_holder() !(Holder, int) { ... }   // a.v:9\ncalled by     : discard_it (b.v:3) at line 4\n'
 
 struct Case {
@@ -136,8 +149,9 @@ struct Case {
 	// the working folder is removed and GRAPHIFY_REPO_ROOT is unset, so there is no root; not on
 	// Windows, which cannot remove a process's working folder
 	gone_cwd bool
+	target   string = 'a.v' // the file the detector is run on
 	rc       int // the detector's expected exit code
-	ran      bool = true // the stub must have run, as `explain a.v:9 --graph <graph>`
+	ran      bool = true // the stub must have run, as `explain <target>:9 --graph <graph>`
 	has      []string
 	hasnt    []string
 	order    []string // these appear in the output in this order
@@ -177,6 +191,8 @@ fn main() {
 	os.write_file(os.join_path(root, 'f.v'), f_v)!
 	os.write_file(os.join_path(root, 'g.v'), f_v)!
 	os.write_file(os.join_path(root, 'l.v'), l_v)!
+	os.write_file(os.join_path(root, 't.v'), t_v)!
+	os.write_file(os.join_path(root, 'u.v'), u_v)!
 	os.write_file(os.join_path(root, 'w.v'), b_v.replace('\n', '\r\n'))!
 	os.write_file(os.join_path(root, 'x.v'), e_v.replace('\n', '\r\n'))!
 	os.write_file(os.join_path(root, '+p.v'), b_v)!
@@ -657,13 +673,26 @@ fn main() {
 			ran:         false
 			hasnt:       ['(graphify', 'b.v']
 		},
+		// With a graph and a graphify program but no root, the detector says why graphify is not
+		// used, as for any other answer it cannot use.
 		Case{
 			name:     'no_root'
 			answer:   ours
 			gone_cwd: true
 			rc:       0
 			ran:      false
-			hasnt:    ['(graphify', 'b.v']
+			has:      ['(graphify: not used for make_holder: GRAPHIFY_REPO_ROOT is unset or empty and the current folder cannot be read)']
+			hasnt:    ['b.v']
+		},
+		// A generic make_holder[T] is checked, and a listed line that calls it with type
+		// arguments, `make_holder[int](` or `make_holder[map[string]int](`, holds a call of it.
+		Case{
+			name:   'generic_typed_calls'
+			target: 't.v'
+			answer: 'fn make_holder  (t.v:9)\nfn make_holder() !(Holder, int) { ... }   // t.v:9\ncalled by     : drop_typed (u.v:3) at lines 4, 5\n'
+			rc:     1
+			has:    ['returns Holder at position 1/2', 'u.v:4: DISCARDED', 'u.v:5: DISCARDED']
+			hasnt:  ['scanning the file by name']
 		},
 		Case{
 			name:    'outside_root'
@@ -726,7 +755,7 @@ fn main() {
 			os.setenv('GRAPHIFY_REPO_ROOT', given_root, true)
 			os.chdir(root)!
 		}
-		arg := if c.absolute || c.gone_cwd { os.join_path(root, 'a.v') } else { 'a.v' }
+		arg := if c.absolute || c.gone_cwd { os.join_path(root, c.target) } else { c.target }
 		res := os.exec([detector, arg])
 		ran_file := os.join_path(data, 'graphify_ran')
 		ran := os.read_file(ran_file) or { '' }
@@ -734,7 +763,7 @@ fn main() {
 		if res.exit_code != c.rc {
 			why << 'exit ${res.exit_code}, want ${c.rc}'
 		}
-		want_ran := 'explain ${from_disk}a.v:9 --graph ${graph}'
+		want_ran := 'explain ${from_disk}${c.target}:9 --graph ${graph}'
 		if c.ran && ran != want_ran {
 			why << 'graphify ran as `${ran}`, want `${want_ran}`'
 		}
