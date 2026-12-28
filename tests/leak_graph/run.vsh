@@ -128,6 +128,18 @@ fn drop_typed() ! {
 }
 '
 
+// cr_b.v has a lone CR on line 2. V, and so graphify, end a line only at `\n`, so the call on
+// line 6 drops the Holder and the one on line 5 frees it; a split that also ends a line at the
+// lone CR puts the freeing call on line 6.
+const cr_b_v = 'module main\n// x\ry\n\nfn d() ! {\n\th, n := make_holder()!\n\t_, m := make_holder()!\n\th.key.free()\n\tprintln(n + m)\n}\n'
+
+// cr_a.v is a.v with a lone CR on line 2: the field is still on line 6 and make_holder's
+// signature on line 9, as V counts.
+const cr_a_v = a_v.replace('module main\n\n', 'module main\n// x\ry\n')
+
+// nl_b.v has no final `\n`, and its last line, line 4, holds the call that drops the Holder.
+const nl_b_v = 'module main\n\nfn d() ! {\n\t_, n := make_holder()! println(n) }'
+
 const ours = 'fn make_holder  (a.v:9)\nfn make_holder() !(Holder, int) { ... }   // a.v:9\ncalled by     : discard_it (b.v:3) at line 4\n'
 
 struct Case {
@@ -135,7 +147,7 @@ struct Case {
 	answer   string // what the stub prints
 	err      string // what the stub prints on stderr first, as graphify does its notes
 	code     int    // the stub's exit code
-	absolute bool   // pass a.v as an absolute path
+	absolute bool   // pass the file as an absolute path
 	outside  bool   // GRAPHIFY_REPO_ROOT is a folder that does not hold a.v
 	// GRAPHIFY_REPO_ROOT in upper case, Windows only: the folder is the same there.
 	upper_root    bool
@@ -195,6 +207,9 @@ fn main() {
 	os.write_file(os.join_path(root, 'u.v'), u_v)!
 	os.write_file(os.join_path(root, 'w.v'), b_v.replace('\n', '\r\n'))!
 	os.write_file(os.join_path(root, 'x.v'), e_v.replace('\n', '\r\n'))!
+	os.write_file(os.join_path(root, 'cr_a.v'), cr_a_v)!
+	os.write_file(os.join_path(root, 'cr_b.v'), cr_b_v)!
+	os.write_file(os.join_path(root, 'nl_b.v'), nl_b_v)!
 	os.write_file(os.join_path(root, '+p.v'), b_v)!
 	for sub in ['foo (copy)', 'p, q'] {
 		os.mkdir_all(os.join_path(root, sub))!
@@ -641,6 +656,33 @@ fn main() {
 			rc:     1
 			has:    ['w.v:4: DISCARDED']
 			hasnt:  ['scanning the file by name']
+		},
+		// A lone CR ends no line for V or graphify: the listed line 6 is the call that drops the
+		// Holder, not the one on line 5 that frees it.
+		Case{
+			name:   'lone_cr_caller'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : d (cr_b.v:4) at line 6\n'
+			rc:     1
+			has:    ['cr_b.v:6: DISCARDED']
+			hasnt:  ['FREED', 'scanning the file by name']
+		},
+		// The same in the file the detector is run on: the field is on line 6 and graphify must be
+		// asked about line 9.
+		Case{
+			name:   'lone_cr_main_file'
+			target: 'cr_a.v'
+			answer: 'fn make_holder  (cr_a.v:9)\ncalled by     : discard_it (b.v:3) at line 4\n'
+			rc:     1
+			has:    ['declared line 6', 'b.v:4: DISCARDED']
+			hasnt:  ['graphify: not used']
+		},
+		// A file with no final `\n` keeps its last line: the listed call is there.
+		Case{
+			name:   'no_final_newline_caller'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : d (nl_b.v:3) at line 4\n'
+			rc:     1
+			has:    ['nl_b.v:4: DISCARDED']
+			hasnt:  ['holds no call', 'scanning the file by name']
 		},
 		// A cut list: graphify prints at most 40 callers and a count of the rest.
 		Case{

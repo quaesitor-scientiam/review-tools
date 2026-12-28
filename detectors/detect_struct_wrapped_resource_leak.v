@@ -44,6 +44,8 @@
 // there: graphify also matches a file whose path ends in `/<path>`, so another file with a
 // declaration on the same line can be answered about instead; and the root is compared as
 // spelled after os.real_path, which keeps the case of a WSL path under /mnt as typed.
+// Every file is split into lines as V counts them, at `\n` only (source_lines), so a lone `\r`
+// does not move its lines away from graphify's numbers.
 // tests/leak_graph/run.vsh holds the cases.
 //
 // Regex notes: the field line is matched as ident, blanks, <regex>, blanks. V's `regex`
@@ -580,6 +582,20 @@ fn strip_mut(raw string) string {
 	return s.trim_right(' \t\n\v\f\r')
 }
 
+// source_lines splits the text of a V file into lines as V's parser, and so graphify, counts
+// them: a line ends only at `\n`. The `\r`s at the end of a line are removed, so a CRLF file reads
+// as an LF one; a lone `\r` elsewhere stays in its line, where is_ws counts it as blank. The empty
+// piece after a final `\n` is no line, and empty text has none. os.read_lines and
+// split_into_lines also end a line at a lone `\r`, which puts every later line one past the
+// line graphify gives for it.
+fn source_lines(text string) []string {
+	mut lines := text.split('\n')
+	if lines.last() == '' {
+		lines.delete_last()
+	}
+	return lines.map(it.trim_right('\r'))
+}
+
 // graph_selector returns `path:line`, which names to `graphify explain` the one declaration at
 // `line` of `file`: the path relative to `repo_root`, with `/`. graphify matches no absolute
 // path and no `\`. It returns an error saying why when `file` is not inside `repo_root`.
@@ -803,11 +819,10 @@ fn main() {
 	} else {
 		default_re
 	}
-	// read_lines ends a line at `\n`, `\r\n` or a lone `\r` (vlib/os/os.v), so no line holds a CR.
-	lines := os.read_lines(file) or {
+	lines := source_lines(os.read_file(file) or {
 		println('cannot read ${file}')
 		exit(2)
-	}
+	})
 	println('=== struct-wrapped resource leak detector: ${file} (resource: ${resource_re}) ===')
 	graphify_exe := os.getenv('GRAPHIFY_EXE')
 	graphify_graph := os.getenv('GRAPHIFY_GRAPH')
@@ -881,11 +896,10 @@ fn main() {
 							println('  (graphify: ${p}: not on disk; not scanned)')
 							continue
 						}
-						// split_into_lines ends a line at `\n`, `\r\n` or a lone `\r`.
-						clines := (os.read_file(abs) or {
+						clines := source_lines(os.read_file(abs) or {
 							println('  (graphify: ${p}: cannot be read: ${err.msg()}; not scanned)')
 							continue
-						}).split_into_lines()
+						})
 						sites, why := graph_sites(clines, func_name, callers.lines[p] or {
 							[]int{}
 						}, p in callers.no_line)
