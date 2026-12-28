@@ -22,7 +22,10 @@
 //   it is named and the exit is 2, not "nothing to check" (known_bad regex_*).
 //
 // A generic function, `fn f[T](...)` or `fn (r R) f[T](...)`, is checked like any other, and a
-// call that names its type arguments, `f[int](...)`, is one of its call sites.
+// call that names its type arguments, `f[int](...)`, is one of its call sites. A generic struct,
+// `struct Holder[T, U] {`, is a struct header like any other, and its instances in a return
+// tuple, `(Pair[A, B], Holder[int])`, are one return value each: the tuple is split only at
+// commas outside `[...]`.
 //
 // Graphify integration IS ported: with GRAPHIFY_EXE and GRAPHIFY_GRAPH set it runs
 // `<exe> explain <path>:<line> --graph <graph>` for the one declaration (path relative to
@@ -363,7 +366,9 @@ fn match_alts(alts [][]Node, s string, si int, k fn (int) bool) bool {
 	return false
 }
 
-// struct_header returns the name of `^\s*(pub\s+)?(mut:\s*)?struct\s+Name\s*{`.
+// struct_header returns the name of `^\s*(pub\s+)?(mut:\s*)?struct\s+Name(\[...\])?\s*{`. The
+// `[...]` holds a generic struct's type parameters, `struct Holder[T, U] {`; its brackets must
+// balance (type_args_end), or the line is no header.
 fn struct_header(l string) ?string {
 	mut i := skip_ws(l, 0)
 	if l[i..].starts_with('pub') {
@@ -383,7 +388,11 @@ fn struct_header(l string) ?string {
 		return none
 	}
 	e := skip_word(l, j)
-	k := skip_ws(l, e)
+	p := type_args_end(l, e)
+	if p < 0 {
+		return none
+	}
+	k := skip_ws(l, p)
 	if k < l.len && l[k] == `{` {
 		return l[j..e]
 	}
@@ -492,6 +501,27 @@ fn return_tuple(l string) string {
 		}
 	}
 	return ''
+}
+
+// split_tuple splits a return tuple at the commas outside `[...]`, so the type arguments of
+// `Pair[A, B]` stay in one part and the parts are the return values. A `]` with no `[` before it
+// is read as text. '' gives [''], as `split(',')` does.
+fn split_tuple(s string) []string {
+	mut out := []string{}
+	mut depth := 0
+	mut from := 0
+	for k := 0; k < s.len; k++ {
+		if s[k] == `[` {
+			depth++
+		} else if s[k] == `]` && depth > 0 {
+			depth--
+		} else if s[k] == `,` && depth == 0 {
+			out << s[from..k]
+			from = k + 1
+		}
+	}
+	out << s[from..]
+	return out
 }
 
 // has_word_bounded reports whether s contains name with \b on both sides.
@@ -860,7 +890,7 @@ fn main() {
 				continue
 			}
 			// No tuple gives [''], whose one part names no struct.
-			mut parts := return_tuple(sl).split(',')
+			mut parts := split_tuple(return_tuple(sl))
 			// `(A, B,)`: the empty part after the last comma is no return value.
 			if parts.last() == '' {
 				parts.delete_last()
