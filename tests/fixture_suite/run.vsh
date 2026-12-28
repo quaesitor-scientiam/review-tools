@@ -471,6 +471,8 @@ fn (mut t T) coverage() {
 
 // smoke checks what the suite says when the batch runner does not compile, and when there
 // is no compiler: both must fail, since a skip would pass having run no smoke check.
+// It also counts the rows of env_names, which a run of the suite does not count itself, and
+// checks that they come after the smoke checks.
 fn (mut t T) smoke() {
 	if is_windows {
 		println('  not run on Windows: the smoke checks with a runner that does not compile, and with no compiler')
@@ -503,6 +505,12 @@ fn (mut t T) smoke() {
 	t.has('the right line with the right exit code passes a smoke check', zero.out, '  [ OK ] runner-smoke/v/at-master-passes (exit 0)')
 	t.has('a cache with no detector build fails its count', zero.out, '  [FAIL] runner-smoke/v/cold-cache-holds-one-detector: 0 detector builds, expected 1')
 	t.has('a compiler log that differs fails its comparison', zero.out, "  [FAIL] runner-smoke/v/the-named-compiler-built: got '', wanted 'named detect_lenient_parse;'")
+	// The suite counts no passing row of env_names, so only this sees that each of them ran.
+	rows := zero.out.split_into_lines().filter(it.starts_with('  [ OK ] env-names/')).len
+	t.check('every row of env_names runs and passes', rows == 20, '${rows} rows, expected 20:\n${zero.out}')
+	// It sets and unsets variables, so it must not run ahead of the smoke checks.
+	t.before('env_names runs after the smoke checks', zero.out, '  [ OK ] runner-smoke/v/at-master-passes (exit 0)',
+		'  [ OK ] env-names/any-case/git-dir-is-removed')
 	// The second prints nothing, exits 1 and leaves a folder in its temp folder.
 	put('${dir}/detectors/run_detectors.v', "module main\n\nimport os\n\nfn main() {\n\ttmp := os.getenv('TMPDIR')\n\tif os.is_abs_path(tmp) {\n\t\tos.mkdir(os.join_path(tmp, 'run_detectors_left')) or {}\n\t}\n\texit(1)\n}\n")
 	one := start(suite, [], env_with(loud))
