@@ -564,11 +564,11 @@ fn (mut t T) missing_rows() {
 	t.check('the place for the early return is in the suite once', found == 1, '${found} places')
 	// Root has one row fewer on Linux and macOS: see `noread` in runner_cases of the suite.
 	wanted := if is_windows {
-		6
+		11
 	} else if os.getuid() == 0 {
-		122
+		140
 	} else {
-		123
+		153
 	}
 	skipped := if is_windows { 1 } else { 0 }
 	for rows in [0, 200] {
