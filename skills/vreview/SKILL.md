@@ -6391,6 +6391,31 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   While fixing them the author crossed every operator with all twelve integer types and found a
   fourth: `u + n > h` with `u` u32 1, `n` int -3 and `h` u64 4294967296 was right on base and
   wrong on head. The table for that axis had no `int` column, and no line said so.
+- **A change to the type or library that does the arithmetic gets an edge-value table against
+  base (rev 211).** For a diff that moves a numeric computation to another type, width or
+  library (an f64 loop to an f32 BLAS call, a scalar loop to a vector or GPU kernel, a wide
+  accumulator to the element type), list every intermediate value the old code computed, with
+  the type that held it: each product, each sum, each scaled value. For each one build these
+  inputs, as rows of the variation table of "Compare base and head on variations": one
+  whose true intermediate value is outside the range of the new type while the final result is
+  inside it, with terms of both signs; one where large terms cancel and leave a small one; one
+  at the smallest values of the new type; and one with NaN and with inf already in the input.
+  Run every row on base and on head, through the public entry point, for every element type
+  the code takes and with each build of the library the project supports. A row where base
+  and head differ is a finding, also when every test passes: above all a finite value on base
+  that is NaN or inf on head, and equally a NaN or inf on base that head turns into a number.
+  Tests written beside the change hold values of ordinary size. A sentence in a
+  commit, PR or comment that results are "the same as before" is checked against this table.
+  A difference the user accepts (the rounding of the narrower type) is written in the doc
+  comment with a measured example, per library build.
+  Missed on vlang-science/vtl branch `nn-attention-blas` (adversarial round 1 on `cad85ae`,
+  2026-12-26, 1 confirmed): the commit moved multi-head attention from sums in f64 to f32 BLAS
+  products. With tokens of 1e20 and 2e20 beside 0.1 and 0.2, and a key weight that flips one
+  sign, the scores leave the f32 range before the softmax: base gave `[0.1, 0.2, 0.1, 0.2]`
+  and the commit `[nan, nan, 0.1, 0.2]`. No pass before the round ran a value outside the f32
+  range. The pass after the fix found the cancelling row: a weight of 0.37754068 on base and
+  0.5 since, which the user accepted. Sharpens "Compare base and head on variations", which
+  names resolvers and parsers, and the rev 164 operand table, which names compiler backends.
 - **A rule in a layer several targets share is tested on each target (rev 164).** When the
   changed code is shared by targets the tests split up (an SSA builder that the amd64 and the
   arm64 backends both lower, a C emitter used for each OS), list the targets that reach the line
