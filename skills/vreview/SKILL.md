@@ -3423,6 +3423,19 @@ wire-parsing code.
   from `decode_varint`) check in an EARLIER round of this same review — the copy carried the
   check's SHAPE but not its precondition, since `encode_stream_frame`'s `offset` is caller-
   supplied and can be arbitrarily close to `u64::MAX`, making the sum itself wrap.
+  **A size made from a caller's count is such a sum, protocol or not (rev 214).** G3 names wire
+  fields, and a pass on code with no protocol marks it N/A. Every product or sum of a count and
+  an element size that reaches an allocator, a copy or a size field gets a row: the largest
+  count the type holds, the product at that count, and the line that refuses the count before
+  the multiplication. With no such line, run the count that wraps to a small size, and a
+  negative one, on head; a call that returns success with less room than was asked is a
+  finding, however large the count. A cast to an unsigned type after the product recovers
+  nothing. The guard divides (the count against the limit over the element size), and a type
+  of size zero gets its own row. Missed on vlang-science/vsl branch
+  `cuda-fix-add-scalar-memory-tests` (adversarial round 1, 2026-12-28, 3 of 3 refuters): the
+  byte size of a device allocation was the element size times the count, cast afterwards; a
+  count just past two to the power 61 of eight-byte elements came back as success with eight
+  bytes. Three inline passes tried a negative count, zero and small counts.
 - **G4 Information leakage:** `eprintln`, `println`, and log calls that interpolate internal state
   risk leaking session IDs, keys, or user data. For every log/print call in the diff, verify the
   interpolated variables are safe to expose (frame types, error codes, byte counts are fine; keys,
@@ -4203,6 +4216,16 @@ changes:
   The ledger of both inline passes had one row, for a sentence about what valid V allows. A first
   blind pass with this bullet, which did not yet ask for quotes and a count, wrote "Test comments:
   match the code" over that sentence.
+  **A sentence about what a build or a run needs is read once per platform (rev 214).** "Needs
+  X to build", "works without Y" and "with or without the flag" are true or false for each
+  platform's own files. List the files each platform compiles (name suffixes, `$if` blocks,
+  flag lines) and find X in each list; a run on the review machine shows one of them. Where X
+  is in one platform's files only, the sentence names that platform, or it is a finding.
+  Missed on the same vsl branch (same round, 3 of 3 refuters): a test file's header said the
+  module needs the CUDA headers to build. The only include lines are in the Windows flags file,
+  added by the same branch; Linux and macOS set paths and libraries and read no header. The
+  ledger row was a run without the flag, on Windows. Sharpens the rev 119 bullet below, which
+  names `$if` branches behind a behaviour, not the files a platform's build reads.
 - **A cited section is quoted, one row per citation (rev 185).** A comment, doc or error text that
   names a section (an RFC, a manual page, another project's doc) gets one ledger row for each
   section it names, and the row quotes the words of that section that say what the sentence says.
@@ -5990,6 +6013,36 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   no such process" was pinned by one assert, on the init process, whose refusal only an ordinary
   account gets. As root the call succeeds, and the version without the error check passed every
   test. The mutation log said killed, from runs as an ordinary account only.
+  **A gate on an environment variable is opened by someone, or the test never runs (rev 214).**
+  For each variable a new or changed test returns early without, search the workflows, the
+  test runners and the docs for who sets it, and write the step beside the test. A runner that
+  compiles the file without the variable runs nothing behind the gate and reports it passed. A
+  test file that no step runs with its gate open is a finding, also where older files of the
+  repository are treated the same way: say so, and add the file to the step that sets the
+  variable. The mutation run is made once with the variables of that step and no others: a
+  mutant only a local variable kills is a survivor there. Missed on the same vsl branch
+  (adversarial round 1, 2026-12-28, 3 of 3 refuters): six of seven tests of a new file
+  returned early without a variable that one CI step sets, for one other file. The pass ran
+  them with the variable set by hand and wrote "no CI job runs these" as a note. Sharpens the
+  rev 162 and rev 202 bullets on kills under a build flag, which name flags, not variables.
+  **A call on an object with nothing left to do tests nothing (rev 214).** For each public
+  method, list its calls in the tests with the state of the receiver at each: nil, already
+  released, live. A method called only on nil or released objects, or in a `defer` after which
+  nothing is checked, has no test of its work: plant the empty body by hand and run. Generated
+  mutants do not make an empty body of a one-line method, so its absence from the survivors is
+  no kill. Missed on the same vsl branch (same round, 3 of 3 refuters): the release method that
+  drops the error was called on a nil value, after a successful release, and in two `defer`
+  blocks; with its body emptied all seven tests passed.
+  **A test's failing input rests on what the other library promises (rev 214).** A test that
+  makes a library call fail (a pointer it never gave out, a closed handle, a size it cannot
+  serve) gets a row that quotes the sentence of that library's documentation which promises
+  an error for that input. Where the documentation is silent or says undefined, the result on
+  the review machine is one platform's answer: build the failure from a documented one (a
+  second release of the same pointer, where the header promises an error), or give the test a
+  switch of its own and say who sets it. "Ran sixty times here" is no promise. Missed on the
+  same vsl branch (same round, 3 of 3 refuters): a test handed the device copy and release
+  calls an address the device never allocated; the header requires a pointer from its own
+  allocator and promises an error only for a second release.
   **A skip at run time on a capability is a gate, also inside a fixture helper (rev 162).** The
   rev 101 per-platform rule and `detect_platform_gated_tests` see `$if` gates only. A test or a
   helper it calls that gives up when the machine lacks something (`os.symlink(...) or { return
