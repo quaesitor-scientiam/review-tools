@@ -1,0 +1,58 @@
+census sample: hyphen-ended lines 1, column-0 unnumbered lines 1, page headers 1
+    column-0: Author's Address
+census RFC 9846: hyphen-ended lines 39, column-0 unnumbered lines 10, page headers 0
+    column-0: ISSN: 2070-1721
+    column-0: Abstract
+    column-0: Status of This Memo
+    column-0: Copyright Notice
+    column-0: Table of Contents
+    column-0: Key  ^ ClientHello
+=== known_good/rfc_cites_ok
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
+  [2] line 2: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [3] line 4: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
+  [4] line 2: quote "When an error is detected, the detecting party sends a message to its peer" | ok (words found; the claim itself is read by a human)
+  [5] line 4: quote "orderly closure of one direction of the connection" | ok (words found; the claim itself is read by a human)
+RESULT: 5 check(s) against RFC 9846, none flagged.
+--- current: exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
+  [2] line 2: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+  [3] line 4: RFC 9846 §6 | ok (heading found; the quote in the sentence is checked)
+  [4] line 2: quote "When an error is detected, the detecting party sends a message to its peer" | ok (words found; the claim itself is read by a human)
+  [5] line 4: quote "orderly closure of one direction of the connection" | ok (words found; the claim itself is read by a human)
+RESULT: 5 check(s) against RFC 9846, none flagged.
+=== known_good/rfc_hyphen_quote_good
+--- old (a25934e): exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [2] line 3: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+  [3] line 1: quote "a list of pre-shared key labels is sent" | FLAG: the quote is not in the cited section
+  [4] line 3: quote "a list of pre- shared key labels is sent" | ok (words found; the claim itself is read by a human)
+RESULT: 1 of 4 check(s) against RFC 9846 flagged.
+--- current: exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+  [2] line 3: RFC 9846 §6.2 | ok (heading found; the quote in the sentence is checked)
+  [3] line 1: quote "a list of pre-shared key labels is sent" | ok (words found; the claim itself is read by a human)
+  [4] line 3: quote "a list of pre-shared key labels is sent" | ok (words found; the claim itself is read by a human)
+RESULT: 4 check(s) against RFC 9846, none flagged.
+=== known_bad/rfc_unnumbered_heading_ends_section_bad
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.2 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+--- current: exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra, quokka of the claim; read it
+RESULT: 1 of 1 check(s) against RFC 9846 flagged.
+=== known_bad/rfc_prose_wrapped_bad
+--- old (a25934e): exit 2
+=== cited section detector: --prose ===
+cannot read --prose
+--- current: exit 1
+=== cited section detector: message ===
+  [1] line 1: RFC 9846 §6.1 | FLAG: the section has not the word(s) zebra, quokka, numbers of the claim; read it
+RESULT: 1 of 1 check(s) against RFC 9846 flagged.

@@ -1,0 +1,23 @@
+Request for Comments: 9846
+
+6.  Alert Protocol
+
+   Alert words.
+
+6.1.  Closure Alerts
+
+   Closure words.
+
+6.1.1.  Detail
+
+   Detail words.
+
+6.2.  Error Alerts
+
+   Error handling in TLS is very simple.  When an error is detected, the
+   detecting party sends a message to its peer.
+
+7.  Next
+
+   Next words.
+

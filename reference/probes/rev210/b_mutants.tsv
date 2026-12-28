@@ -1,0 +1,50 @@
+hdr_nofields	s/\.fields\(\)\[0\] or \{ '' \}/.trim_space().all_before(' ')/
+hdr_spaceonly	s/\.fields\(\)\[0\] or \{ '' \}/.trim_space().all_before('\\t')/
+prefix_num	s/if h\.number != number \{/if !h.number.starts_with(number) {/
+norfcline	s/if rfc\.name == '' \{/if false {/
+skip_heading_line	s/r\.lines\[h\.line\.\.stop\]/r.lines[h.line + 1..stop]/
+no_bang	s/\[`\.`, `!`, `\?`\]/[`.`, `?`]/
+stop_colon	s/\[';', ',', '\(', '\)', ':', '"'\]/[';', ',', '(', ')', '"']/
+stop_quote	s/\[';', ',', '\(', '\)', ':', '"'\]/[';', ',', '(', ')', ':']/
+stop_open	s/\[';', ',', '\(', '\)', ':', '"'\]/[';', ',', ')', ':', '"']/
+stop_close	s/\[';', ',', '\(', '\)', ':', '"'\]/[';', ',', '(', ':', '"']/
+stop_semi	s/\[';', ',', '\(', '\)', ':', '"'\]/[',', '(', ')', ':', '"']/
+stop_comma	s/\[';', ',', '\(', '\)', ':', '"'\]/[';', '(', ')', ':', '"']/
+tail_semi	s/for stop in \[';', '\(', '\)'\] \{\n\t\ttail/for stop in ['(', ')'] {\n\t\ttail/
+tail_open	s/for stop in \[';', '\(', '\)'\] \{\n\t\ttail/for stop in [';', ')'] {\n\t\ttail/
+tail_close	s/for stop in \[';', '\(', '\)'\] \{\n\t\ttail/for stop in [';', '('] {\n\t\ttail/
+tail_comma	s/words_of\(tail\.all_after_last\(','\)\)/words_of(tail)/
+lead_trim_colon	s/after\.trim_left\(' :,-\('\)/after.trim_left(' ,-(')/
+lead_trim_comma	s/after\.trim_left\(' :,-\('\)/after.trim_left(' :-(')/
+lead_trim_open	s/after\.trim_left\(' :,-\('\)/after.trim_left(' :,-')/
+lead_trim_none	s/after\.trim_left\(' :,-\('\)/after/
+open_fallback_off	s/if !before\[open\.\.\]\.contains\('\)'\) \{/if false {/
+open_fallback_always	s/if !before\[open\.\.\]\.contains\('\)'\) \{/if true {/
+hyphen_off	s/words\[i - 1\] == `-`/words[i - 1] == `+`/
+hyphen_noletter_before	s/\n\t\t\t&& words\[i - 2\]\.is_letter\(\)//
+hyphen_noletter_after	s/ && words\[i \+ 1\]\.is_letter\(\)//
+unnum_len	s/line\.len < 3 \|\|/line.len < 1 ||/
+unnum_double_space	s/line\[i \+ 1\] != ` `/true/
+unnum_apos	s/ \|\| c == `'` \|\|/ ||/
+unnum_hyphen	s/ \|\| c == `-` \{\n\t\t\tcontinue/ {\n\t\t\tcontinue/
+cover_off	s/items\.any\(it\.covers\(r, row\)\)/false/
+cover_on	s/items\.any\(it\.covers\(r, row\)\)/true/
+cover_skip	s/q\.skip != '' \|\| q\.cites/q.cites/
+cover_other	s/ \|\| q\.cites\.any\(it\.document != '' && it\.document != r\.name\)//
+cover_window1	s/q\.window\.contains\(row\.sentence\) \|\| row\.sentence\.contains\(q\.window\)/q.window.contains(row.sentence)/
+cover_window2	s/q\.window\.contains\(row\.sentence\) \|\| row\.sentence\.contains\(q\.window\)/row.sentence.contains(q.window)/
+trail_off	s/if cut < unit\.text\.len \{/if false {/
+trail_instring	s/in_string = !in_string/in_string = false/
+literal_nocite	s/if literal == '' \|\| here\.len > 0 \{/if true {/
+literal_always_check	s/skip:   literal/skip:   ''/
+odd_off	s/literal == '' && text\.count\('"'\) % 2 == 1/false/
+odd_literal	s/literal == '' && text\.count\('"'\) % 2 == 1/text.count('"') % 2 == 1/
+odd_even	s/text\.count\('"'\) % 2 == 1/text.count('"') % 2 == 0/
+note_other_off	s/c\.document != '' && c\.document != r\.name \{\n\t\t\t'cites/c.document == 'zz' {\n\t\t\t'cites/
+exit_unchecked	s/if flagged == 0 && unchecked == 0 \{/if flagged == 0 {/
+count_unchecked	s/\$\{skipped\}\./(skipped)./
+prose_off	s/markdown := prose \|\| file/markdown := file/
+all_before_old	s/\.fields\(\)\[0\] or \{ '' \}/.trim_space()/
+unnum_off2	s/line\.len < 3 \|\|/line.len < 3 || true ||/
+comment_escape	s/if in_string && c == `\\\\` \{/if false {/
+comment_start_none	s/return i\n\t\t\}\n\t\ti\+\+/return text.len\n\t\t}\n\t\ti++/

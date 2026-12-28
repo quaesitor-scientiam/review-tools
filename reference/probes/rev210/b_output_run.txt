@@ -1,0 +1,82 @@
+=== known_bad/rfc_colon_form_bad
+sample:
+    // RFC 9846 section 6.1: zebra quokka numbers.
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+--- new: exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | FLAG: the section has not the word(s) zebra, quokka, numbers of the claim; read it
+RESULT: 1 of 1 check(s) against RFC 9846 flagged.
+=== known_bad/rfc_claim_before_paren_bad
+sample:
+    // Zebra quokka numbers (RFC 9846 section 6.1).
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+--- new: exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | FLAG: the section has not the word(s) zebra, quokka, numbers of the claim; read it
+RESULT: 1 of 1 check(s) against RFC 9846 flagged.
+=== known_bad/rfc_cite_other_rfc_not_checked
+sample:
+    // RFC 9001 section 4.8 gives the alert.
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+RESULT: 0 check(s) against RFC 9846, none flagged.
+--- new: exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9001 §4.8 | not checked: cites RFC 9001, the file is RFC 9846
+RESULT: 0 of 1 check(s) against RFC 9846 flagged, 1 not checked.
+=== known_bad/rfc_odd_quote_marks_not_checked
+sample:
+    // A 5" disk. RFC 9846 section 6.1: "closure alerts are used to indicate".
+--- old (a25934e): exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [2] line 1: quote "disk. RFC 9846 section 6.1:" | FLAG: the quote is not in the cited section
+RESULT: 1 of 2 check(s) against RFC 9846 flagged.
+--- new: exit 1
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | not checked: no word of five letters next to the cite
+  [2] line 1: the quotes of a comment block | not checked: odd number of double quote marks in the comment block
+RESULT: 0 of 2 check(s) against RFC 9846 flagged, 2 not checked.
+=== known_good/rfc_header_spaces_after_number
+sample:
+    // RFC 9846 section 6 legal alerts.
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+--- old (a25934e) without .all_before(' '): exit 0
+=== cited section detector: sample.v ===
+RESULT: 0 check(s) against RFC 9846                                   Huawei, none flagged.
+--- new: exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6 | ok (words found; the claim itself is read by a human)
+RESULT: 1 check(s) against RFC 9846, none flagged.
+=== known_good/rfc_cite_forms_good
+sample:
+    // RFC 9846 section 6.1: closure alerts indicate orderly closure.
+    fn a() {}
+    // RFC 9846 section 6.1, closure alerts indicate orderly closure.
+    fn b() {}
+    // RFC 9846 section 6.1 (closure alerts indicate orderly closure).
+    fn c() {}
+    // Closure alerts indicate orderly closure (RFC 9846 section 6.1).
+--- old (a25934e): exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [2] line 3: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [3] line 5: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [4] line 7: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+RESULT: 4 check(s) against RFC 9846, none flagged.
+--- new: exit 0
+=== cited section detector: sample.v ===
+  [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [2] line 3: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [3] line 5: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+  [4] line 7: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+RESULT: 4 check(s) against RFC 9846, none flagged.

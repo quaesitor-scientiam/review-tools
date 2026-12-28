@@ -1,0 +1,9 @@
+# Excerpts copied (grep -o, 100 characters each side) from the result of workflow wf_e0dccca4-8e9 (vlang/v branch claude/quic-server-hello-alerts, head 73a48df3b4, adversarial round 2, 2026-12-23): w7hbfbj17.output
+ary": "The unknown-name-type acceptance is pinned for one name type only (1). The production guard `name_len == 0 && name_type == 0` generalises to types 2..255, but nothing tests those.",
+
+`name_type < 2` failed tls13_server_handshake_test.v (exit 1) and passed tls13_client_hello_test.v. Mutant `name_type != 1` at line 275 of tls13_client_hello.v changes the guard so an empty entry of type 2 or 255 is refused. Both test files still exit 0. Mutant `name_type !=
+
+es. The mutant `session_id_len == 99`, which is effectively the check removed, gave exit 1 on both. The claimed mutant `session_id_len == 1` gave exit 0 on both tls13_client_hello_test.v and tls13_server_handshake_test.v. Under it a 2..32 byte session ID, such as the 32 bytes a TLS 1.3 compa
+
+        "summary": "The fixed-part structural-fault rows assert only err.msg(), not err.code(). No server row sends a structural fault in the fixed part (session ID, cipher_suites, compression, extension length) and checks for decode_
+

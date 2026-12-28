@@ -1,0 +1,9 @@
+base_18169e8 plain out=[0.6167257, 0.33362854, 0.683571, 0.6678546]
+base_18169e8 overflow out=[0.1, 0.2, 0.1, 0.2]
+base_18169e8 cancel weight01=0.37754068
+reviewed_cad85ae plain out=[0.6167257, 0.33362854, 0.683571, 0.6678546]
+reviewed_cad85ae overflow out=[nan, nan, 0.1, 0.2]
+reviewed_cad85ae cancel weight01=0.5
+fix_2141faf plain out=[0.6167257, 0.33362854, 0.683571, 0.6678546]
+fix_2141faf overflow out=[0.1, 0.2, 0.1, 0.2]
+fix_2141faf cancel weight01=0.5

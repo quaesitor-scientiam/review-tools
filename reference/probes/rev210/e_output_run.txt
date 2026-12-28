@@ -1,0 +1,16 @@
+input a: // RFC 9846 section 6.1 closure alerts! RFC 9846 section 6.2 zebra quokka.
+  orig:
+    exit 1
+    [1] line 1: RFC 9846 §6.1 | ok (words found; the claim itself is read by a human)
+    [2] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra, quokka of the claim; read it
+  no_bang:
+    exit 1
+    [1] line 1: RFC 9846 §6.1 | FLAG: the section has not the word(s) zebra, quokka of the claim; read it
+    [2] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra, quokka of the claim; read it
+input b: // RFC 9846 section 6.2 zebra quokka. (name line: Request for Comments: 9846   Independent)
+  orig:
+    exit 1
+    [1] line 1: RFC 9846 §6.2 | FLAG: the section has not the word(s) zebra, quokka of the claim; read it
+  no_tail:
+    exit 0
+fixtures at a25934e with a sentence that ends in "!": 0

@@ -1,0 +1,20 @@
+Request for Comments: 9846
+
+6.  Alert Protocol
+
+   One of the legal alerts is sent in an enum AlertDescription with a
+   value for each alert.
+
+6.1.  Closure Alerts
+
+   The closure alerts are used to indicate orderly closure of one
+   direction of the connection.
+
+6.2.  Error Alerts
+
+   Error handling in TLS is very simple.  When an error is detected, the
+   detecting party sends a message to its peer.
+
+Full-Copyright Statement
+
+   Zebra quokka giraffe thanks.
