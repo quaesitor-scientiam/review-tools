@@ -35,6 +35,8 @@
 //   FIXTURE_SMOKE_ONLY=1 with no args: skip the per-detector cases.
 //   A run with no args also checks, on every platform, how the environment of the programs it
 //   starts is made (env_names).
+//   It also fails when none of its platform's checks failed and the number that passed is not
+//   windows_rows or unix_rows (one fewer for root), as when they end early.
 //   VERBOSE=1 prints every case that passes; FIXTURE_TIMEOUT is the limit per case in
 //   seconds (60); FIXTURE_WORK names the scratch folder, which is removed at the end.
 // The compiler for the detectors is $DETECT_V, else `v` on PATH.
@@ -55,6 +57,11 @@ const docs_line = r'\| +line 2: Docs line added on feature\.'
 const wt_flag = r'FLAG\] detect_external_behavior_claims\.v +RESULT: 2 new'
 const noarg_count = r'run_detectors: 5 target file\(s\), base '
 const docs_at_ok = r'\[ OK \] detect_external_behavior_claims\.v'
+// The rows windows_cases and smoke_checks each add to the passed total when none fails: change
+// the number with the rows, here and in missing_rows of tests/fixture_suite/run.vsh, where root
+// has its own. Root reads a file with no read permission, so smoke_checks has one row fewer for it.
+const windows_rows = 6
+const unix_rows = 123
 
 struct Ran {
 	rc     int
@@ -1296,6 +1303,16 @@ fn (mut s Suite) limit_cases(saved Runner, lp string, only_lp []string, only_le 
 	s.smoke('${p}/limit-takes-a-day', 1, 'summary: 1 detector runs, 1 flagged ===', most)
 }
 
+// all_rows fails the run when the checks of a platform, started at the totals `passed` and
+// `failed`, added no failure and yet not `wanted` passed rows. After a failure the run exits 1
+// anyway, and the checks may rightly have stopped.
+fn (mut s Suite) all_rows(passed int, failed int, wanted int) {
+	got := s.pass - passed
+	if s.fail == failed && got != wanted {
+		s.bad('runner-smoke/rows', '${got} rows passed, expected ${wanted}')
+	}
+}
+
 // smoke_checks builds the repos and the runner and runs the smoke checks. With no compiler,
 // or a runner that does not compile, they fail: a skip would let the suite pass having run
 // none of them.
@@ -1462,12 +1479,15 @@ fn main_run(names []string) int {
 	}
 	if all {
 		s.coverage()
+		passed, failed := s.pass, s.fail
 		if is_windows {
 			println('  [SKIP] runner-smoke: not run on Windows (the checks plant shell scripts and use links, a FIFO and file modes)')
 			s.skip++
 			s.windows_cases()
+			s.all_rows(passed, failed, windows_rows)
 		} else {
 			s.smoke_checks()
+			s.all_rows(passed, failed, unix_rows - if os.getuid() == 0 { 1 } else { 0 })
 		}
 		// Last: it sets and unsets variables, and would otherwise clear one this run was started
 		// with before the checks above had seen it.

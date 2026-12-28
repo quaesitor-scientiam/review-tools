@@ -10,8 +10,9 @@
 // not this repository. The first two cases are controls, and the run stops when one is wrong.
 // It needs `v` and `git`, and no bash; on Linux and macOS also `mkfifo` and `sh`. The cases of the
 // runner smoke checks run on Linux and macOS only (on Windows one case sees the runner's checks
-// fail in a tree with no runner), and the case of a machine with no compiler is left out where
-// git lies in a folder that also holds `v`; each prints what it left out.
+// fail in a tree with no runner, and missing_rows sees them fail when they end early), and the
+// case of a machine with no compiler is left out where git lies in a folder that also holds `v`;
+// each prints what it left out.
 import os
 import time
 
@@ -202,6 +203,11 @@ fn (t &T) tree(name string) (string, string) {
 		eprintln('cannot copy the suite to ${top}: ${err}')
 		exit(2)
 	}
+	return top, build_suite(top)
+}
+
+// build_suite builds the suite of the tree `top` and returns the program, or stops the run.
+fn build_suite(top string) string {
 	bin := '${top}/suite' + if is_windows { '.exe' } else { '' }
 	built := start(@VEXE, ['-skip-running', '-o', bin, '${top}/tests/run_fixtures.vsh'],
 		os.environ())
@@ -209,7 +215,7 @@ fn (t &T) tree(name string) (string, string) {
 		eprintln('the suite does not build in ${top}:\n${built.out}')
 		exit(2)
 	}
-	return top, bin
+	return bin
 }
 
 // detector writes the detector `name` with the source `src` into the tree `dir`.
@@ -530,6 +536,53 @@ fn (mut t T) coverage() {
 	t.has('FIXTURE_SMOKE_ONLY keeps the coverage check', only.out, '  [FAIL] detect_unfixtured.v: not fixtured and not listed in tests/UNFIXTURED.md')
 }
 
+// missing_rows checks that a platform's smoke checks fail the run when no row of theirs fails and
+// the number that passed is not the expected one. A return is planted in a copy of the suite,
+// ahead of every row of the group: once alone, and once after 200 rows counted as passed.
+fn (mut t T) missing_rows() {
+	dir, _ := t.tree('missing')
+	for name in ['detect_lenient_parse', 'detect_settings_arm_parity'] {
+		os.cp_all('${repo_root}/tests/${name}', '${dir}/tests/${name}', true) or {
+			eprintln('cannot copy tests/${name}: ${err}')
+			exit(2)
+		}
+	}
+	// The smoke checks build the runner before their rows, so a stub that builds stands for it.
+	detector(dir, 'run_detectors', good_file + '\nfn main() {}\n')
+	file := '${dir}/tests/run_fixtures.vsh'
+	text := os.read_file(file) or {
+		eprintln('cannot read ${file}: ${err}')
+		exit(2)
+	}
+		.replace('\r\n', '\n')
+	anchor := if is_windows {
+		"'could not build the repo, the runner or the stand-in')\n\t\treturn\n\t}\n"
+	} else {
+		'fn (mut s Suite) runner_cases() {\n'
+	}
+	found := text.count(anchor)
+	t.check('the place for the early return is in the suite once', found == 1, '${found} places')
+	// Root has one row fewer on Linux and macOS: see `noread` in runner_cases of the suite.
+	wanted := if is_windows {
+		6
+	} else if os.getuid() == 0 {
+		122
+	} else {
+		123
+	}
+	skipped := if is_windows { 1 } else { 0 }
+	for rows in [0, 200] {
+		put(file, text.replace(anchor, anchor +
+			'\ts.pass += ${rows}\n\tif s.work.len > 0 {\n\t\treturn\n\t}\n'))
+		ran := start(build_suite(dir), [], env_with({
+			'FIXTURE_SMOKE_ONLY': '1'
+		}))
+		t.check('smoke checks with ${rows} rows fail the run', ran.code == 1, 'exit ${ran.code}:\n${ran.out}')
+		t.has('smoke checks with ${rows} rows are named with their counts', ran.out, '  [FAIL] runner-smoke/rows: ${rows} rows passed, expected ${wanted}')
+		t.has('with ${rows} rows the count is the only failure', ran.out, '=== fixtures: ${rows} passed, 1 failed, ${skipped} skipped ===')
+	}
+}
+
 // smoke checks what the suite says when the batch runner does not compile, and when there
 // is no compiler: both must fail, since a skip would pass having run no smoke check.
 // It also counts the rows of env_names, which a run of the suite does not count itself, and
@@ -566,6 +619,7 @@ fn (mut t T) smoke() {
 	t.has('the right line with the right exit code passes a smoke check', zero.out, '  [ OK ] runner-smoke/v/at-master-passes (exit 0)')
 	t.has('a cache with no detector build fails its count', zero.out, '  [FAIL] runner-smoke/v/cold-cache-holds-one-detector: 0 detector builds, expected 1')
 	t.has('a compiler log that differs fails its comparison', zero.out, "  [FAIL] runner-smoke/v/the-named-compiler-built: got '', wanted 'named detect_lenient_parse;'")
+	t.lacks('a group with a failed row is not counted', zero.out, 'runner-smoke/rows')
 	// The suite counts no passing row of env_names, so only this sees that each of them ran.
 	rows := zero.out.split_into_lines().filter(it.starts_with('  [ OK ] env-names/')).len
 	t.check('every row of env_names runs and passes', rows == 20, '${rows} rows, expected 20:\n${zero.out}')
@@ -606,6 +660,7 @@ t.verdicts()
 if t.fails == 0 {
 	t.coverage()
 	t.smoke()
+	t.missing_rows()
 	t.env_names()
 }
 os.rmdir_all(t.work) or {}
