@@ -1,0 +1,2 @@
+copy_poly1305.v:11:12: error: cannot copy borrowed `poly1305.Poly1305` value: `poly1305.Poly1305` requires ownership destruction but has no compatible `clone()` method; implement `IClone` or use a pointer
+exit 1
