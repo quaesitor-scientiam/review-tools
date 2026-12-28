@@ -686,6 +686,39 @@ os.unsetenv('GIT_TRACE')
 os.setenv('git_trace', '1', true)
 t.expect('an_upstream_with_no_common_commit_with_tracing_in_lower_case', '-', [])
 os.unsetenv('git_trace')
+// Only git's trace variables are unset. `git diff` runs a clean filter on a changed file, so
+// the filter shows what the hook's git passed on. On Windows the second name is one that V's
+// to_upper makes GIT_TRACE and Windows reads as another name. Elsewhere it is left out: dash,
+// the shell that may run the filter, drops a name that is not ASCII.
+t.repo('kept_names')
+g(['config', 'filter.seen.clean', "env > '${t.work}/seen'; cat"])
+put('.git/info/attributes', skill + ' filter=seen\n')
+add(skill, 'another rule\n')
+mut kept := ['MY_GIT_TRACE']
+if is_windows {
+	kept << 'g\u0131t_trace'
+}
+for name in kept {
+	os.setenv(name, '1', true)
+}
+t.expect('a_changed_skill_with_a_clean_filter', '-', [])
+seen := (os.read_file(t.work + '/seen') or { '' }).split_into_lines()
+t.check('the_filter_ran_under_the_hook', 'LC_ALL=C' in seen, 'seen: ${seen}')
+t.check('a_name_that_only_holds_git_trace_is_kept', 'MY_GIT_TRACE=1' in seen, 'not seen')
+if is_windows {
+	t.check('a_name_windows_reads_apart_from_git_trace_is_kept', 'g\u0131t_trace=1' in seen, 'not seen')
+}
+for name in kept {
+	os.unsetenv(name)
+}
+// Elsewhere git_trace in lower case is another variable, so it is passed on.
+if !is_windows {
+	os.setenv('git_trace_note', '1', true)
+	t.expect('a_changed_skill_with_a_lower_case_name', '-', [])
+	passed := (os.read_file(t.work + '/seen') or { '' }).split_into_lines()
+	t.check('a_lower_case_name_is_kept_elsewhere', 'git_trace_note=1' in passed, 'not seen')
+	os.unsetenv('git_trace_note')
+}
 
 // A folder of the git folder has no work tree, so there is nothing to compare.
 t.repo('no_work_tree')

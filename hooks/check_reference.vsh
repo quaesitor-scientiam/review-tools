@@ -78,9 +78,10 @@ fn run(exe string, args []string) (int, string, string) {
 fn git(root string, args []string) (int, string, string) {
 	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
 	os.setenv('LC_ALL', 'C', true)
-	// Windows reads names without regard to case, so there git_trace traces too.
+	// Windows reads names without regard to case, so there git_trace traces too. Only ASCII
+	// letters are folded: to_upper also turns a dotless i into I, which Windows keeps apart.
 	for name in os.environ().keys() {
-		spelled := if os.user_os() == 'windows' { name.to_upper() } else { name }
+		spelled := if os.user_os() == 'windows' { name.to_upper_ascii() } else { name }
 		if spelled.starts_with('GIT_TRACE') {
 			os.unsetenv(name)
 		}
