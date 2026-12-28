@@ -139,7 +139,8 @@ their own. `.github/workflows/check.yml` runs on every PR: the rev against `main
 `hooks/check_reference.vsh`, the test cases of the rev, script, reference and claims checks
 (`tests/check_pr_rev`, `tests/check_scripts`, `tests/check_reference`, `tests/check_claims`), the
 cases of the pull request comments (`tests/pr_comments`), the cases of the leak detector's graphify
-mode (`tests/leak_graph`), the detector fixtures and the probe
+mode (`tests/leak_graph`), the detector fixtures (the runner smoke checks
+also as root and as a user id above 2^31) and the probe
 self-test (`tests/vprobe/run.vsh`, then its root mode as root) with a pinned V. A second job runs
 the cases of the commit gate, the leak detector's graphify mode and the fixture suite on Windows.
 The workflow runs neither `hooks/check_claims.vsh` on the PR's rev, nor anything on macOS; run
