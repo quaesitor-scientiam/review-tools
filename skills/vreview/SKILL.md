@@ -761,6 +761,29 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    only the first chunk its declarations passed it; with an `#include` between two statements, that
    version read `11 140734780096768` under `-prod`, and ASan reported stack-use-after-scope.
 
+   **A step that records something for a later pass names every declaration the later pass reads
+   (rev 212).** The list above also holds for a table that one step fills and another reads (a
+   summary per callee, an index, a set of names), and most of all when the diff narrows what the
+   step fills. The rows are the places the reader can ask from: every kind of declaration that
+   can hold the construct (functions, constant, global and struct field initializers, top-level
+   statements, function literals, generic methods). For each, a program with the construct there
+   and nowhere else, and the same item also used elsewhere in the old, wider way. Log each
+   request and whether the table held it, on base and on head. A row base held and head misses is
+   a finding, also when base held it by luck and when the generated code comes out the same: the
+   fallback then reads something the step existed to avoid. "No request came from there" is an
+   answer only from the log, never from reading the callers, and only for a program in which base
+   answers a request from that place. The same rows are run again on the fix: a fix that adds the
+   kinds of declaration somebody named is the same defect with a shorter list. Prefer a search of
+   everything outside functions, and test it with a declaration the parser stores elsewhere.
+   Missed on vlang/v branch `claude/project-thread-n0j3sd` (adversarial round 1, 2026-12-27, set
+   aside by a finder, then run): a stage that summarizes callees was narrowed from every callee of
+   a function to the callees in the arguments of its `.map()` calls. It opened functions only.
+   A callee in a `.map()` of a constant, a global or a struct field default had been recorded
+   through another function's ordinary call, and no longer was. The pass logged requests over
+   functions alone and wrote that no request leaves the argument. The fix then added the three
+   declarations and not top-level statements, for which a program that makes no request had been
+   run. A blind pass with this rule found a script that reads freed memory on it.
+
    **A lowering that moves a read out of its expression changes when it runs (rev 198).** When
    a diff turns part of an expression into a statement placed before it (a pending statement, a
    prelude, a temporary declared first), the moved part now runs before every operand to its
@@ -951,6 +974,11 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       characters or words, one input per member), the output of the original and of the mutant on
       it, from a run, or the run that shows no input can tell them apart> (or "no survivor filed
       as equivalent")
+- [ ] Walks (Angle J, rev 212): <per loop of a tree walk the diff adds or changes, a row per node
+      kind that can stand between its start and an item: an ordinary call around it, an argument of
+      another call, a literal's body, the same kind nested, a chain's receiver, a repeated key: the
+      named item behind it in the fixture, the plant that stops there, the test that failed, or
+      SURVIVED> (or "the diff changes no tree walk")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Inputs tried (rev 205), filled before the mutation run from the three lists of Angle J
@@ -5755,6 +5783,19 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   Missed on the same branch (same round, not refuted): the receiver was tested as the first point
   only. A reset placed after the first table was built passed every test and gave a wrong sum
   for the second point. The pass had planted the reset ahead of the whole loop, which is caught.
+- **A walk is tested with the wanted item behind each kind of node (rev 212).** Code that walks a
+  tree to find items (calls, names, nodes of a kind) is wrong most easily by stopping early, and a
+  fixture whose items all sit at the top of the walk never shows it. List the node kinds that can
+  stand between the start and an item: an ordinary call around it, an argument of another call, a
+  function literal's body, a nested item of the same kind, the receiver of a chain, a second
+  item with the same key. The fixture has one named item behind each, and the assert compares the
+  whole set found. With two loops (find the containers, then the items in them), each loop gets its
+  own list. Per kind, plant a version of the loop that does not go below it; per early exit, plant
+  the exit as an end of the whole walk. A plant that passes is a missing-test finding.
+  Missed on vlang/v branch `claude/project-thread-n0j3sd` (adversarial round 1, 2026-12-27, 2
+  confirmed, not refuted): the test had items in nested `.map()` calls, a chain and a literal. A
+  first loop that skipped call arguments or literal bodies passed it, and so did a second loop
+  that stopped at any ordinary call. The pass had planted "no descent at all", which is caught.
 - **The rows of "Inputs tried" come from three lists, printed before the mutation run (rev 205).**
   Run them from the checkout, with the PR base, and fill the rows before anything slow starts:
   ```sh
@@ -7311,6 +7352,12 @@ Equivalent mutants (Angle J, rev 210):
 <the mutant — the input that should tell it from the original — the output and exit of the
 original and of the mutant — DIFFERS (= not equivalent, a finding) or SAME on every input tried,
 with the inputs> (or "no survivor filed as equivalent"); "equivalent by reading" is not a cell
+
+Walks (Angle J, rev 212), one row per loop and node kind, never one row for the whole walk:
+<file:line of the loop — node kind between its start and an item — the named item behind it in
+the fixture, or GAP — the plant: this loop does not go below this kind, all else unchanged — the
+test that failed, or SURVIVED (= finding)>. "No descent at all" is not one of these rows: it fails
+for every kind at once. (or "the diff changes no tree walk")
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
