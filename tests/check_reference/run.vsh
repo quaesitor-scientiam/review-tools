@@ -226,6 +226,12 @@ os.setenv('GIT_CONFIG_GLOBAL', t.work + '/no_config', true)
 os.setenv('GIT_CONFIG_SYSTEM', t.work + '/no_config', true)
 os.unsetenv('GIT_DIR')
 os.unsetenv('GIT_WORK_TREE')
+// No GIT_TRACE variable of the caller reaches git: one of 0 would silence a configured trace.
+for name in os.environ().keys() {
+	if name.to_upper_ascii().starts_with('GIT_TRACE') {
+		os.unsetenv(name)
+	}
+}
 t.check = t.work + '/check_reference.exe'
 built := os.exec([@VEXE, '-skip-running', '-o', t.check, script])
 if built.exit_code != 0 {
@@ -819,6 +825,23 @@ for name in traces {
 t.expect('an_upstream_with_no_common_commit_traced_four_ways', '-', [])
 for name in traces {
 	os.unsetenv(name)
+}
+// git also traces on a [trace2] setting of the global config, which unsetting variables does not
+// stop.
+// Each control sees that this git writes beside its silent answer under that setting.
+for key in ['normalTarget', 'perfTarget', 'eventTarget'] {
+	t.repo('unrelated_config_${key}')
+	g(['checkout', '-q', '--orphan', 'other'])
+	commit('other root')
+	g(['branch', '-q', '--set-upstream-to=main'])
+	config := t.work + '/trace2_${key}'
+	put(config, os.read_file(t.work + '/no_config')! + '[trace2]\n\t${key} = 2\n')
+	os.setenv('GIT_CONFIG_GLOBAL', config, true)
+	traced := start('git', ['merge-base', 'main', 'HEAD'])
+	t.check('control_git_traces_on_${key}', traced.code == 1 && traced.out == '' && traced.err != '',
+		'exit ${traced.code}: ${traced.out}${traced.err}')
+	t.expect('an_upstream_with_no_common_commit_with_${key}_configured', '-', [])
+	os.setenv('GIT_CONFIG_GLOBAL', t.work + '/no_config', true)
 }
 
 // Settings and attributes that would colour, replace or hide the lines of a diff.

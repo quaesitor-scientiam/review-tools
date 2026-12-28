@@ -73,8 +73,8 @@ fn run(exe string, args []string) (int, string, string) {
 	return code, text, errors
 }
 
-// git runs git in `root` under LC_ALL=C, with no GIT_TRACE variable, which would write to stderr,
-// and returns its exit code, its stdout and its stderr; -1 and no words when git is not on PATH.
+// git runs git in `root` under LC_ALL=C with tracing off, which would write to stderr, and returns
+// its exit code, its stdout and its stderr; -1 and no words when git is not on PATH.
 fn git(root string, args []string) (int, string, string) {
 	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
 	os.setenv('LC_ALL', 'C', true)
@@ -85,6 +85,11 @@ fn git(root string, args []string) (int, string, string) {
 		if spelled.starts_with('GIT_TRACE') {
 			os.unsetenv(name)
 		}
+	}
+	// A [trace2] setting of the global or system config traces too. A variable of 0 overrides it,
+	// an empty one does not.
+	for name in ['GIT_TRACE2', 'GIT_TRACE2_PERF', 'GIT_TRACE2_EVENT'] {
+		os.setenv(name, '0', true)
 	}
 	// --literal-pathspecs: a path here is a file's name, not a pattern.
 	mut all := ['-C', root, '--literal-pathspecs']
