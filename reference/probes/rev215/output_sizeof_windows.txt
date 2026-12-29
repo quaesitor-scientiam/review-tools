@@ -1,0 +1,8 @@
+gcc : control sizeof(f64)=8
+gcc : sizeof(NoBytes) direct=0 generic=0
+clang : control sizeof(f64)=8
+clang : sizeof(NoBytes) direct=0 generic=0
+tcc : control sizeof(f64)=8
+tcc : sizeof(NoBytes) direct=1 generic=1
+msvc : control sizeof(f64)=8
+msvc : sizeof(NoBytes) direct=1 generic=1
