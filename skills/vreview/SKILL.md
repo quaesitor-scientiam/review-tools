@@ -761,6 +761,29 @@ does. Standard and Lite keep the per-angle cap and normal N/A discretion.
    only the first chunk its declarations passed it; with an `#include` between two statements, that
    version read `11 140734780096768` under `-prod`, and ASan reported stack-use-after-scope.
 
+   **A step that records something for a later pass names every declaration the later pass reads
+   (rev 212).** The list above also holds for a table that one step fills and another reads (a
+   summary per callee, an index, a set of names), and most of all when the diff narrows what the
+   step fills. The rows are the places the reader can ask from: every kind of declaration that
+   can hold the construct (functions, constant, global and struct field initializers, top-level
+   statements, function literals, generic methods). For each, a program with the construct there
+   and nowhere else, and the same item also used elsewhere in the old, wider way. Log each
+   request and whether the table held it, on base and on head. A row base held and head misses is
+   a finding, also when base held it by luck and when the generated code comes out the same: the
+   fallback then reads something the step existed to avoid. "No request came from there" is an
+   answer only from the log, never from reading the callers, and only for a program in which base
+   answers a request from that place. The same rows are run again on the fix: a fix that adds the
+   kinds of declaration somebody named is the same defect with a shorter list. Prefer a search of
+   everything outside functions, and test it with a declaration the parser stores elsewhere.
+   Missed on vlang/v branch `claude/project-thread-n0j3sd` (adversarial round 1, 2026-12-27, set
+   aside by a finder, then run): a stage that summarizes callees was narrowed from every callee of
+   a function to the callees in the arguments of its `.map()` calls. It opened functions only.
+   A callee in a `.map()` of a constant, a global or a struct field default had been recorded
+   through another function's ordinary call, and no longer was. The pass logged requests over
+   functions alone and wrote that no request leaves the argument. The fix then added the three
+   declarations and not top-level statements, for which a program that makes no request had been
+   run. A blind pass with this rule found a script that reads freed memory on it.
+
    **A lowering that moves a read out of its expression changes when it runs (rev 198).** When
    a diff turns part of an expression into a statement placed before it (a pending statement, a
    prelude, a temporary declared first), the moved part now runs before every operand to its
@@ -910,6 +933,10 @@ recall-driven failure mode this skill has repeatedly found unreliable.
 - [ ] Comment ledger (Angle I, rev 101): <one row per line `detect_external_behavior_claims` lists,
   one per comment sentence the diff adds or edits about the project's own code, quoted (rev 181),
   one per line `detect_cited_sections` lists, with the words copied from that section (rev 185),
+  plus one per citation it did not list, added by hand (rev 210),
+  and each RFC the commit names run with `--rfc` on each changed file, with `--prose` on the
+  commit message and PR body, one row per `FLAG:` or `not checked:` line with what was done
+  about it or the reason it needs nothing (rev 210),
   and one per comment line a rerun's fix adds; sentences in the diff: <n>, rows: <n>>
   (or "the diff adds or edits no comment")
   Since rev 197 also one row per sentence of the commit message and PR body about cause, coverage
@@ -921,6 +948,61 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       each list it is drawn from,
       that list's first entry planted, the test that fails> (or "no changed line picks one entry out
       of several")
+- [ ] Loops in parts (Angle J, rev 216): <per loop over partial reads or writes that holds a
+      changed line or calls a changed function, even when no line of the loop changed: each of
+      the four hand mutants, the test that fails or SURVIVED> (or "the diff reaches no such loop")
+- [ ] New results (Angle C, rev 216): <per result a changed call can now return: each caller
+      branch that handles it, each limit of that branch run on base and head, a descriptor past
+      FD_SETSIZE included> (or "no call returns anything new")
+- [ ] Pinned numbers (Angle J, rev 210): <one row per constant, enum member or wire number the diff
+      adds or changes: the number and the section and words of the specification that give it, the
+      test line that writes that literal, the planted change of the value, the test that fails>
+      (or "the diff adds no such value"). `vprobe mutate` does not change enum values: plant by hand
+- [ ] Order claims (Angle J, rev 210): <one row per claim that a check runs before another, in the
+      brief, the commit message, a comment or a test name: the whole input that holds every fault,
+      the planted order, the test that fails and the words of its failure message>
+      (or "no order claim")
+- [ ] Order pairs (Angle D, rev 210): <one row per pair of checks that can both fire, a check in
+      another function of the same path included: the input that carries both triggers, the code or
+      alert on base and on head, whether the commit message lists the pair> (or "no check moves")
+- [ ] Error exits (Angle J, rev 210): <the search over the new lines for `!`, `return error` and
+      `or {` with its count, then one row per exit: the test line that reads its code, the planted
+      other code, the test that fails> (or "the diff adds no error exit")
+- [ ] Value classes (Angle J, rev 210): <per guard on a field of a message, header or record: the
+      first, a middle and the last value of the field with the row that runs each, the mutant that
+      narrows the guard to the sample, the test that fails> (or "no changed guard on a field")
+- [ ] Lookups by id (Angle J, rev 210): <one row per lookup of the code under review that finds a
+      thing by a number, a name or a key (a section, a header, a map key): the two ids where one
+      is only the start of the other, the test line that runs the pair, the planted mutant that
+      makes the equality a prefix or a contains test, the test that fails> (or "no lookup by id")
+- [ ] Equivalent mutants (Angle J, rev 210): <one row per survivor filed as equivalent, in the
+      survivors file or in the report: the input built to tell it from the original (for a set of
+      characters or words, one input per member), the output of the original and of the mutant on
+      it, from a run, or the run that shows no input can tell them apart> (or "no survivor filed
+      as equivalent")
+- [ ] Check order swaps (Angle J, rev 217): <one row per ordered pair of checks that read one input
+      and give different errors, in each function the diff changes: the swap planted, the test that
+      fails and its message> (or "no changed function has two such checks"). A pair not reached is
+      named as not reached, never left out
+- [ ] Plain-error exits (Angle J, rev 217): <one row per exit that stays a plain error, old ones
+      too: the specific code planted on that exit, the test that fails on the code> (or "the diff
+      touches no such exit"). Rows not reached are named
+- [ ] Search bounds (Angle J, rev 217): <per membership or search over a list: the list positions
+      the tests put the target at, and a prefix-bounded mutant for each bound 1, 2, 4 and 8 with
+      the test that fails> (or "no search over a list"). Bounds not reached are named
+- [ ] Helper stage rows (Angle J, rev 217): <one row per test helper in the diff that runs several
+      stages: what it returns when an earlier stage fails, the plant that makes stage one fail in
+      each row, the test that fails> (or "no multi-stage test helper"). Helpers not read are named
+- [ ] Walks (Angle J, rev 212): <per loop of a tree walk the diff adds or changes, a row per node
+      kind that can stand between its start and an item: an ordinary call around it, an argument of
+      another call, a literal's body, the same kind nested, a chain's receiver, a repeated key: the
+      named item behind it in the fixture, the plant that stops there, the test that failed, or
+      SURVIVED> (or "the diff changes no tree walk")
+- [ ] Exits and secrets (Angle G, rev 213): <one row per exit of each function that holds a secret x
+      memory mode: the secrets alive there, what wipes each, the run that searched for all of them>
+      (or "the diff holds no secret")
+- [ ] Lines for one mode (Angle J, rev 213): <per line of the two searches: the change planted, the
+      test of a default run or the CI job that fails, or GAP> (or "none")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Inputs tried (rev 205), filled before the mutation run from the three lists of Angle J
@@ -1990,6 +2072,19 @@ type became bare `t:map`, so `map_entries_recipe`'s first-non-empty loop stopped
 on it and hid a later entry's `Foo`; and its `keys().first()` reached builtin's
 erased `voidptr`, under a comment saying its methods don't depend on the types.
 
+**A changed result takes callers down a branch they never reached, with its own limits (rev
+215).** When a diff makes a call return what it did not return before (`EAGAIN` where it
+blocked, a short count where it sent everything, an error where it waited), follow every
+caller to the branch that handles the new result and list that branch's limits: `select`
+refuses a descriptor number at or past `FD_SETSIZE`, a retry has a count, a wait has a
+timeout, a buffer has a size. Each limit is a row, run on base and on head with an input that
+reaches it: for `select`, a descriptor moved past `FD_SETSIZE` with dup2, both for the call
+that changed and for every other user of the descriptor (a reader on the same connection).
+Missed on vlang/v#38250 (adversarial round 1, 2026-12-28, 3 of 3 refuters): on macOS a timed
+write on a socket numbered past `FD_SETSIZE` used to block in `send` and finish.
+With the socket switched to nonblocking, `send` returned `EAGAIN`, the loop went on to
+`wait_for_write`, and its `select` refused the descriptor, so the write failed.
+
 ### Angle D — Full-file holistic (the Codex angle)
 **This angle reads the whole file, not just the diff.** It is the primary fix for
 findings our incremental review misses.
@@ -2305,6 +2400,26 @@ For each touched file, after reading it in full:
   `v run \"${CLAUDE_PLUGIN_ROOT}\"/detectors/detect_flag_priority_order.v <file>`
   (enumerate-and-verify: lists every function with 2+ early-return single-
   field boolean checks, in source order, for an explicit both-true review).
+- **A check made to run after new parsing is crossed with the faults that parsing can report
+  (rev 210).** When the diff makes an existing refusal run after a step that can also refuse
+  (reading what follows it, a new check placed ahead of it), the outcome of the first refusal
+  moves for every input that carries its trigger and a fault of the new step. Cross them: one row
+  per pair, the old trigger with each fault of each step now ahead of it, run on base and on
+  head, with the code or alert of each side in the row. An order claim that lists only the new
+  checks against each other is not this table. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (adversarial round 1, 2026-12-22, confirmed by 3 of 3
+  refuters): a non-empty session id used to get the QUIC protocol violation error before anything
+  after it was read; the version check made the extensions parse first, so a hello with a session
+  id and a repeated extension, a wrong extension length, a body cut off after the id, or a
+  malformed version list now got a decode error. The brief and the pass crossed the new checks
+  with each other, and no row crossed them with the old session id refusal.
+  **Order changes are listed per pair of checks that can both fire (rev 210).** A pair includes a
+  check in another function of the same path (the hello is read in one function, its cipher suites
+  refused in another). List each pair with the code or alert of base and of head, in the commit
+  message too. Missed on the same branch (found in the same session after adversarial round 2,
+  2026-12-23, not one of its five findings): the cipher suite refusal came to run after the version
+  check, so a hello with an unsupported cipher and no supported_versions gave 0x146 on head and
+  0x128 on base, and the commit message listed no such pair.
 - **A per-branch `locally_reset` check is not a substitute for a dispatch-level
   CONTINUATION gate:** RFC 9113 §6.10 requires rejecting ANY CONTINUATION frame
   when no HEADERS/CONTINUATION block is currently incomplete (`awaiting_cont ==
@@ -2634,6 +2749,18 @@ incremental review:
   3 refuters): a ClientHello from before TLS 1.3 got decode_error when it had no extensions,
   illegal_parameter when it offered compression, and unexpected_message when it had a session ID,
   never protocol_version. The tests changed one field of a TLS 1.3 message at a time.
+- **A moved check lists every pair it re-orders, each run on base and head (rev 217).** When a
+  diff moves a check before or behind others (a refusal put after a parser, a parse lifted into
+  the caller), cross it with every check of the function's exit list, whatever its topic (a cipher
+  suite against a malformed version list): one input per pair that fails both, run on the base
+  build and on head, written as an Order pairs row (rev 210). The pairs come from the exit list,
+  not from the tests or from the checks that look related. A pair whose error differs is a row of
+  the table the commit message or PR body holds. A pair that table does not hold is a finding even
+  when both builds refuse; "intended by the message" quotes the sentence that lists that pair.
+  Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 10 confirmed, 3 from the regress
+  lens): the session-ID refusal moved behind the extension parsing; a blind pass ran two pairs
+  (a session ID with a repeated extension, with a cut-off body), called them intended, and never
+  tried an unsupported suite with an odd version list (base: handshake_failure, head: decode_error).
 
 ### Angle F — Concurrency / race matrix
 
@@ -3299,6 +3426,23 @@ declared lock. Pay special attention to:
   round (finding 2): on Linux the stop signal rejected only an alternate signal stack, so a
   thread sleeping on a ucontext stack made the collection scan unmapped memory and crash. Base
   had left such a thread alone unless it allocated.
+- **A setting of the descriptor is shared by every user of it (rev 216).** The mode flags of a
+  socket or file (`O_NONBLOCK`, `O_APPEND`, close-on-exec), its timeouts and its options belong
+  to the open file, not to the call or the thread that sets them, so each is a Matrix 1 row with
+  every user of the descriptor as a reader. When a diff changes one for the length of a call and
+  puts it back, write and run, on base and on head, one row each for: a mode the caller set
+  before the call (the restore puts back what was read, not a cached field such as
+  `is_blocking`); another thread reading or writing the descriptor while it is switched (its
+  calls now take the waiting branch, with that branch's limits: Angle C, rev 216); a second call
+  of the same kind whose restore ends the first one's switch; and a close by another thread
+  before the restore, after which the number can belong to another socket. A flag given to one
+  call (`MSG_DONTWAIT`) changes nothing others share: a diff that drops one for a switch of the
+  descriptor is a regression row on every system that honours the flag. Missed on vlang/v#38250
+  (adversarial round 1, 2026-12-28, 4 findings, 3 of 3 refuters each): a timed write switched the
+  socket to nonblocking for its length on every system. A mode the caller set was reset, a
+  reader numbered past `FD_SETSIZE` failed during the write, a second timed writer on Linux lost
+  its timeout (head blocked 3 of 3 times, base timed out 3 of 3), and on macOS a restore after a
+  close made an unrelated socket blocking in about one round in seven.
 ### Angle G — Security
 For changes that touch TLS/crypto, `unsafe {}` blocks, or protocol parsing arithmetic, check the
 security-specific surface. Skip this angle for pure doc/test-only changes with no C interop and no
@@ -3340,6 +3484,19 @@ wire-parsing code.
   from `decode_varint`) check in an EARLIER round of this same review — the copy carried the
   check's SHAPE but not its precondition, since `encode_stream_frame`'s `offset` is caller-
   supplied and can be arbitrarily close to `u64::MAX`, making the sum itself wrap.
+  **A size made from a caller's count is such a sum, protocol or not (rev 214).** G3 names wire
+  fields, and a pass on code with no protocol marks it N/A. Every product or sum of a count and
+  an element size that reaches an allocator, a copy or a size field gets a row: the largest
+  count the type holds, the product at that count, and the line that refuses the count before
+  the multiplication. With no such line, run the count that wraps to a small size, and a
+  negative one, on head; a call that returns success with less room than was asked is a
+  finding, however large the count. A cast to an unsigned type after the product recovers
+  nothing. The guard divides (the count against the limit over the element size), and a type
+  of size zero gets its own row. Missed on vlang-science/vsl branch
+  `cuda-fix-add-scalar-memory-tests` (adversarial round 1, 2026-12-28, 3 of 3 refuters): the
+  byte size of a device allocation was the element size times the count, cast afterwards; a
+  count just past two to the power 61 of eight-byte elements came back as success with eight
+  bytes. Three inline passes tried a negative count, zero and small counts.
 - **G4 Information leakage:** `eprintln`, `println`, and log calls that interpolate internal state
   risk leaking session IDs, keys, or user data. For every log/print call in the diff, verify the
   interpolated variables are safe to expose (frame types, error codes, byte counts are fine; keys,
@@ -3649,6 +3806,27 @@ wire-parsing code.
   the keys of `block`, which then encrypted with an all-zero key schedule instead of panicking, and
   `-autofree` did the same with no `free` in the program; the README described only the first row
   and said "released" also under `-prealloc`.
+  **A new `free`, or more work in an old one, is compiled against copies in every mode (rev 213).**
+  A mode in which the compiler frees by itself may refuse to copy a value whose type it has to
+  clean up. For each type whose `free` the diff adds or extends, compile small programs that copy
+  a value of it (`d := *c`, a field, an element, a returned value; in `main` and in another
+  function) on base and on head, in each mode. One that base compiled and head refuses is a
+  finding, or a sentence in the PR text. One refused form does not settle the others: on the
+  branch named below a refuter whose forms base refused too called the finding wrong, and the
+  finder's program compiled on base.
+  **Every secret is searched for at every exit, in every mode (rev 213).** List the exits of each
+  function that holds a secret: each `return`, each call with `!` or `?` that can leave, each
+  `or` block that returns, a panic that a caller can recover. For each exit list every secret
+  created before that line, objects that hold one included (a MAC, a cipher, a hash state), and
+  what wipes it there in each memory mode. Read a cleanup under a mode condition
+  (`$if !autofree { x.free() }`) as two rows: in the other mode it does nothing, and the wipe has
+  to come from a step that this exit may not reach. Then run each exit that an input can force,
+  with a pattern for every secret in its row, not only for the one the exit is about. An object
+  created before a step that can fail, and first needed after it, moves behind that step. Missed
+  on vlang/v branch `claude/project-thread-b82hlh` (commit `337beb818b`, adversarial round 1,
+  2026-12-28, not refuted): PSIV `decrypt` created its MAC before a decryption that a forged tag
+  stops with an error. Under `-autofree` that exit left the one-time key on the heap. The test of
+  the exit searched for the plaintext only, and passed in that mode.
   **A sentence that promises a wipe is run in every memory mode (rev 189).** For each doc or
   comment sentence such as "wipes its temporary copies", search memory for the secret under each
   mode of the compiler (for V the default, `-gc none`, `-autofree`, `-ownership`, `-prealloc`) and
@@ -4049,6 +4227,15 @@ changes:
   refuted): the message said that a receiver holding any point but the identity gave a wrong sum.
   Base multiplied the old point by a power of two, so every point of order two, four or eight
   dropped out and the sum was right. The pass ran three receivers and none of those.
+- **A before/after list in a commit message is run on base, outcome by outcome (rev 217).** A
+  sentence that lists what base did for a class of inputs ("before, such a hello got A, B or C")
+  gets one run on the base build for each outcome it names; an outcome no input of the class
+  reaches is false. Beside the runs, read base's own check order for the whole class: a check that
+  ran earlier and answered first makes the later outcomes unreachable. The list is never written
+  from the diff (hard rule 4). Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 1 of
+  10): the message said a hello that does not offer TLS 1.3 got missing_extension for no key
+  share or a key share that is no point. Base checked the versions first, so that hello got
+  handshake_failure, or missing_extension for the versions; the key-share checks never ran.
 - **A cause is settled on the state the failing run had (rev 197).** When two readers of one
   thing disagree (a test and the program under test, two tools, two runs), list every difference
   between them: the program each one starts (`command -v` in each one's own environment),
@@ -4099,6 +4286,16 @@ changes:
   The ledger of both inline passes had one row, for a sentence about what valid V allows. A first
   blind pass with this bullet, which did not yet ask for quotes and a count, wrote "Test comments:
   match the code" over that sentence.
+  **A sentence about what a build or a run needs is read once per platform (rev 214).** "Needs
+  X to build", "works without Y" and "with or without the flag" are true or false for each
+  platform's own files. List the files each platform compiles (name suffixes, `$if` blocks,
+  flag lines) and find X in each list; a run on the review machine shows one of them. Where X
+  is in one platform's files only, the sentence names that platform, or it is a finding.
+  Missed on the same vsl branch (same round, 3 of 3 refuters): a test file's header said the
+  module needs the CUDA headers to build. The only include lines are in the Windows flags file,
+  added by the same branch; Linux and macOS set paths and libraries and read no header. The
+  ledger row was a run without the flag, on Windows. Sharpens the rev 119 bullet below, which
+  names `$if` branches behind a behaviour, not the files a platform's build reads.
 - **A cited section is quoted, one row per citation (rev 185).** A comment, doc or error text that
   names a section (an RFC, a manual page, another project's doc) gets one ledger row for each
   section it names, and the row quotes the words of that section that say what the sentence says.
@@ -4111,11 +4308,12 @@ changes:
   that says something near it (that a field must be present, and not what it means) is a false
   citation and a finding. The section is opened in this pass, in the document the project follows.
   **The rows come from `detect_cited_sections`.** It is in the batch and numbers one line per
-  section of an RFC that a new or changed sentence names; name a changed `.h` or `.c` file to the
+  section of an RFC that it reads in a new or changed sentence (it misses some, so add those by
+  hand); name a changed `.h` or `.c` file to the
   batch yourself, since it picks none. Copy its lines into the ledger before reading a section and
-  fill each one. The count under the ledger is the detector's count; a line without a quote is a row
-  that was not checked, and a pass with one is not finished. Sections of other documents are added
-  by hand.
+  fill each one. The count under the ledger is the detector's count plus the rows added by hand
+  (sections it missed and sections of other documents); a line without a quote is a row that was
+  not checked, and a pass with one is not finished.
   Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 2, 2026-12-19, set
   aside by a finder, settled by reading both): "RFC 9001 §8.1 and RFC 7301 §3.2: the server's
   order decides". Only RFC 7301 says that. The ledger of the pass before had the row, with the
@@ -4137,6 +4335,61 @@ changes:
   Missed on vlang/v branch `claude/quic-tls-server-handshake` (adversarial round 1, 2026-12-18, two
   suspicions the finders had set aside, confirmed by running them): `new` took ALPN names of 0 and
   256 bytes, and one PEM block with two certificates in it was loaded as one.
+- **Every text of the commit is searched for citations, and a permissive rule needs its
+  sentence (rev 210).** The citation search reads the commit message, the PR body and the
+  comments of the test files as well as the source comments, and every document they name, not
+  only the one the change implements (rev 150 made the message a doc and rev 185 made a citation
+  a quote; this joins them). A sentence that says a document tells an actor to ignore, accept or
+  skip something rests on a quoted sentence that says so; a section that only makes it possible
+  (a length prefix that lets a reader skip an entry) is not in that section. Missed on vlang/v
+  branch claude/quic-server-hello-alerts (adversarial round 1, 2026-12-22, confirmed by 3 of 3
+  refuters): the commit message and a test comment said RFC 6066, section 3, tells a server to
+  ignore a name of a type it does not know; the section says only that later types start with a
+  length field and that names may be treated as opaque. The ledger of the pass held quoted rows
+  for the sentences of the source comments that cite RFC 9846 and none for the test comment or
+  the message.
+- **A cited section and a quoted sentence are run against the text of the RFC (rev 210).** For each
+  RFC the commit names, in any text of it, run this on every changed file (<rfc> is the text
+  of the RFC, <base> the file before the change; the batch does not pass `--rfc`, so it is by hand):
+  `v run "${CLAUDE_PLUGIN_ROOT}"/detectors/detect_cited_sections.v --rfc <rfc> <file> <base>`
+  Exit 1 means a FLAG line or something that was not checked. A FLAG line is a finding until
+  the sentence is rewritten or the right section is quoted; an ok line says only that the words
+  are there, and a verb the section does not use can flag falsely: read the section. A
+  `not checked:` line is a row to do by hand, never a pass. The detector is a partial first pass:
+  it misses citations, quotes and claim words, so exit 0 does not show that a text is right, and
+  each cite is still read against its section (the `--rfc mode` block in its source). A
+  commit message or PR body is run with `--prose`.
+  Missed on
+  vlang/v branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, confirmed by 2
+  of 2 refuters): a test comment said RFC 9846 section 6.2 gives each alert a number; 6.2 has
+  descriptions and the numbers are in the enum of section 6. Round 1 had one false citation too
+  (RFC 6066 section 3), so the class came back in two rounds.
+- **A checker of another document is run on a real copy of it, one form at a time (rev 210).**
+  Reading the checker and planting mutants finds what its author thought of; the document holds
+  forms the author did not. List them from a copy of the document with a command, never from
+  memory: the lines in column 0 that are no numbered heading, each line that ends in a hyphen,
+  each page break with its header and footer, each shape of the line that names the document.
+  Each form gets an input, a fixture and a run, and the output is read against the document. Run
+  every mode under another name too (a commit message in a file that does not end in `.md`),
+  each lookup with an id that is only the prefix of another, and a file that lacks each line the
+  checker looks for. A form with no fixture is a finding. "The lookup is exact equality" is a
+  reading: write a file with sections 6.1 and 6.10, cite one, and run it. A checker that reads the
+  words next to a cite gets one false word in each place a claim can stand: before the cite, after
+  it, past a bracket or a comma, after `and`, in a heading only, after a `!`. A false word that
+  prints ok is a finding. Missed on review-tools rev 210 (two blind passes of rev 210,
+  2026-12-23, 8 and 9 of 14 caught): the first named the skipped cites but not a quote broken at
+  a hyphen, an unnumbered heading that ends no section, a message read without `--prose`, a
+  prefix section number or a file with no name line. The second missed the prefix number again
+  (read, not run), a claim word only in a heading and `!`, and passed `RFC 9846 section 6.2
+  (Error Alerts) says zebras are fatal.` and `zebra alerts are in RFC 9846 section 6.2 and fatal.`
+- **A sentence that says all, every, each or never is checked against every row (rev 210).** In a
+  comment on a table of test rows, a list of cases or a set of branches, the claim is read against
+  each member, and the ledger row says which were read. Missed on vlang/v
+  branch claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, confirmed by 1 of 2
+  refuters): the comment of a refusal table
+  said all rows list the same
+  groups as a valid hello; the X25519 row lists others and takes the first hello only, so the
+  second-hello X25519 path had no test.
 - **Every new comment that says what another tool does gets a probe (rev 101).** Run
   `detect_external_behavior_claims` (in the batch; it lists the comment lines the diff adds
   that name V, its parser or checker, the C backend, GCC, Clang, TCC or MSVC, or say the code
@@ -4270,8 +4523,10 @@ changes:
   missed was that last comment, compared with V and not with the code beside it.
 
   **Artifact: comment ledger.** One row per line the detector lists, per comment sentence the
-  diff adds or edits about the project's own code (rev 181), and per comment line a rerun's fix
-  adds: `file:line — claim — program and consumers run — code it describes and
+  diff adds or edits about the project's own code (rev 181), per line `detect_cited_sections`
+  lists and per citation it missed
+  (rev 210), per `FLAG:` or `not checked:` line of its `--rfc` runs (rev 210), and per comment line
+  a rerun's fix adds: `file:line — claim — program and consumers run — code it describes and
   whether it matches — result`.
 
 - **Probe a claim about another tool where the code relies on it (rev 105).** A comment that
@@ -4798,6 +5053,17 @@ adds or changes:
   vlang/v branch `claude/key-wiping-aes`, adversarial round 1, 2026-12-23: the pass ran the
   new tests under four modes but not `-prealloc`, where `aes_key_wipe_test.c.v` failed its two
   controls and a planted no-op `free` passed its three scans).
+  *A line for one mode has a test that a default run starts (rev 213):* list each added line that
+  matters in one memory mode only. Two searches over the diff find them: `$if` with a mode name
+  (`autofree`, `prealloc`, `gcboehm`), and comments that name a mode ("with `-autofree` ..."),
+  since the line may have no condition at all, such as a slice in place of a plain assignment.
+  Break each one and run the tests the way CI runs them, without adding the mode by hand. One
+  that passes is a GAP, also when a run you started by hand in that mode fails: nobody repeats
+  that run. The fix is a test that starts the compiler in that mode, or a CI job that does, named
+  from the CI files. Missed on vlang/v branch `claude/project-thread-b82hlh` (adversarial round
+  1, 2026-12-28, not refuted): two fixes for `-autofree` could be taken back with every default
+  test passing. The pass had run all files under `-autofree` by hand and called the mode covered;
+  "a promise that no job runs is a GAP", above, was there and was not applied.
   *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
   after each early return (`$if prealloc { return }`). A test that hands in memory which the
   release skips cannot see the first.
@@ -4999,6 +5265,101 @@ adds or changes:
   property makes the test pass trivially. vlang/v#31799 round 2: compact-mode
   coverage depended on `starts_with('math')` in the compact-naming rule; the
   test now asserts `__vf_function_mathgeom__Pair_sum(i64 ` in each mode.
+- **A test pins a number from the specification (rev 210).** An expected value that the test
+  computes with the function or constant under test holds for every value that constant takes.
+  For each constant, enum member or wire number the diff adds, plant a change of its value; a
+  survivor needs a row that writes the number from the specification. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): the number of
+  the new alert was changed by one and both test files still passed, since every expected code
+  was built from the name of the alert. No mutant of the pass changed that value.
+  `vprobe mutate` does not change an enum value, so plant it by hand. The pass writes a Pinned
+  numbers row for each, with the words of the specification that give the number.
+- **An added error exit has a test that reads its code (rev 210).** For each added error exit
+  (a propagating !, an or block that returns an error), plant a different code on it and read
+  that a test fails on the code, not only on is-an-error. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (the same round, confirmed by 3 of 3 refuters): replacing the
+  propagated parse error of the version list by a version alert left both test files green,
+  because no row sent a broken version list and asserted its code.
+  Count the exits from the source (a search over the new lines for `!`, `return error` and `or {`),
+  one row each (rev 210). Missed again on the same branch (round 2, 2026-12-23, confirmed by 2 of 2
+  refuters): three exits of the fixed part (cipher suites length, cut off after the session id,
+  missing extensions length) were each swapped for a version alert and the tests passed, since the
+  rows of the fixed part read `err.msg()` and none read `err.code()`. The Error exits row of the
+  Artifacts block holds the count.
+- **A kill counts for the reason the test names (rev 210).** Hard rule 5 says a kill belongs to
+  the test written for that line; read the failure message of the killing test as well. An order
+  test that fails because its fixture is cut short (a body ending after a length byte, so a
+  truncation error comes first) kills the planted order for an incidental reason and pins
+  nothing. For each order claim, write a whole input that carries every fault and run the planted
+  order against it. Missed on vlang/v branch claude/quic-server-hello-alerts (the same round,
+  confirmed by 3 of 3 refuters): moving the version check behind the session id check failed only
+  a test whose body ends after the id length byte; no row held a whole hello with a bad version,
+  an offer of TLS 1.3 and a session id.
+  The pass writes an Order claims row for each order claim, with the failure message of the
+  test that kills the planted order. A pass that does not read that message has not run it.
+- **A guard on a field is pinned by rows for each class of its values (rev 210).** A guard that
+  reads one value of a field (a type byte, a length, a count) also decides the outcome for every
+  other value, so one sample row pins one point. Write rows at the first, a middle and the last
+  value of the field (types 1, a middle one and 255; lengths 1, a middle one and the maximum a
+  real client sends, 32 for a session id), and plant the mutant that narrows the guard to the
+  sample (`== 1`, `!= 1`). A survivor is a finding. Missed on vlang/v branch
+  claude/quic-server-hello-alerts (adversarial round 2, 2026-12-23, each confirmed by 2 of 2
+  refuters): the guard on a name of length 0 and type 0 covers the types 2 to 255 and the rows
+  used type 1, so a mutant `name_type != 1` survived; every session id row had one id of one
+  byte, so `session_id_len == 1` survived, and a client sends 32. The Value classes row of the
+  Artifacts block holds the rows.
+- **A mutant is equivalent when a run says so, not a reading (rev 210).** A survivor that is
+  filed as equivalent gets an Equivalent mutants row: the input built to tell it from the
+  original, one per member when the code tests a set (`.`, `?` and `!` as sentence ends; a
+  header with spaces and with a tab after the number), and the output of both builds; where
+  `vprobe` asks its dispositions file to quote code for an equivalent row, quote it there too. A
+  row that differs is a missing test. Missed on review-tools rev 210 (blind passes 3 and 4,
+  2026-12-23 and 12-24): both left `!` as a sentence end unnamed, and pass 4 judged the three
+  sentence-end mutants "equivalent by reading" when no fixture of the 88 holds a `!`; both named
+  the name line but not the text after the number. The bullet on a
+  checker's skip lists these forms, and
+  two passes in a row did not run them.
+- **A lookup by id is a row of the Artifacts block, with its prefix pair run (rev 210).** Code that
+  finds a thing by a number, a name or a key (a section `6.1` beside `6.10`, a header, a map key)
+  gets one Lookups by id row: the two ids where one starts the other, the test that runs them,
+  and the mutant that turns the equality into a prefix or contains test with the test that
+  fails. Running the pair and seeing the right answer is half a row: the other half is the test
+  that would notice the wrong one. Missed on review-tools rev 210 (blind passes 2 and 3
+  of rev 210, 2026-12-23): the first read the lookup as exact equality and ran nothing; the
+  second ran 6.1 and 6.10, saw correct output and named no missing fixture. Two passes in a row
+  missed it with the rule in a bullet, so the row is part of the Artifacts block.
+- **A checker's skip is printed, counted and not a pass; its fixtures pin each stop (rev 210).**
+  A detector or pass that cannot check a cite, a quote or a file prints that line with the
+  reason, counts it in its result and does not exit 0. Its own fixtures hold a row for each
+  character that ends a clause, each heading shape, each header form (spaces and a tab after the
+  number), each sentence end (`.`, `?` and `!`), an odd count of quote marks in one
+  block with a later pair after it, a number that is only a prefix of another (6.1 beside 6.10), a
+  word that stands only in a heading, a file with no name line, and each kind of skip; plant the
+  mutant that removes each and read which fixture fails. A skip that exits 0 is a finding unless
+  the checker documents that it leaves that out; an untested stop is a finding. Missed on
+  review-tools rev 210 (adversarial round 1, 2026-12-23, 14
+  confirmed: 13 by 3 of 3 refuters, one by 2 of 3): `--rfc` dropped a cite of another RFC, a cite
+  with no RFC, and a quote in a trailing comment with "none flagged" and exit 0; the form
+  `section 6.2: claim` read no words and printed ok; five stops and shapes had no fixture.
+- **What a checker's reader did not take is listed from the raw text, and a filter that
+  quiets a line is run on what it must still list (rev 210).** A printed skip covers only the
+  inputs the reader saw. Count the same things a second way, on the text before any parsing (each
+  number behind a section word, each quote mark), and list every one that no result row took.
+  A comment or a string is found by the language's own scanner, not by the look of a line. A
+  row says ok only for the object it was checked against: a quote under two cited sections is
+  not ok for the one that lacks it, and the object is known by where it stands, not by its
+  text. What is counted the second way is listed with no pairing and no length filter, and its
+  base-copy key holds everything whose change has to bring the line back. A filter
+  added to quiet a false line gets one run per way
+  the quieted shape can be a real input, each of which must still be listed, and a command
+  written in a skill is run as written. Missed on review-tools rev 210 (/vreview at
+  09d3c1b, 2026-12-24): a false quote in a bare line of a block comment, behind a V string that
+  holds a double quote, or in curly marks, and the later numbers of `section 6.2 and 9.9`,
+  exited 0; the first rule that quieted `TLS 1.3` also quieted `PSK 4.2.11`. The second look
+  built from those (/vreview at tree 751378a) still paired marks and matched text: a curly
+  single quote around an apostrophe exited 0, a changed quote over three sentences was hidden by
+  the base copy, a cite printed ok for the quote of another comment, and a Latin-1 byte crashed
+  the run.
 - **An assertion of "nothing changed" must read the thing that could change.**
   A negative case has to put the state under test on the path it asserts about.
   graphify `resolve-regular-sites`: a test that a branch of values narrows nothing
@@ -5470,6 +5831,22 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   `der[..der.len - 1]` as `der[..der.len - 2]` passed every test. The tests sent 31 bytes and a
   whole second certificate. The generated list had no such mutant, and the rule on bounds (rev
   145) is about limits the output does not show.
+  **A limit behind a cast, a call or a division is still a limit (rev 215).** `vprobe mutate`
+  plants a neighbour only where one side is an integer literal or a `.len`. For every other
+  comparison on a changed line (`i64(count) > i64(max_int) / elem`, two names, a constant),
+  plant the neighbour operator by hand, and a nearer limit too: the constant replaced by a
+  smaller one that every test value still passes. The test that fails them sends the last
+  value the comparison accepts and checks that the next stage was reached, not only that
+  the first refused value is refused. Read the generated list for each comparison of the
+  line before counting the line as covered. Missed on vlang-science/vsl branch
+  `cuda-fix-add-scalar-memory-tests` (adversarial round 2, 2026-12-28, 3 of 3 refuters): the
+  generated list held `count < 0` as `count <= 0` and `elem > 0` as `elem >= 0`, and nothing
+  for the third comparison of that line. With `>=` there, and with the limit lowered to two
+  to the power 50, every test passed: they sent the first refused count and one far below
+  the limit. A limit made from a variable gets a second value of that variable too: with the
+  element size in the division replaced by 8, the one size the tests use, every test passed.
+  Sharpens the rev 185 bullet above, which leaves a comparison of two names to the hand and
+  names no cast, call or division.
 - **Each system call is made to fail once (rev 135).** One hand mutant per OS or library call
   the diff adds, beside the constant mutants of rev 128: the call's result is replaced by its
   failure value (and, for a call that fills a buffer, the buffer left as it was). Run the
@@ -5552,6 +5929,19 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   Missed on the same branch (same round, not refuted): the receiver was tested as the first point
   only. A reset placed after the first table was built passed every test and gave a wrong sum
   for the second point. The pass had planted the reset ahead of the whole loop, which is caught.
+- **A walk is tested with the wanted item behind each kind of node (rev 212).** Code that walks a
+  tree to find items (calls, names, nodes of a kind) is wrong most easily by stopping early, and a
+  fixture whose items all sit at the top of the walk never shows it. List the node kinds that can
+  stand between the start and an item: an ordinary call around it, an argument of another call, a
+  function literal's body, a nested item of the same kind, the receiver of a chain, a second
+  item with the same key. The fixture has one named item behind each, and the assert compares the
+  whole set found. With two loops (find the containers, then the items in them), each loop gets its
+  own list. Per kind, plant a version of the loop that does not go below it; per early exit, plant
+  the exit as an end of the whole walk. A plant that passes is a missing-test finding.
+  Missed on vlang/v branch `claude/project-thread-n0j3sd` (adversarial round 1, 2026-12-27, 2
+  confirmed, not refuted): the test had items in nested `.map()` calls, a chain and a literal. A
+  first loop that skipped call arguments or literal bodies passed it, and so did a second loop
+  that stopped at any ordinary call. The pass had planted "no descent at all", which is caught.
 - **The rows of "Inputs tried" come from three lists, printed before the mutation run (rev 205).**
   Run them from the checkout, with the PR base, and fill the rows before anything slow starts:
   ```sh
@@ -5709,6 +6099,75 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   no such process" was pinned by one assert, on the init process, whose refusal only an ordinary
   account gets. As root the call succeeds, and the version without the error check passed every
   test. The mutation log said killed, from runs as an ordinary account only.
+  **A gate on an environment variable is opened by someone, or the test never runs (rev 214).**
+  For each variable a new or changed test returns early without, search the workflows, the
+  test runners and the docs for who sets it, and write the step beside the test. A runner that
+  compiles the file without the variable runs nothing behind the gate and reports it passed. A
+  test file that no step runs with its gate open is a finding, also where older files of the
+  repository are treated the same way: say so, and add the file to the step that sets the
+  variable. The mutation run is made once with the variables of that step and no others: a
+  mutant only a local variable kills is a survivor there. Missed on the same vsl branch
+  (adversarial round 1, 2026-12-28, 3 of 3 refuters): six of seven tests of a new file
+  returned early without a variable that one CI step sets, for one other file. The pass ran
+  them with the variable set by hand and wrote "no CI job runs these" as a note. Sharpens the
+  rev 162 and rev 202 bullets on kills under a build flag, which name flags, not variables.
+  **The step that opens a gate is itself reached (rev 215).** Naming the step that sets the
+  variable is half the row. Write beside it the job's trigger (`on:` and the job's `if:`),
+  its runner, and every `exit` and skip between the step's first line and the line that
+  runs the test. A job that starts only by hand, or a line behind an exit this runner takes,
+  opens the gate for nobody: the row says "no run reaches it", and the commit message and
+  the comments say the same. The tests of the file that need no variable get a row of their
+  own: the automatic job that runs them, or none, since a runner that hides the folder hides
+  them too. A line whose failure only prints a warning is no run either. Missed on the same
+  vsl branch (adversarial round 2, 2026-12-28, 3 of 3 refuters): the fix for the finding
+  above added the file to the one step that sets the variable. That job starts on a manual
+  dispatch only and leaves with exit 0 before the line when the runner shows no GPU, and the
+  workflow's own text says no GPU runner is configured. The commit message said the step
+  "now runs" the file. Sharpens the rev 214 bullet above, which stops at who sets it.
+  **A call on an object with nothing left to do tests nothing (rev 214).** For each public
+  method, list its calls in the tests with the state of the receiver at each: nil, already
+  released, live. A method called only on nil or released objects, or in a `defer` after which
+  nothing is checked, has no test of its work: plant the empty body by hand and run. Generated
+  mutants do not make an empty body of a one-line method, so its absence from the survivors is
+  no kill. Missed on the same vsl branch (same round, 3 of 3 refuters): the release method that
+  drops the error was called on a nil value, after a successful release, and in two `defer`
+  blocks; with its body emptied all seven tests passed.
+  **A test's failing input rests on what the other library promises (rev 214).** A test that
+  makes a library call fail (a pointer it never gave out, a closed handle, a size it cannot
+  serve) gets a row that quotes the sentence of that library's documentation which promises
+  an error for that input. Where the documentation is silent or says undefined, the result on
+  the review machine is one platform's answer: build the failure from a documented one (a
+  second release of the same pointer, where the header promises an error), or give the test a
+  switch of its own and say who sets it. "Ran sixty times here" is no promise. Missed on the
+  same vsl branch (same round, 3 of 3 refuters): a test handed the device copy and release
+  calls an address the device never allocated; the header requires a pointer from its own
+  allocator and promises an error only for a second release.
+  **A test's expected starting state is run under every flag that changes it (rev 216).** For
+  each assert on a state the test did not set itself (a socket's mode, a buffer size, a
+  default), grep the module for the build flags that set it (`$if <flag> ?`) and run the test
+  under each, CI job or not. Where a flag changes the start, the test reads the state first and
+  asserts that it is unchanged, not that it has one value. Missed on vlang/v#38250 (adversarial
+  round 1, 2026-12-28, 3 of 3 refuters): the new test asserted that a socket starts blocking and
+  failed under `-d net_nonblocking_sockets`, which starts every socket nonblocking. No CI job
+  sets the flag, so no run had shown it.
+  **A loop that sends or reads in parts is planted with its four usual bugs (rev 216).** For a
+  loop over partial reads or writes that a diff changes or newly reaches (a loop around a changed
+  call counts, even when no line of the loop changed; so do its offset and deadline lines), plant
+  by hand, one at
+  a time: the offset not advanced (each part starts from the buffer's start); the deadline
+  restarted after each part; the timed path taken by an untimed call (a mode or flag applied
+  where it must not be); and the bound removed (no switch, no flag). The tests that kill them
+  need a peer that reads the whole stream and compares it byte for byte, a peer that keeps
+  reading slowly so that every part succeeds and only the deadline can stop the loop, an
+  untimed call followed by a check of the state, and a bound on the elapsed time beside every
+  "it timed out" assert. A watchdog that ends a stuck call after some seconds lets a version
+  that ignored its timeout pass, unless the test checks how long the call took. A byte check
+  that prints both buffers on failure can flood the log or hang the runner: report the first
+  offset that differs. Missed on vlang/v#38250 (same round, 4 findings, 3 of 3 refuters each
+  but one, 2 of 3): resending from the start, restarting the deadline and switching the mode for
+  untimed writes each passed every test of the module on Linux and macOS, and the new test's
+  "timed out" assert passed on Linux with no bound at all, because its watchdog closed the peer
+  after three seconds.
   **A skip at run time on a capability is a gate, also inside a fixture helper (rev 162).** The
   rev 101 per-platform rule and `detect_platform_gated_tests` see `$if` gates only. A test or a
   helper it calls that gives up when the machine lacks something (`os.symlink(...) or { return
@@ -5998,6 +6457,20 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   job's `-cc tcc -no-retry-compilation`. `exec_handles_windows_test.c.v` in the same folder
   says so in a comment and loads the function by name. Every local run passed through the
   fallback to gcc.
+  **An expected value the C compiler decides is written as the expression (rev 215).** A
+  test line that expects a number for a size or a layout (`sizeof` of a struct without
+  fields is the case below) holds for the compilers that were run. A CI line with no `-cc`
+  takes V's first choice, the bundled tcc, and another compiler only when tcc fails. Where
+  the test file cannot be built here with a compiler the CI may use, put the expression
+  alone in a small program with no import, build it with each compiler this machine has,
+  the fallback off, and write the values beside the assert. Where they differ, the assert
+  uses the expression, not the number. Missed on vlang-science/vsl branch
+  `cuda-fix-add-scalar-memory-tests` (adversarial round 2, 2026-12-28, 3 of 3 refuters, both
+  finders): a new test expected size 0 for three elements of a struct without fields. gcc
+  and clang give such a struct no byte, tcc and MSVC one. The pass ran gcc only: tcc stops
+  on that module's headers on Windows, MSVC was taken as unsupported from the README and not
+  tried, though it builds the file and fails the assert, and the CI line names no compiler.
+  Sharpens the rev 115 bullet above, which asks for builds and stops where none can be made.
   **A probe row stands for the compiler it names only when it says so (rev 166).** The same
   holds for every row of a probe, crossing or matrix that builds with a named compiler, and for
   every sentence such a row backs: record per row whether the build printed "falling back to"
@@ -6188,6 +6661,31 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   While fixing them the author crossed every operator with all twelve integer types and found a
   fourth: `u + n > h` with `u` u32 1, `n` int -3 and `h` u64 4294967296 was right on base and
   wrong on head. The table for that axis had no `int` column, and no line said so.
+- **A change to the type or library that does the arithmetic gets an edge-value table against
+  base (rev 211).** For a diff that moves a numeric computation to another type, width or
+  library (an f64 loop to an f32 BLAS call, a scalar loop to a vector or GPU kernel, a wide
+  accumulator to the element type), list every intermediate value the old code computed, with
+  the type that held it: each product, each sum, each scaled value. For each one build these
+  inputs, as rows of the variation table of "Compare base and head on variations": one
+  whose true intermediate value is outside the range of the new type while the final result is
+  inside it, with terms of both signs; one where large terms cancel and leave a small one; one
+  at the smallest values of the new type; and one with NaN and with inf already in the input.
+  Run every row on base and on head, through the public entry point, for every element type
+  the code takes and with each build of the library the project supports. A row where base
+  and head differ is a finding, also when every test passes: above all a finite value on base
+  that is NaN or inf on head, and equally a NaN or inf on base that head turns into a number.
+  Tests written beside the change hold values of ordinary size. A sentence in a
+  commit, PR or comment that results are "the same as before" is checked against this table.
+  A difference the user accepts (the rounding of the narrower type) is written in the doc
+  comment with a measured example, per library build.
+  Missed on vlang-science/vtl branch `nn-attention-blas` (adversarial round 1 on `cad85ae`,
+  2026-12-26, 1 confirmed): the commit moved multi-head attention from sums in f64 to f32 BLAS
+  products. With tokens of 1e20 and 2e20 beside 0.1 and 0.2, and a key weight that flips one
+  sign, the scores leave the f32 range before the softmax: base gave `[0.1, 0.2, 0.1, 0.2]`
+  and the commit `[nan, nan, 0.1, 0.2]`. No pass before the round ran a value outside the f32
+  range. The pass after the fix found the cancelling row: a weight of 0.37754068 on base and
+  0.5 since, which the user accepted. Sharpens "Compare base and head on variations", which
+  names resolvers and parsers, and the rev 164 operand table, which names compiler backends.
 - **A rule in a layer several targets share is tested on each target (rev 164).** When the
   changed code is shared by targets the tests split up (an SSA builder that the amd64 and the
   arm64 backends both lower, a C emitter used for each OS), list the targets that reach the line
@@ -6371,7 +6869,48 @@ no missing test, because the table had rows for conditions only.
   test that failed. A digest, a
   "unchanged" note or a line count of such a file is not a row. A blind pass that skipped this list
   reported `pthread_helper.h` only by its digest and missed the finding.
-### Angle K — Acceptance regression (what the old build accepted that this diff now rejects)
+- **A test that counts exits in source text is mutated with each form the language allows (rev
+  216).** A test that scans source lines for error exits counts the forms its patterns name. List
+  the forms from the grammar, not from the test: a return of an error built by any helper, of a
+  wrapped or cast error, a propagation mid-line or before a trailing comment, an or block that
+  returns the error, a statement split over lines. Plant a new exit of each into the function and
+  run: a form that leaves the test green is one it does not count. Extend the count, or the
+  comment names the forms it does not count; "any new exit fails it" is false until each form
+  does. Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 10 confirmed): the count
+  saw four forms; six other forms of a new exit passed all three test files.
+- **Each ordered pair of checks in each changed function is swapped, one table row each (rev 217).**
+  For every function the diff changes, list its checks that read one input and give different
+  errors (length against repeat, name against repeat, empty against overlong): one row per ordered
+  pair of the Check order swaps table, filled by moving one block and running. The row names the
+  failing test and its message (hard rule 5). A swap every test passes is a gap: add the input that
+  fails both checks. The pairs are read from the function, not from the order claims of the message
+  (rev 210). Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 2 of 10): swapping the
+  repeat check with the overlong-length check in an extension-list parser, and the repeated-name
+  check with the empty and overlong name checks in a name-list parser, passed every test; a blind
+  pass listed both as not planted.
+- **A plain-error exit has a row with a coded mutant of that exit (rev 217).** For each exit the
+  docs or the table say stays a plain error (truncated, overlong), old exits included: one row of
+  the Plain-error exits table with a specific alert code planted on that very exit, and the test
+  that fails on the code, not the message. A mutant killed on another exit proves nothing for this
+  one (rev 210 asks it only of added exits). Missed on vlang/v PR 38423 (adversarial round 1,
+  2026-12-28, 1 of 10): a truncated and an overlong extension given an alert code passed every
+  test; a blind pass killed a mutant of a third exit and saw no gap.
+- **A search is tested past every bound the code could use (rev 217).** For a membership or search
+  over a list, plant a prefix-bounded mutant for each bound 1, 2, 4 and 8, and write the Search
+  bounds table of the list positions the tests use for the target. A test whose target sits only
+  at the first entries, or only at the first and the last, cannot fail the mutant of bound 2.
+  Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 1 of 10): a test named "searched,
+  not sampled" held 1.3 in the first two entries only; a blind pass planted first-only and
+  last-only and kept no row for a bound of two.
+- **A test helper is read for what it returns when an earlier stage fails (rev 217).** For every
+  test helper in the diff that runs several stages and returns one result (a refusal, a status),
+  write one Helper stage rows entry: what it returns when stage one fails, and the plant that
+  makes stage one fail in each row of the test. A helper that hands back the first stage's refusal
+  makes an equal-message assertion hold for the wrong reason; the helper returns the refusing
+  stage and each test asserts it. Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28,
+  1 of 10): two of three rows stayed green with the extras on the first hello, refused at the first
+  stage, as a retry helper returned that refusal as the second; a blind pass listed it as not
+  planted.
 
 **A diff that adds a diagnostic, a rejection or a validation gate fails in two
 directions, and every angle above hunts only one of them.** Angles A–J ask
@@ -7027,6 +7566,15 @@ Memory modes (Angle J, rev 193): <for a diff that wipes, releases or reuses memo
   — what the other handle did — the doc sentence that states it, or a finding> (or "N/A — the diff
   changes no memory lifetime").
 
+Exits and secrets (Angle G, rev 213): <for a diff that holds or wipes a secret: one row per exit of
+  each function that holds one (`file:line`) x each memory mode — the secrets created before it —
+  what wipes each there — the input that forces the exit and the patterns searched, or why no
+  input can — found or not> (or "N/A — the diff holds no secret").
+
+Lines for one mode (Angle J, rev 213): <the output of both searches (mode conditions, comments that
+  name a mode) — per line: the change planted there — the test that fails in a default run, or the
+  CI job that runs the mode, or GAP> (or "the searches printed nothing").
+
 Secret slices (Angle G, rev 203): <for a diff that wipes a secret, or whose docs say one is wiped:
   the types and fixed arrays the secret passes through; the non-test files read whole; one row per
   slice of such a fixed array and one per method of each type — file:line, function — the secret
@@ -7049,6 +7597,75 @@ field or form — smallest, largest, one beyond each — result per cell>
 <J: the check — state 1: test, state 2: test or GAP ; the value stored — test with a second one>
 <J: the list — the test whose result needs the second entry, or GAP — first-entry mutant>
 (per kind "none — why" where the diff has none)
+Loops in parts (Angle J, rev 216): <for each loop over partial reads or writes that holds a
+changed line or calls a changed function, even when no line of the loop changed: each of the
+four hand mutants (offset not advanced, deadline restarted, timed path for an untimed call, bound
+removed) — the test that fails, or SURVIVED (= finding)> (or "the diff reaches no such loop").
+New results (Angle C, rev 216): <each result a changed call can now return that it did not
+before — every branch of its callers that handles it — each limit of that branch (for a
+descriptor: one numbered at or past FD_SETSIZE, made with dup2 or by opening that many files
+first) — base and head output> (or "no call returns anything new").
+Pinned numbers (Angle J, rev 210):
+<file:line — the constant, enum member or wire number — the specification's number, with the
+section and its words — the test line that writes that literal — the planted change of the
+value — the test that fails, or SURVIVED (= finding)> (or "the diff adds no such value").
+Planted by hand where `vprobe mutate` does not change the kind of value.
+
+Order claims (Angle J, rev 210):
+<the claim, quoted — the whole input holding every fault the claim crosses — the planted
+order — the test that fails and the words of its failure message; a fixture cut short or a
+failure for another reason is SURVIVED (= finding)> (or "no order claim in the brief, message,
+comments or test names")
+
+Order pairs (Angle D, rev 210):
+<the pair of checks, across functions too — the input holding both triggers — the code or alert
+on base and on head — listed in the commit message: yes, or NO (= finding)> (or "no check moves")
+
+Error exits (Angle J, rev 210):
+<the search and its count — per exit: file:line — the test line that reads its code — the planted
+other code — the test that fails, or SURVIVED (= finding)> (or "the diff adds no error exit")
+
+Value classes (Angle J, rev 210):
+<file:line of the guard — the field — rows at its first, a middle and its last value — the mutant
+that narrows the guard to the sample — the test that fails, or SURVIVED (= finding)> (or "no
+changed guard on a field")
+
+Lookups by id (Angle J, rev 210):
+<file:line of the lookup — the two ids, one the start of the other — the test line that runs the
+pair — the mutant that makes the equality a prefix or contains test — the test that fails, or
+SURVIVED (= finding); "correct by reading" is not a cell> (or "no lookup by id")
+
+Equivalent mutants (Angle J, rev 210):
+<the mutant — the input that should tell it from the original — the output and exit of the
+original and of the mutant — DIFFERS (= not equivalent, a finding) or SAME on every input tried,
+with the inputs> (or "no survivor filed as equivalent"); "equivalent by reading" is not a cell
+
+Check order swaps (Angle J, rev 217):
+<file:line of the function — the two checks, in order — the swap planted — the test that fails
+and
+the words of its message, or SURVIVED (= finding); a pair not reached is listed as not reached>
+(or "no changed function has two such checks")
+
+Plain-error exits (Angle J, rev 217):
+<file:line of the exit — the specific code planted on that exit — the test that fails on the
+code,
+or SURVIVED (= finding); a mutant killed on another exit is not this row> (or "no such exit")
+
+Search bounds (Angle J, rev 217):
+<file:line of the search — the list positions the tests use for the target — per bound 1, 2, 4,
+8:
+the prefix-bounded mutant and the test that fails, or SURVIVED (= finding)> (or "no search over a
+list")
+
+Helper stage rows (Angle J, rev 217):
+<the test helper — what it returns when stage one fails — the plant that fails stage one in each
+row — the test that fails, or SURVIVED (= finding)> (or "no multi-stage test helper")
+
+Walks (Angle J, rev 212), one row per loop and node kind, never one row for the whole walk:
+<file:line of the loop — node kind between its start and an item — the named item behind it in
+the fixture, or GAP — the plant: this loop does not go below this kind, all else unchanged — the
+test that failed, or SURVIVED (= finding)>. "No descent at all" is not one of these rows: it fails
+for every kind at once. (or "the diff changes no tree walk")
 
 Test discrimination table (Angle J):
 <condition — mode/configuration reaching it — passing-side test — rejecting-side test or GAP (observables considered) — plausible-wrong mutation — result — fixture lines that failed — passes on base?> (or "no new conditions")
@@ -7094,6 +7711,12 @@ Comment ledger (Angle I, rev 101):
 <file:line — cited section — "the words copied from it" — who acts, on what, what decides, each
 found in those words or NOT THERE (= finding)>, one section per row; sections named in the diff:
 <n>, rows: <n> (rev 185)
+<per RFC the commit names: the `--rfc` run on each changed file, each FLAG line and each quote
+not checked, with what was done about it (rev 210), and each `not checked:` line with the check
+by hand or the reason it needs none (rev 210); the same for the `--prose` run on the commit
+message and PR body; and each citation the runs did not list, added by hand (rev 210)>
+<per sentence that says all, every, each or never: the members read and the one that differs
+(rev 210)>
 (or "the diff adds or edits no comment")
 <commit message and PR body — each sentence about cause, coverage or a count, quoted — the
 command and what it listed; a cause: the differences between the readers and the captured state

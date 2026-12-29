@@ -1,0 +1,4 @@
+claude/project-thread-b82hlh	the branch the miss comes from
+Poly1305.verify	the name of the function whose reset had no test
+$if !autofree { x.free() }	the shape of a cleanup under a mode condition, not a result
+reference/probes/rev213/	the folder of this rev's probes

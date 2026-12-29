@@ -1,0 +1,2 @@
+copy_cipher.v:11:13: error: cannot copy borrowed `chacha20.Cipher` value: `chacha20.Cipher` requires ownership destruction but has no compatible `clone()` method; implement `IClone` or use a pointer
+exit 1

@@ -1,0 +1,16 @@
+Request for Comments: 6066
+
+3.  Server Name Indication
+
+   A server that receives a client hello containing the "server_name"
+   extension MAY use the information contained in the extension to guide
+
+
+Eastlake                     Standards Track                    [Page 6]
+
+RFC 6066                TLS Extension Definitions           January 2011
+
+
+   its selection of an appropriate certificate to return to the client.
+
+4.  Next

@@ -1,0 +1,7 @@
+Request for Comments: 9846
+
+6.  Alerts
+
+   The closure alert applies
+RFC 6066  TLS Extensions             2011
+   to the peers.

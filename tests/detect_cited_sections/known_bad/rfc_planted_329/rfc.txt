@@ -1,0 +1,16 @@
+Request for Comments: 9846
+
+6.  Error Alerts
+
+   Alerts are sent here.
+lower words
+   The closure alert ends a connection cleanly.
+Abc
+   Error alerts are fatal and more.
+See.this
+   One group of peers is here.
+
+7.  More
+
+   Other.
+

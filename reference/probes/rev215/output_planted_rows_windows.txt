@@ -1,0 +1,19 @@
+before the tests of 0732dec0 (vsl commit 727827c7), gcc, -d cuda, both switches set:
+control: exit=0
+no_guard: exit=1 memory_test.v:54: fn test_cuda_memory_new_rejects_a_negative_count
+ge: exit=0
+limit_2_50: exit=0
+with the tests of 0732dec0:
+control: exit=0
+no_guard: exit=1 memory_test.v:54: fn test_cuda_memory_new_rejects_a_negative_count
+ge: exit=1 memory_test.v:106: fn test_cuda_memory_new_lets_the_largest_count_that_fits_reach_the_device
+limit_2_50: exit=1 memory_test.v:106: fn test_cuda_memory_new_lets_the_largest_count_that_fits_reach_the_device
+the module's test file per C compiler on Windows (727827c7, both switches set):
+gcc: exit=0
+tcc: exit=1 C compilation error (from tcc.exe): S:/Tools/Nvidia/include/crt/host_defines.h:167: error: #error --- !!! UNKNOWN COMPILER
+default_cc: exit=0 warning: implicit tcc could not be used for this build (tcc: error: library 'cuda' not found), regenerating it with gcc.exe
+the test file under MSVC, fallback off, both switches set:
+reviewed_727827c7 msvc: memory_test.v:78 assert empty.size == 0, Left 3, Right 0 (run by the blind pass)
+fix_0732dec0 msvc: exit=0, 1 passed
+the division's element size replaced by 8, tests of 0732dec0, gcc:
+div_by_8: exit=0

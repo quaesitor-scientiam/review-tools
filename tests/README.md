@@ -28,6 +28,7 @@ Control files inside a case (all optional):
 | `needs_git` | build a throwaway repo: `master` has an empty baseline commit, `feature` adds the case files (for detectors that call `git merge-base`/`diff`/`show`) |
 | `expect_rc` | override the expected exit code |
 | `expect_out` | pattern that some line of the output must match (known_bad) / that no line may match (known_good); for enumerate-and-verify tools that always exit 0. V's `regex.pcre` reads it, one line at a time; a POSIX class such as `[[:space:]]` fails the case, because that module reads it as no match |
+| `expect_stdout`, `expect_stderr` | the same as `expect_out`, read on the detector's stdout alone and its stderr alone |
 
 ## Running
 
@@ -79,12 +80,19 @@ Before the two no-`master` cases it checks that each of their repos is on `featu
 uncommitted.
 `v tests/run_fixtures.vsh` with `FIXTURE_SMOKE_ONLY=1` in the environment runs everything but
 the per-detector cases, for a mutation run over `run_detectors.v`. The PR check also runs it
-that way as root, where the case of a compiler without read permission is left out.
+that way as root, where the case of a compiler without read permission is left out, and as a user
+id above 2^31, which V reads as negative and which is not root.
 
 A run with no arguments also checks, on every platform, how the environment of the programs it
 starts is made (`env_names`): on Windows a variable it removes or sets is left in no other
 spelling, and elsewhere another spelling is a variable of its own and is kept. A passing row of
 it is not counted.
+
+A run with no arguments also counts the passing rows of its platform's runner checks. When none of
+them failed and the number is not `windows_rows` (on Windows) or `unix_rows` (elsewhere, one fewer
+for root), as when the checks end early, the run fails with `runner-smoke/rows`. A change that adds
+or removes a row changes that constant in `run_fixtures.vsh`, and the numbers in `missing_rows` of
+the fixture suite, where root has its own.
 
 Every detector is a V program in `detectors/<name>.v`, compiled once per run
 (cases are labelled `[v]`). The compiler is `$DETECT_V` or `v` on PATH; without
@@ -102,9 +110,11 @@ under a failed case, `FIXTURE_WORK` and `DETECT_V`. On Linux and macOS it also r
 with 40 open files allowed, and the
 runner smoke checks against a runner that does not compile and against two stand-ins that give
 wrong answers. It counts the rows of `env_names` and checks that they come after the
-smoke checks. The case of a machine with no compiler is left out where git lies in a folder that
-also holds `v`. It prints what it left out. Its first two cases are controls, and it stops when
-one is wrong. It needs `v` and `git`, and no bash; on Linux and macOS also `mkfifo` and `sh`.
+smoke checks. On every platform it also plants an early return in the runner checks and expects the
+suite to fail on their row count alone. The case of a machine with no compiler is left out where git
+lies in a folder that also holds `v`. It prints what it left out. Its first two cases are controls,
+and it stops when one is wrong. It needs `v` and `git`, and no bash; on Linux and macOS also
+`mkfifo` and `sh`.
 
 ## Writing a fixture
 

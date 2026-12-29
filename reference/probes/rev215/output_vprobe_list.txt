@@ -1,0 +1,39 @@
+Functions changed since `changed_from`, added to `functions`: cuda_memory_new, upload, download, destroy, free
+Integer constants changed since `changed_from`, each halved and doubled: none
+Constants changed since `changed_from` with no planted bug (fill their rows by hand): none
+
+| # | key | file:line | mutant |
+|---|---|---|---|
+| 1 | k66d1f7ba | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | `count < 0 || ` -> `` (cuda_memory_new: clause dropped) |
+| 2 | k3c151cf6 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | ` || (elem > 0 && i64(count) > i64(max_int) / elem)` -> `` (cuda_memory_new: clause dropped) |
+| 3 | k668af37a | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | `elem > 0 && ` -> `` (cuda_memory_new: clause dropped) |
+| 4 | k4c23f2ec | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | ` && i64(count) > i64(max_int) / elem` -> `` (cuda_memory_new: clause dropped) |
+| 5 | kf5e954d3 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | `if count < 0 || (elem > 0 && i64(count) > i64(max_int) / elem) {` -> `if true {` (cuda_memory_new: guard always fires) |
+| 6 | k9aad1052 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | `count < 0` -> `count <= 0` (cuda_memory_new: the comparison is its neighbour) |
+| 7 | k574ccda6 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:24 | `(elem > 0` -> `(elem >= 0` (cuda_memory_new: the comparison is its neighbour) |
+| 8 | k650767b1 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:30 | `if status != 0 {` -> `if true {` (cuda_memory_new: guard always fires) |
+| 9 | k9b5a0b1f | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:30 | `if status != 0 {` -> `if false {` (cuda_memory_new: guard never fires) |
+| 10 | k71fd4b6f | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:30 | `status != 0` -> `status < 0` (cuda_memory_new: the comparison is its neighbour) |
+| 11 | k22757195 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:30 | `status != 0` -> `status > 0` (cuda_memory_new: the comparison is its neighbour) |
+| 12 | k5ee9ce85 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:34 | `ptr:  ptr` -> `` (cuda_memory_new: the field is left out of the literal) |
+| 13 | k51613c9f | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:35 | `size: size` -> `` (cuda_memory_new: the field is left out of the literal) |
+| 14 | k310fa93e | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:41 | `if data.len * int(sizeof(T)) > m.size {` -> `if true {` (upload: guard always fires) |
+| 15 | kd9f7b21a | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:41 | `if data.len * int(sizeof(T)) > m.size {` -> `if false {` (upload: guard never fires) |
+| 16 | k198099f8 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:46 | `if status != 0 {` -> `if true {` (upload: guard always fires) |
+| 17 | kfbfbd96a | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:46 | `if status != 0 {` -> `if false {` (upload: guard never fires) |
+| 18 | k7a182590 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:46 | `status != 0` -> `status < 0` (upload: the comparison is its neighbour) |
+| 19 | ka8f9b576 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:46 | `status != 0` -> `status > 0` (upload: the comparison is its neighbour) |
+| 20 | k60225c33 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:53 | `if out.len * int(sizeof(T)) > m.size {` -> `if true {` (download: guard always fires) |
+| 21 | kc5fadfb9 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:53 | `if out.len * int(sizeof(T)) > m.size {` -> `if false {` (download: guard never fires) |
+| 22 | k5611175b | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:57 | `if status != 0 {` -> `if true {` (download: guard always fires) |
+| 23 | kbb0b6729 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:57 | `if status != 0 {` -> `if false {` (download: guard never fires) |
+| 24 | ked40cce1 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:57 | `status != 0` -> `status < 0` (download: the comparison is its neighbour) |
+| 25 | k31b8e27b | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:57 | `status != 0` -> `status > 0` (download: the comparison is its neighbour) |
+| 26 | k4ce86323 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:66 | `if m.ptr == unsafe { nil } {` -> `if true {` (destroy: guard always fires) |
+| 27 | ke1464121 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:66 | `if m.ptr == unsafe { nil } {` -> `if false {` (destroy: guard never fires) |
+| 28 | kf7b482bd | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:70 | `if status != 0 {` -> `if true {` (destroy: guard always fires) |
+| 29 | k472b435b | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:70 | `if status != 0 {` -> `if false {` (destroy: guard never fires) |
+| 30 | k2b085183 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:70 | `status != 0` -> `status < 0` (destroy: the comparison is its neighbour) |
+| 31 | kd070b369 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:70 | `status != 0` -> `status > 0` (destroy: the comparison is its neighbour) |
+| 32 | k2a7e4135 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:73 | `m.ptr = unsafe { nil }` -> `` (destroy: the field write is dropped) |
+| 33 | kd6f36163 | S:/temp/claude/s/358704212999/scratchpad/v215/memory.v:74 | `m.size = 0` -> `` (destroy: the field write is dropped) |

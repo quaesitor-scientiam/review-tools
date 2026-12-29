@@ -115,6 +115,31 @@ fn leak_it() ! {
 }
 '
 
+// t.v: a generic make_holder, its signature on line 9 as in a.v.
+const t_v = a_v.replace('fn make_holder() !', 'fn make_holder[T]() !')
+
+// u.v calls t.v's make_holder with type arguments on lines 4 and 5 and drops both Holders.
+const u_v = 'module main
+
+fn drop_typed() ! {
+	_, n := make_holder[int]()!
+	_, m := make_holder[map[string]int]()!
+	println(n + m)
+}
+'
+
+// cr_b.v has a lone CR on line 2. V, and so graphify, end a line only at `\n`, so the call on
+// line 6 drops the Holder and the one on line 5 frees it; a split that also ends a line at the
+// lone CR puts the freeing call on line 6.
+const cr_b_v = 'module main\n// x\ry\n\nfn d() ! {\n\th, n := make_holder()!\n\t_, m := make_holder()!\n\th.key.free()\n\tprintln(n + m)\n}\n'
+
+// cr_a.v is a.v with a lone CR on line 2: the field is still on line 6 and make_holder's
+// signature on line 9, as V counts.
+const cr_a_v = a_v.replace('module main\n\n', 'module main\n// x\ry\n')
+
+// nl_b.v has no final `\n`, and its last line, line 4, holds the call that drops the Holder.
+const nl_b_v = 'module main\n\nfn d() ! {\n\t_, n := make_holder()! println(n) }'
+
 const ours = 'fn make_holder  (a.v:9)\nfn make_holder() !(Holder, int) { ... }   // a.v:9\ncalled by     : discard_it (b.v:3) at line 4\n'
 
 struct Case {
@@ -122,7 +147,7 @@ struct Case {
 	answer   string // what the stub prints
 	err      string // what the stub prints on stderr first, as graphify does its notes
 	code     int    // the stub's exit code
-	absolute bool   // pass a.v as an absolute path
+	absolute bool   // pass the file as an absolute path
 	outside  bool   // GRAPHIFY_REPO_ROOT is a folder that does not hold a.v
 	// GRAPHIFY_REPO_ROOT in upper case, Windows only: the folder is the same there.
 	upper_root    bool
@@ -136,8 +161,9 @@ struct Case {
 	// the working folder is removed and GRAPHIFY_REPO_ROOT is unset, so there is no root; not on
 	// Windows, which cannot remove a process's working folder
 	gone_cwd bool
+	target   string = 'a.v' // the file the detector is run on
 	rc       int // the detector's expected exit code
-	ran      bool = true // the stub must have run, as `explain a.v:9 --graph <graph>`
+	ran      bool = true // the stub must have run, as `explain <target>:9 --graph <graph>`
 	has      []string
 	hasnt    []string
 	order    []string // these appear in the output in this order
@@ -177,8 +203,13 @@ fn main() {
 	os.write_file(os.join_path(root, 'f.v'), f_v)!
 	os.write_file(os.join_path(root, 'g.v'), f_v)!
 	os.write_file(os.join_path(root, 'l.v'), l_v)!
+	os.write_file(os.join_path(root, 't.v'), t_v)!
+	os.write_file(os.join_path(root, 'u.v'), u_v)!
 	os.write_file(os.join_path(root, 'w.v'), b_v.replace('\n', '\r\n'))!
 	os.write_file(os.join_path(root, 'x.v'), e_v.replace('\n', '\r\n'))!
+	os.write_file(os.join_path(root, 'cr_a.v'), cr_a_v)!
+	os.write_file(os.join_path(root, 'cr_b.v'), cr_b_v)!
+	os.write_file(os.join_path(root, 'nl_b.v'), nl_b_v)!
 	os.write_file(os.join_path(root, '+p.v'), b_v)!
 	for sub in ['foo (copy)', 'p, q'] {
 		os.mkdir_all(os.join_path(root, sub))!
@@ -626,6 +657,33 @@ fn main() {
 			has:    ['w.v:4: DISCARDED']
 			hasnt:  ['scanning the file by name']
 		},
+		// A lone CR ends no line for V or graphify: the listed line 6 is the call that drops the
+		// Holder, not the one on line 5 that frees it.
+		Case{
+			name:   'lone_cr_caller'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : d (cr_b.v:4) at line 6\n'
+			rc:     1
+			has:    ['cr_b.v:6: DISCARDED']
+			hasnt:  ['FREED', 'scanning the file by name']
+		},
+		// The same in the file the detector is run on: the field is on line 6 and graphify must be
+		// asked about line 9.
+		Case{
+			name:   'lone_cr_main_file'
+			target: 'cr_a.v'
+			answer: 'fn make_holder  (cr_a.v:9)\ncalled by     : discard_it (b.v:3) at line 4\n'
+			rc:     1
+			has:    ['declared line 6', 'b.v:4: DISCARDED']
+			hasnt:  ['graphify: not used']
+		},
+		// A file with no final `\n` keeps its last line: the listed call is there.
+		Case{
+			name:   'no_final_newline_caller'
+			answer: 'fn make_holder  (a.v:9)\ncalled by     : d (nl_b.v:3) at line 4\n'
+			rc:     1
+			has:    ['nl_b.v:4: DISCARDED']
+			hasnt:  ['holds no call', 'scanning the file by name']
+		},
 		// A cut list: graphify prints at most 40 callers and a count of the rest.
 		Case{
 			name:   'cut_list'
@@ -657,13 +715,26 @@ fn main() {
 			ran:         false
 			hasnt:       ['(graphify', 'b.v']
 		},
+		// With a graph and a graphify program but no root, the detector says why graphify is not
+		// used, as for any other answer it cannot use.
 		Case{
 			name:     'no_root'
 			answer:   ours
 			gone_cwd: true
 			rc:       0
 			ran:      false
-			hasnt:    ['(graphify', 'b.v']
+			has:      ['(graphify: not used for make_holder: GRAPHIFY_REPO_ROOT is unset or empty and the current folder cannot be read)']
+			hasnt:    ['b.v']
+		},
+		// A generic make_holder[T] is checked, and a listed line that calls it with type
+		// arguments, `make_holder[int](` or `make_holder[map[string]int](`, holds a call of it.
+		Case{
+			name:   'generic_typed_calls'
+			target: 't.v'
+			answer: 'fn make_holder  (t.v:9)\nfn make_holder() !(Holder, int) { ... }   // t.v:9\ncalled by     : drop_typed (u.v:3) at lines 4, 5\n'
+			rc:     1
+			has:    ['returns Holder at position 1/2', 'u.v:4: DISCARDED', 'u.v:5: DISCARDED']
+			hasnt:  ['scanning the file by name']
 		},
 		Case{
 			name:    'outside_root'
@@ -726,7 +797,7 @@ fn main() {
 			os.setenv('GRAPHIFY_REPO_ROOT', given_root, true)
 			os.chdir(root)!
 		}
-		arg := if c.absolute || c.gone_cwd { os.join_path(root, 'a.v') } else { 'a.v' }
+		arg := if c.absolute || c.gone_cwd { os.join_path(root, c.target) } else { c.target }
 		res := os.exec([detector, arg])
 		ran_file := os.join_path(data, 'graphify_ran')
 		ran := os.read_file(ran_file) or { '' }
@@ -734,7 +805,7 @@ fn main() {
 		if res.exit_code != c.rc {
 			why << 'exit ${res.exit_code}, want ${c.rc}'
 		}
-		want_ran := 'explain ${from_disk}a.v:9 --graph ${graph}'
+		want_ran := 'explain ${from_disk}${c.target}:9 --graph ${graph}'
 		if c.ran && ran != want_ran {
 			why << 'graphify ran as `${ran}`, want `${want_ran}`'
 		}

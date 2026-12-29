@@ -1,0 +1,10 @@
+Request for Comments: 9846
+
+6.  Alert Protocol
+
+   One of the legal alerts is sent here.
+
+6.10.  Zebra Crossing
+
+   Zebra quokka giraffe.
+

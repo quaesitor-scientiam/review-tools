@@ -1,0 +1,10 @@
+# fix_727827c7 (vlang-science/vsl, Windows 11 amd64, V 0.5.3 74cec6a, gcc 16.2, CUDA 12.9, GTX 1080 Ti)
+fix_727827c7 control count=3 OK size=24
+fix_727827c7 control count=-1 ERR cuda_memory_new: count -1 is negative or too large
+fix_727827c7 sizeof(int)=8 count=2305843009213693953
+fix_727827c7 wrap new ERR cuda_memory_new: count 2305843009213693953 is negative or too large
+# reviewed_775df270, same machine
+reviewed_775df270 control count=3 OK size=24
+reviewed_775df270 control count=-1 ERR cuda_memory_new: cudaMalloc failed with status 2
+reviewed_775df270 sizeof(int)=8 count=2305843009213693953
+reviewed_775df270 wrap new OK size=8 ptr_nil=false

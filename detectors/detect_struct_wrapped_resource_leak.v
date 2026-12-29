@@ -17,12 +17,21 @@
 //   a base copy there, or an empty argument when there is none; both select the default
 //   regex. The .sh original read the base copy as the regex
 //   and found nothing through the runner. The known_bad case with_base_copy_in_second_slot
-//   and the known_good case regex_in_second_slot hold both sides of the port's fix. A regex
-//   that does not compile matches nothing (grep -E would error out and yield no hits either).
+//   and the known_good case regex_in_second_slot hold both sides of the port's fix. A regex the
+//   matcher cannot parse (a parenthesis or bracket left open, or a `)` with no `(`) is a usage error:
+//   it is named and the exit is 2, not "nothing to check" (known_bad regex_*).
+//
+// A generic function, `fn f[T](...)` or `fn (r R) f[T](...)`, is checked like any other, and a
+// call that names its type arguments, `f[int](...)`, is one of its call sites. A generic struct,
+// `struct Holder[T, U] {`, is a struct header like any other, and its instances in a return
+// tuple, `(Pair[A, B], Holder[int])`, are one return value each: the tuple is split only at
+// commas outside `[...]`.
 //
 // Graphify integration IS ported: with GRAPHIFY_EXE and GRAPHIFY_GRAPH set it runs
 // `<exe> explain <path>:<line> --graph <graph>` for the one declaration (path relative to
-// GRAPHIFY_REPO_ROOT, default: current directory), skips graphify's `note: ` lines, checks
+// GRAPHIFY_REPO_ROOT, default: current directory; when that is unset or empty and the current
+// directory cannot be read, it says graphify is not used and scans the file alone), skips
+// graphify's `note: ` lines, checks
 // that the answer is about that function at that file and line, reads its first `called by`
 // line entry by entry (`name (path:line)`, tags, ` at line N` or ` at lines N, M`, a build
 // tag; the path ends at the first `:line)` and its parentheses balance) and scans those files
@@ -38,6 +47,8 @@
 // there: graphify also matches a file whose path ends in `/<path>`, so another file with a
 // declaration on the same line can be answered about instead; and the root is compared as
 // spelled after os.real_path, which keeps the case of a WSL path under /mnt as typed.
+// Every file is split into lines as V counts them, at `\n` only (source_lines), so a lone `\r`
+// does not move its lines away from graphify's numbers.
 // tests/leak_graph/run.vsh holds the cases.
 //
 // Regex notes: the field line is matched as ident, blanks, <regex>, blanks. V's `regex`
@@ -355,7 +366,9 @@ fn match_alts(alts [][]Node, s string, si int, k fn (int) bool) bool {
 	return false
 }
 
-// struct_header returns the name of `^\s*(pub\s+)?(mut:\s*)?struct\s+Name\s*{`.
+// struct_header returns the name of `^\s*(pub\s+)?(mut:\s*)?struct\s+Name(\[...\])?\s*{`. The
+// `[...]` holds a generic struct's type parameters, `struct Holder[T, U] {`; its brackets must
+// balance (type_args_end), or the line is no header.
 fn struct_header(l string) ?string {
 	mut i := skip_ws(l, 0)
 	if l[i..].starts_with('pub') {
@@ -375,15 +388,20 @@ fn struct_header(l string) ?string {
 		return none
 	}
 	e := skip_word(l, j)
-	k := skip_ws(l, e)
+	p := type_args_end(l, e)
+	if p < 0 {
+		return none
+	}
+	k := skip_ws(l, p)
 	if k < l.len && l[k] == `{` {
 		return l[j..e]
 	}
 	return none
 }
 
-// fn_name parses `^\s*(pub\s+)?fn\s+(\([^)]*\)\s+)?ident(` and returns ident, or '' when the
-// line is no such line.
+// fn_name parses `^\s*(pub\s+)?fn\s+(\([^)]*\)\s+)?ident(\[...\])?(` and returns ident, or ''
+// when the line is no such line. The `[...]` holds a generic function's type parameters; its
+// brackets must balance (type_args_end).
 fn fn_name(l string) string {
 	mut i := skip_ws(l, 0)
 	if l[i..].starts_with('pub') {
@@ -408,10 +426,34 @@ fn fn_name(l string) string {
 		return ''
 	}
 	e := skip_word(l, i)
-	if e < l.len && l[e] == `(` {
+	// A generic function's type parameters, `fn f[T, U](`, come between the name and `(`.
+	p := type_args_end(l, e)
+	if p >= 0 && p < l.len && l[p] == `(` {
 		return l[i..e]
 	}
 	return ''
+}
+
+// type_args_end returns the index just after the `[...]` that starts at `i` in `l`, whose
+// brackets must balance (`[map[string]int]`), or `i` itself when `l[i]` is no `[` or `i` is the
+// end of `l`; -1 when that `[` is never closed. It reads the type parameters of a generic
+// function, `fn f[T](`, and the type arguments of a call, `f[int](`.
+fn type_args_end(l string, i int) int {
+	if i >= l.len || l[i] != `[` {
+		return i
+	}
+	mut depth := 0
+	for k := i; k < l.len; k++ {
+		if l[k] == `[` {
+			depth++
+		} else if l[k] == `]` {
+			depth--
+			if depth == 0 {
+				return k + 1
+			}
+		}
+	}
+	return -1
 }
 
 // has_call reports whether `l` holds `call` with no letter, digit or `_` just before it, so
@@ -461,6 +503,27 @@ fn return_tuple(l string) string {
 	return ''
 }
 
+// split_tuple splits a return tuple at the commas outside `[...]`, so the type arguments of
+// `Pair[A, B]` stay in one part and the parts are the return values. A `]` with no `[` before it
+// is read as text. '' gives [''], as `split(',')` does.
+fn split_tuple(s string) []string {
+	mut out := []string{}
+	mut depth := 0
+	mut from := 0
+	for k := 0; k < s.len; k++ {
+		if s[k] == `[` {
+			depth++
+		} else if s[k] == `]` && depth > 0 {
+			depth--
+		} else if s[k] == `,` && depth == 0 {
+			out << s[from..k]
+			from = k + 1
+		}
+	}
+	out << s[from..]
+	return out
+}
+
 // has_word_bounded reports whether s contains name with \b on both sides.
 fn has_word_bounded(s string, name string) bool {
 	mut start := 0
@@ -479,16 +542,22 @@ fn has_word_bounded(s string, name string) bool {
 	return false
 }
 
-// call_sites returns (1-based line, line) for lines containing `\bname\(`.
+// call_sites returns (1-based line, line) for lines containing `\bname\(`, or `\bname[...](`, a
+// call that names its type arguments (`name[int](`, `name[map[string]int](`). An index into an
+// array of functions with the same name, `name[0](`, reads as a call too.
 fn call_sites(lines []string, name string) [][]string {
 	mut out := [][]string{}
-	needle := name + '('
 	for i, l in lines {
 		mut start := 0
 		for {
-			idx := l.index_after(needle, start) or { break }
+			idx := l.index_after(name, start) or { break }
 			start = idx + 1
 			if idx > 0 && is_word(l[idx - 1]) {
+				continue
+			}
+			// A longer name, `name2(`, has a word byte here, which is neither `[` nor `(`.
+			p := type_args_end(l, idx + name.len)
+			if p < 0 || p >= l.len || l[p] != `(` {
 				continue
 			}
 			out << ['${i + 1}', l]
@@ -541,6 +610,20 @@ fn strip_mut(raw string) string {
 		}
 	}
 	return s.trim_right(' \t\n\v\f\r')
+}
+
+// source_lines splits the text of a V file into lines as V's parser, and so graphify, counts
+// them: a line ends only at `\n`. The `\r`s at the end of a line are removed, so a CRLF file reads
+// as an LF one; a lone `\r` elsewhere stays in its line, where is_ws counts it as blank. The empty
+// piece after a final `\n` is no line, and empty text has none. os.read_lines and
+// split_into_lines also end a line at a lone `\r`, which puts every later line one past the
+// line graphify gives for it.
+fn source_lines(text string) []string {
+	mut lines := text.split('\n')
+	if lines.last() == '' {
+		lines.delete_last()
+	}
+	return lines.map(it.trim_right('\r'))
 }
 
 // graph_selector returns `path:line`, which names to `graphify explain` the one declaration at
@@ -766,11 +849,10 @@ fn main() {
 	} else {
 		default_re
 	}
-	// read_lines ends a line at `\n`, `\r\n` or a lone `\r` (vlib/os/os.v), so no line holds a CR.
-	lines := os.read_lines(file) or {
+	lines := source_lines(os.read_file(file) or {
 		println('cannot read ${file}')
 		exit(2)
-	}
+	})
 	println('=== struct-wrapped resource leak detector: ${file} (resource: ${resource_re}) ===')
 	graphify_exe := os.getenv('GRAPHIFY_EXE')
 	graphify_graph := os.getenv('GRAPHIFY_GRAPH')
@@ -778,9 +860,12 @@ fn main() {
 	if repo_root == '' {
 		repo_root = os.getwd()
 	}
-	// A regex outside the subset parses to no alternatives, which match no field, so the result
-	// is "nothing to check".
-	re_opt := parse_ere(resource_re) or { [][]Node{} }
+	// parse_ere refuses only a `)` with no `(`, a `(` with no `)` and a `[` with no `]`; any other
+	// text it reads as the subset or as literal bytes.
+	re_opt := parse_ere(resource_re) or {
+		println("cannot parse resource regex '${resource_re}': a ( or [ is not closed, or a ) has no (")
+		exit(2)
+	}
 	mut found := false
 	mut any_struct := false
 	for fi, fl in lines {
@@ -805,7 +890,7 @@ fn main() {
 				continue
 			}
 			// No tuple gives [''], whose one part names no struct.
-			mut parts := return_tuple(sl).split(',')
+			mut parts := split_tuple(return_tuple(sl))
 			// `(A, B,)`: the empty part after the last comma is no return value.
 			if parts.last() == '' {
 				parts.delete_last()
@@ -826,9 +911,11 @@ fn main() {
 			mut scan_lines := [lines]
 			mut scan_sites := [call_sites(lines, func_name)]
 			// os.exists('') is false, so an unset GRAPHIFY_EXE needs no test of its own.
-			if graphify_graph != '' && repo_root != '' && os.exists(graphify_exe) {
-				if callers := graph_callers_of(graphify_exe, graphify_graph, file, repo_root,
-					sig_ln, func_name)
+			if graphify_graph != '' && os.exists(graphify_exe) {
+				if repo_root == '' {
+					println('  (graphify: not used for ${func_name}: GRAPHIFY_REPO_ROOT is unset or empty and the current folder cannot be read)')
+				} else if callers := graph_callers_of(graphify_exe, graphify_graph, file,
+					repo_root, sig_ln, func_name)
 				{
 					scan_labels = []string{}
 					scan_lines = [][]string{}
@@ -839,11 +926,10 @@ fn main() {
 							println('  (graphify: ${p}: not on disk; not scanned)')
 							continue
 						}
-						// split_into_lines ends a line at `\n`, `\r\n` or a lone `\r`.
-						clines := (os.read_file(abs) or {
+						clines := source_lines(os.read_file(abs) or {
 							println('  (graphify: ${p}: cannot be read: ${err.msg()}; not scanned)')
 							continue
-						}).split_into_lines()
+						})
 						sites, why := graph_sites(clines, func_name, callers.lines[p] or {
 							[]int{}
 						}, p in callers.no_line)

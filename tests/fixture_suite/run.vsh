@@ -10,8 +10,9 @@
 // not this repository. The first two cases are controls, and the run stops when one is wrong.
 // It needs `v` and `git`, and no bash; on Linux and macOS also `mkfifo` and `sh`. The cases of the
 // runner smoke checks run on Linux and macOS only (on Windows one case sees the runner's checks
-// fail in a tree with no runner), and the case of a machine with no compiler is left out where
-// git lies in a folder that also holds `v`; each prints what it left out.
+// fail in a tree with no runner, and missing_rows sees them fail when they end early), and the
+// case of a machine with no compiler is left out where git lies in a folder that also holds `v`;
+// each prints what it left out.
 import os
 import time
 
@@ -202,6 +203,11 @@ fn (t &T) tree(name string) (string, string) {
 		eprintln('cannot copy the suite to ${top}: ${err}')
 		exit(2)
 	}
+	return top, build_suite(top)
+}
+
+// build_suite builds the suite of the tree `top` and returns the program, or stops the run.
+fn build_suite(top string) string {
 	bin := '${top}/suite' + if is_windows { '.exe' } else { '' }
 	built := start(@VEXE, ['-skip-running', '-o', bin, '${top}/tests/run_fixtures.vsh'],
 		os.environ())
@@ -209,7 +215,7 @@ fn (t &T) tree(name string) (string, string) {
 		eprintln('the suite does not build in ${top}:\n${built.out}')
 		exit(2)
 	}
-	return top, bin
+	return bin
 }
 
 // detector writes the detector `name` with the source `src` into the tree `dir`.
@@ -271,6 +277,22 @@ fn (mut t T) verdicts() {
 	put('${dir}/tests/detect_out/known_good/quiet/expect_out', 'line [0-9]+')
 	put('${dir}/tests/detect_out/known_good/leaks/x.v', good_file)
 	put('${dir}/tests/detect_out/known_good/leaks/expect_out', 'NOTE')
+	// The same words on one stream each: `expect_stdout` and `expect_stderr` read one stream.
+	detector(dir, 'detect_streams', main_of("\tprintln('TO-OUT')\n\teprintln('TO-ERR')\n\tif (os.read_file(os.args[1]) or { '' }).contains('BAD') {\n\t\texit(1)\n\t}\n"))
+	for row in [['known_bad', 'out', 'expect_stdout', 'TO-OUT'],
+		['known_bad', 'out-moved', 'expect_stdout', 'TO-ERR'],
+		['known_bad', 'err', 'expect_stderr', 'TO-ERR'],
+		['known_bad', 'err-moved', 'expect_stderr', 'TO-OUT'],
+		['known_bad', 'posix', 'expect_stderr', 'TO[[:punct:]]ERR'],
+		['known_good', 'quiet', 'expect_stdout', 'TO-ERR'],
+		['known_good', 'leaks', 'expect_stderr', 'TO-ERR']] {
+		put('${dir}/tests/detect_streams/${row[0]}/${row[1]}/x.v', if row[0] == 'known_bad' {
+			bad_file
+		} else {
+			good_file
+		})
+		put('${dir}/tests/detect_streams/${row[0]}/${row[1]}/${row[2]}', row[3] + '\n')
+	}
 	detector(dir, 'detect_rc', main_of("\tif (os.read_file(os.args[1]) or { '' }).contains('BAD') {\n\t\texit(3)\n\t}\n"))
 	pair(dir, 'detect_rc')
 	put('${dir}/tests/detect_rc/known_bad/one/expect_rc', '3\n')
@@ -285,6 +307,11 @@ fn (mut t T) verdicts() {
 	put('${dir}/tests/detect_args/known_bad/listed/z.v', good_file)
 	put('${dir}/tests/detect_args/known_bad/listed/args', 'p.v\n\nq.v\n')
 	put('${dir}/tests/detect_args/known_good/default/z.v', good_file)
+	// An `args` file's own lines are the arguments. With no `args` file the case files are, and a
+	// second argument is added only where there is exactly one case file.
+	put('${dir}/tests/detect_args/known_good/other/z.v', good_file)
+	put('${dir}/tests/detect_args/known_good/other/args', 'r.v\n')
+	put('${dir}/tests/detect_args/known_bad/empty/expect_rc', '1\n')
 	// Two case files and no args file: both are arguments, in order, and nothing is added. A
 	// link and a FIFO beside them are no case files.
 	two := '${dir}/tests/detect_args/known_bad/two'
@@ -311,6 +338,11 @@ fn (mut t T) verdicts() {
 	// and no control file.
 	detector(dir, 'detect_repo', main_of("\thead := (os.read_file('.git/HEAD') or { '' }).trim_space()\n\tif head == 'ref: refs/heads/feature' && os.is_file('.git/refs/heads/master') && os.is_file('x.v') && !os.exists('needs_git') {\n\t\texit(1)\n\t}\n"))
 	pair(dir, 'detect_repo')
+	// Nothing but control files: the repo of the case has nothing to commit.
+	put('${dir}/tests/detect_repo/known_bad/norepo/needs_git', '')
+	// An exit code above the one a case ended at the limit gets.
+	detector(dir, 'detect_high', main_of("\tif (os.read_file(os.args[1]) or { '' }).contains('BAD') {\n\t\texit(130)\n\t}\n"))
+	pair(dir, 'detect_high')
 	put('${dir}/tests/detect_repo/known_bad/one/needs_git', '')
 	// It prints the folder it runs in and then 30 more lines, and never flags.
 	detector(dir, 'detect_where', main_of("\tprintln('CWD ' + os.getwd().replace('\\\\', '/'))\n\tfor i in 2 .. 32 {\n\t\tprintln('L' + i.str())\n\t}\n"))
@@ -327,14 +359,15 @@ fn (mut t T) verdicts() {
 
 	all := start(suite, ['detect_good', 'detect_noop', 'detect_always', 'detect_panics', 'detect_hangs',
 		'detect_reads_base', 'detect_out', 'detect_rc', 'detect_args', 'detect_second', 'detect_repo',
-		'detect_nobad', 'detect_nocompile', 'detect_nosource', 'detect_nodir/', 'detect_posix'],
+		'detect_nobad', 'detect_nocompile', 'detect_nosource', 'detect_nodir/', 'detect_posix',
+		'detect_streams', 'detect_high'],
 		env_with({
 			'VERBOSE':         '1'
 			'FIXTURE_TIMEOUT': '2'
 		}))
 	o := all.out
 	t.check('a run with failures exits 1', all.code == 1, 'exit ${all.code}')
-	t.has('the summary counts every case', o, '=== fixtures: 19 passed, 17 failed, 0 skipped ===')
+	t.has('the summary counts every case', o, '=== fixtures: 25 passed, 23 failed, 0 skipped ===')
 	t.has('a flagged known_bad case passes', o, '  [ OK ] detect_good/known_bad/one [v] (exit 1)')
 	t.has('a clean known_good case passes', o, '  [ OK ] detect_good/known_good/one [v] (exit 0)')
 	t.has('a detector that always flags fails its known_good case', o, '  [FAIL] detect_always/known_good/one [v]: exit 1, expected 0')
@@ -347,6 +380,13 @@ fn (mut t T) verdicts() {
 	t.has('expect_out that no line of a known_bad output matches', o, '  [FAIL] detect_out/known_bad/nomatch [v]: output did not match /zzz/')
 	t.has('expect_out that no line of a known_good output matches', o, '  [ OK ] detect_out/known_good/quiet [v] (exit 0)')
 	t.has('expect_out that a known_good output matches', o, '  [FAIL] detect_out/known_good/leaks [v]: output matched /NOTE/ but should not')
+	t.has('expect_stdout matches a line of stdout', o, '  [ OK ] detect_streams/known_bad/out [v] (exit 1)')
+	t.has('expect_stdout does not read stderr', o, '  [FAIL] detect_streams/known_bad/out-moved [v]: stdout did not match /TO-ERR/')
+	t.has('expect_stderr matches a line of stderr', o, '  [ OK ] detect_streams/known_bad/err [v] (exit 1)')
+	t.has('expect_stderr does not read stdout', o, '  [FAIL] detect_streams/known_bad/err-moved [v]: stderr did not match /TO-OUT/')
+	t.has('expect_stderr with a POSIX class fails the case', o, '  [FAIL] detect_streams/known_bad/posix [v]: expect_stderr: the pattern has a POSIX class ([[:name:]]), which regex.pcre does not read')
+	t.has('expect_stdout that no line of stdout of a known_good case matches', o, '  [ OK ] detect_streams/known_good/quiet [v] (exit 0)')
+	t.has('expect_stderr that a known_good case matches on stderr', o, '  [FAIL] detect_streams/known_good/leaks [v]: stderr matched /TO-ERR/ but should not')
 	t.has('expect_rc sets the expected exit code', o, '  [ OK ] detect_rc/known_bad/one [v] (exit 3)')
 	t.has('expect_rc that is no number fails the case', o, '  [FAIL] detect_rc/known_bad/notnum [v]: expect_rc is not a number: "abc"')
 	t.has('an empty args file means no arguments', o, '  [ OK ] detect_args/known_bad/none [v] (exit 1)')
@@ -354,6 +394,10 @@ fn (mut t T) verdicts() {
 	t.has('with no args file the case files are the arguments', o, '  [ OK ] detect_args/known_good/default [v] (exit 0)')
 	t.has('needs_git runs the case in a repo without the control files', o, '  [ OK ] detect_repo/known_bad/one [v] (exit 1)')
 	t.has('a case without needs_git runs in its own folder', o, '  [ OK ] detect_repo/known_good/one [v] (exit 0)')
+	t.has('the lines of an args file are the arguments', o, '  [ OK ] detect_args/known_good/other [v] (exit 0)')
+	t.has('a case folder with no case file gets no argument', o, '  [ OK ] detect_args/known_bad/empty [v] (exit 1)')
+	t.has('a repo that cannot be built is listed as a failure', o, '  - detect_repo/known_bad/norepo [v]: could not build fixture git repo')
+	t.has('an exit code above 124 is not a timeout', o, '  [FAIL] detect_high/known_bad/one [v]: exit 130, expected 1')
 	t.has('a detector with no known_bad case fails', o, '  [FAIL] detect_nobad: no known_bad case (a no-op detector would pass)')
 	t.has('a detector that does not compile fails', o, '  [FAIL] detect_nocompile [v]: does not compile')
 	t.has('a detector that does not compile has no implementation', o, '  [FAIL] detect_nocompile: no implementation found')
@@ -384,7 +428,7 @@ fn (mut t T) verdicts() {
 		few := start(sh, ['-c', 'ulimit -n 40; exec "$0" "$@"', suite, 'detect_good', 'detect_noop',
 			'detect_always', 'detect_reads_base', 'detect_out', 'detect_rc', 'detect_args',
 			'detect_second', 'detect_repo'], env_with({}))
-		t.has('with few open files allowed the cases still run', few.out, '=== fixtures: 17 passed, 7 failed, 0 skipped ===')
+		t.has('with few open files allowed the cases still run', few.out, '=== fixtures: 19 passed, 8 failed, 0 skipped ===')
 	}
 
 	// A failed case shows the first 30 lines of the detector's output, and a needs_git case
@@ -492,6 +536,53 @@ fn (mut t T) coverage() {
 	t.has('FIXTURE_SMOKE_ONLY keeps the coverage check', only.out, '  [FAIL] detect_unfixtured.v: not fixtured and not listed in tests/UNFIXTURED.md')
 }
 
+// missing_rows checks that a platform's smoke checks fail the run when no row of theirs fails and
+// the number that passed is not the expected one. A return is planted in a copy of the suite,
+// ahead of every row of the group: once alone, and once after 200 rows counted as passed.
+fn (mut t T) missing_rows() {
+	dir, _ := t.tree('missing')
+	for name in ['detect_lenient_parse', 'detect_settings_arm_parity'] {
+		os.cp_all('${repo_root}/tests/${name}', '${dir}/tests/${name}', true) or {
+			eprintln('cannot copy tests/${name}: ${err}')
+			exit(2)
+		}
+	}
+	// The smoke checks build the runner before their rows, so a stub that builds stands for it.
+	detector(dir, 'run_detectors', good_file + '\nfn main() {}\n')
+	file := '${dir}/tests/run_fixtures.vsh'
+	text := os.read_file(file) or {
+		eprintln('cannot read ${file}: ${err}')
+		exit(2)
+	}
+		.replace('\r\n', '\n')
+	anchor := if is_windows {
+		"'could not build the repo, the runner or the stand-in')\n\t\treturn\n\t}\n"
+	} else {
+		'fn (mut s Suite) runner_cases() {\n'
+	}
+	found := text.count(anchor)
+	t.check('the place for the early return is in the suite once', found == 1, '${found} places')
+	// Root has one row fewer on Linux and macOS: see `noread` in runner_cases of the suite.
+	wanted := if is_windows {
+		11
+	} else if os.getuid() == 0 {
+		140
+	} else {
+		153
+	}
+	skipped := if is_windows { 1 } else { 0 }
+	for rows in [0, 200] {
+		put(file, text.replace(anchor, anchor +
+			'\ts.pass += ${rows}\n\tif s.work.len > 0 {\n\t\treturn\n\t}\n'))
+		ran := start(build_suite(dir), [], env_with({
+			'FIXTURE_SMOKE_ONLY': '1'
+		}))
+		t.check('smoke checks with ${rows} rows fail the run', ran.code == 1, 'exit ${ran.code}:\n${ran.out}')
+		t.has('smoke checks with ${rows} rows are named with their counts', ran.out, '  [FAIL] runner-smoke/rows: ${rows} rows passed, expected ${wanted}')
+		t.has('with ${rows} rows the count is the only failure', ran.out, '=== fixtures: ${rows} passed, 1 failed, ${skipped} skipped ===')
+	}
+}
+
 // smoke checks what the suite says when the batch runner does not compile, and when there
 // is no compiler: both must fail, since a skip would pass having run no smoke check.
 // It also counts the rows of env_names, which a run of the suite does not count itself, and
@@ -528,6 +619,7 @@ fn (mut t T) smoke() {
 	t.has('the right line with the right exit code passes a smoke check', zero.out, '  [ OK ] runner-smoke/v/at-master-passes (exit 0)')
 	t.has('a cache with no detector build fails its count', zero.out, '  [FAIL] runner-smoke/v/cold-cache-holds-one-detector: 0 detector builds, expected 1')
 	t.has('a compiler log that differs fails its comparison', zero.out, "  [FAIL] runner-smoke/v/the-named-compiler-built: got '', wanted 'named detect_lenient_parse;'")
+	t.lacks('a group with a failed row is not counted', zero.out, 'runner-smoke/rows')
 	// The suite counts no passing row of env_names, so only this sees that each of them ran.
 	rows := zero.out.split_into_lines().filter(it.starts_with('  [ OK ] env-names/')).len
 	t.check('every row of env_names runs and passes', rows == 20, '${rows} rows, expected 20:\n${zero.out}')
@@ -568,6 +660,7 @@ t.verdicts()
 if t.fails == 0 {
 	t.coverage()
 	t.smoke()
+	t.missing_rows()
 	t.env_names()
 }
 os.rmdir_all(t.work) or {}
