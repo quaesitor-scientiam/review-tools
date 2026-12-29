@@ -87,6 +87,7 @@ mut:
 	head string
 	n    int
 	bad  int
+	pids []int // of the tool, one for each start
 }
 
 fn (mut t T) check(name string, ok bool, detail string) {
@@ -99,17 +100,52 @@ fn (mut t T) check(name string, ok bool, detail string) {
 	}
 }
 
-// must runs `cmd` in `dir` and returns what it printed, or stops the run.
+// Ran is what a program left: its exit code, its two streams and its process id.
+struct Ran {
+	code int
+	out  string
+	err  string
+	pid  int
+}
+
+fn stderr_of(mut p os.Process) string {
+	return p.stderr_slurp()
+}
+
+// run starts `cmd` in `dir`, or here when `dir` is empty, and waits for it to end. The two
+// streams are read apart and at once, so that neither pipe fills while the other is read.
+fn run(dir string, cmd []string) Ran {
+	exe := os.find_abs_path_of_executable(cmd[0]) or {
+		return Ran{127, '', '${cmd[0]}: no such program', 0}
+	}
+	mut p := os.new_process(exe)
+	p.set_args(cmd[1..])
+	p.set_work_folder(dir)
+	p.set_redirect_stdio()
+	p.run()
+	err_reader := spawn stderr_of(mut p)
+	out := p.stdout_slurp()
+	err := err_reader.wait()
+	p.wait()
+	ran := Ran{p.code, out, err, p.pid}
+	p.close()
+	return ran
+}
+
+// open_files counts the descriptors this process holds. Windows has no /dev/fd: 0 there.
+fn open_files() int {
+	return (os.ls('/dev/fd') or { []string{} }).len
+}
+
+// must runs `cmd` in `dir` and returns what it printed on stdout, or stops the run. What it says
+// on stderr, such as the trace of a git config, is shown only when it fails.
 fn must(dir string, cmd []string) string {
-	old := os.getwd()
-	os.chdir(dir) or { panic(err) }
-	res := os.exec(cmd)
-	os.chdir(old) or { panic(err) }
-	if res.exit_code != 0 {
-		eprintln('${cmd}: ${res.output}')
+	res := run(dir, cmd)
+	if res.code != 0 {
+		eprintln('${cmd}: ${res.out}${res.err}')
 		exit(2)
 	}
-	return res.output.trim_space()
+	return res.out.trim_space()
 }
 
 fn put(path string, text string) {
@@ -145,11 +181,16 @@ fn (mut t T) answers(files []string) {
 	t.answer('${pull}/comments?per_page=100&page=1', '[]')
 }
 
-// start runs the command and returns its exit code and output.
-fn (t &T) start(args ...string) os.Result {
+// start runs the command and returns its exit code, and its stdout followed by its stderr.
+fn (mut t T) start(args ...string) os.Result {
 	mut cmd := [t.tool]
 	cmd << args
-	return os.exec(cmd)
+	res := run('', cmd)
+	t.pids << res.pid
+	return os.Result{
+		exit_code: res.code
+		output:    res.out + res.err
+	}
 }
 
 // graphify_says sets what the stand-in graphify prints, how it exits and what it says on stderr.
@@ -171,17 +212,39 @@ fn text_at(m map[string]json2.Any, key string) string {
 	return (m[key] or { return '' }).str()
 }
 
-// leftovers counts the private folders of the command in the temp folder.
-fn leftovers() int {
-	return (os.ls(os.temp_dir()) or { []string{} }).filter(it.starts_with('pr_comments_')).len
+// leftovers counts the private folders that the runs of this test left in the temp folder. Their
+// names hold the process id of the command. On macOS the temp folder is /tmp for every run.
+fn (t &T) leftovers() int {
+	mine := t.pids.map('pr_comments_${it}_')
+	return (os.ls(os.temp_dir()) or { []string{} }).filter(fn [mine] (name string) bool {
+		return mine.any(name.starts_with(it))
+	}).len
 }
 
 mut t := T{}
+// The checks of `must` below start this program again with this set, to see it end there. With
+// `child`, the command that `must` runs is this program once more, which exits with -1: a negative
+// code on Windows, and 255 elsewhere.
+asked := os.getenv('PR_COMMENTS_MUST_FAIL')
+if asked == 'exit' {
+	exit(-1)
+}
+if asked != '' {
+	mut failing := ['git', '--no-such-option']
+	if asked == 'child' {
+		os.setenv('PR_COMMENTS_MUST_FAIL', 'exit', true)
+		failing = [os.executable()]
+	}
+	must('', failing)
+	exit(0)
+}
+
 t.work = os.join_path(os.vtmp_dir(), 'pr_comments_test_${os.getpid()}').replace('\\', '/')
 os.rmdir_all(t.work) or {}
 put(t.work + '/gh.v', gh_source)
 os.mkdir_all(t.work + '/bin') or { panic(err) }
-// A temp folder of its own, so that only this run's folders are counted.
+// A temp folder of its own for what the runs write. On macOS os.temp_dir, which names the folder
+// of the command, does not read TMPDIR.
 os.mkdir_all(t.work + '/tmp') or { panic(err) }
 must(t.work, [@VEXE, '-o', t.work + '/bin/gh' + exe_end, t.work + '/gh.v'])
 t.tool = t.work + '/pr_comments' + exe_end
@@ -225,6 +288,33 @@ x_patch := diff[diff.index('\n@@ ') or { panic('no hunk') } + 1..]
 x_entry := file_entry('x.v', 'modified', x_patch)
 
 println('controls')
+// A global git config under which git writes to stderr on every call: what `must` returns is
+// read as a hash and put into later commands, so none of that may be in it.
+traced := t.work + '/traced.gitconfig'
+put(traced, '[trace2]\n\tnormalTarget = 2\n')
+global_config := os.getenv_opt('GIT_CONFIG_GLOBAL')
+os.setenv('GIT_CONFIG_GLOBAL', traced, true)
+mixed_up := os.exec(['git', '-C', origin, 'rev-parse', 'HEAD']).output.trim_space()
+apart := must(origin, ['git', 'rev-parse', 'HEAD'])
+if was := global_config {
+	os.setenv('GIT_CONFIG_GLOBAL', was, true)
+} else {
+	os.unsetenv('GIT_CONFIG_GLOBAL')
+}
+t.check('git writes to stderr under the trace config', mixed_up != t.head, mixed_up)
+t.check('what a setup command says on stderr is not in what it returns', apart == t.head, apart)
+for how, said in {
+	'git':   'no-such-option'
+	'child': os.file_name(os.executable())
+} {
+	os.setenv('PR_COMMENTS_MUST_FAIL', how, true)
+	ended := os.exec([os.executable()])
+	// The child that exits -1 says nothing: git's words there would be of another failure.
+	t.check('a setup command that fails ends the run (${how})', ended.exit_code == 2
+		&& ended.output.contains(said) && ended.output.contains('no-such-option') == (how == 'git'),
+		'${ended.exit_code} ${ended.output}')
+}
+os.unsetenv('PR_COMMENTS_MUST_FAIL')
 t.answers([x_entry])
 preview := t.start('o/r#7')
 t.check('a preview shows both new lines', preview.exit_code == 0
@@ -279,6 +369,15 @@ for dir, url in {
 	must(dir, ['git', 'init', '-q', '.'])
 	must(dir, ['git', 'remote', 'add', 'origin', url])
 }
+// More on stderr than a pipe holds, before anything on stdout.
+t.answers([])
+t.graphify_says('out', 0, 'e'.repeat(1 << 20))
+open_before := open_files()
+filled := run('', [t.work + '/gbin/graphify' + exe_end])
+t.check('no pipe to a program stays open', open_files() == open_before,
+	'${open_before} before, ${open_files()} after')
+t.check('a program that fills the stderr pipe is read to its end', filled.out == 'out'
+	&& filled.err.len == 1 << 20, '${filled.out.len} and ${filled.err.len} bytes')
 // A graphify of the machine running this must not answer for the stand-in, or for its absence.
 plain_path := os.getenv('PATH').split(os.path_delimiter).filter(!os.exists(os.join_path(it,
 	'graphify' + exe_end))).join(os.path_delimiter)
@@ -697,7 +796,18 @@ for top in ['', '+a\n'] {
 t.check('two findings on lines of the same text get two marks', f_found[0].len == 2
 	&& f_found[0][0] != f_found[0][1], '${f_found[0]}')
 t.check('a finding whose line moved keeps its mark', f_found[0] == f_found[1], '${f_found}')
-t.check('no private folder is left', leftovers() == 0, '${leftovers()} left in ${os.temp_dir()}')
+// The count must see a folder that is left, and not one of a process whose id only starts the
+// same: one of each is made.
+planted := os.join_path(os.temp_dir(), 'pr_comments_${t.pids.last()}_planted_by_the_test')
+longer := os.join_path(os.temp_dir(), 'pr_comments_${t.pids.last()}0_planted_by_the_test')
+os.mkdir(planted) or { panic(err) }
+os.mkdir(longer) or { panic(err) }
+counted := t.leftovers()
+os.rmdir(planted) or { panic(err) }
+os.rmdir(longer) or { panic(err) }
+t.check('a folder left by a run would be counted, and no other', counted == 1, '${counted}')
+left_behind := t.leftovers()
+t.check('no private folder is left', left_behind == 0, '${left_behind} left in ${os.temp_dir()}')
 os.chdir(repo) or {}
 os.rmdir_all(t.work) or {}
 println('=== pr_comments: ${t.n - t.bad} passed, ${t.bad} failed ===')
