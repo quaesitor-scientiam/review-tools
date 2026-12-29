@@ -980,6 +980,19 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       characters or words, one input per member), the output of the original and of the mutant on
       it, from a run, or the run that shows no input can tell them apart> (or "no survivor filed
       as equivalent")
+- [ ] Check order swaps (Angle J, rev 217): <one row per ordered pair of checks that read one input
+      and give different errors, in each function the diff changes: the swap planted, the test that
+      fails and its message> (or "no changed function has two such checks"). A pair not reached is
+      named as not reached, never left out
+- [ ] Plain-error exits (Angle J, rev 217): <one row per exit that stays a plain error, old ones
+      too: the specific code planted on that exit, the test that fails on the code> (or "the diff
+      touches no such exit"). Rows not reached are named
+- [ ] Search bounds (Angle J, rev 217): <per membership or search over a list: the list positions
+      the tests put the target at, and a prefix-bounded mutant for each bound 1, 2, 4 and 8 with
+      the test that fails> (or "no search over a list"). Bounds not reached are named
+- [ ] Helper stage rows (Angle J, rev 217): <one row per test helper in the diff that runs several
+      stages: what it returns when an earlier stage fails, the plant that makes stage one fail in
+      each row, the test that fails> (or "no multi-stage test helper"). Helpers not read are named
 - [ ] Walks (Angle J, rev 212): <per loop of a tree walk the diff adds or changes, a row per node
       kind that can stand between its start and an item: an ordinary call around it, an argument of
       another call, a literal's body, the same kind nested, a chain's receiver, a repeated key: the
@@ -2736,6 +2749,18 @@ incremental review:
   3 refuters): a ClientHello from before TLS 1.3 got decode_error when it had no extensions,
   illegal_parameter when it offered compression, and unexpected_message when it had a session ID,
   never protocol_version. The tests changed one field of a TLS 1.3 message at a time.
+- **A moved check lists every pair it re-orders, each run on base and head (rev 217).** When a
+  diff moves a check before or behind others (a refusal put after a parser, a parse lifted into
+  the caller), cross it with every check of the function's exit list, whatever its topic (a cipher
+  suite against a malformed version list): one input per pair that fails both, run on the base
+  build and on head, written as an Order pairs row (rev 210). The pairs come from the exit list,
+  not from the tests or from the checks that look related. A pair whose error differs is a row of
+  the table the commit message or PR body holds. A pair that table does not hold is a finding even
+  when both builds refuse; "intended by the message" quotes the sentence that lists that pair.
+  Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 10 confirmed, 3 from the regress
+  lens): the session-ID refusal moved behind the extension parsing; a blind pass ran two pairs
+  (a session ID with a repeated extension, with a cut-off body), called them intended, and never
+  tried an unsupported suite with an odd version list (base: handshake_failure, head: decode_error).
 
 ### Angle F — Concurrency / race matrix
 
@@ -4202,6 +4227,15 @@ changes:
   refuted): the message said that a receiver holding any point but the identity gave a wrong sum.
   Base multiplied the old point by a power of two, so every point of order two, four or eight
   dropped out and the sum was right. The pass ran three receivers and none of those.
+- **A before/after list in a commit message is run on base, outcome by outcome (rev 217).** A
+  sentence that lists what base did for a class of inputs ("before, such a hello got A, B or C")
+  gets one run on the base build for each outcome it names; an outcome no input of the class
+  reaches is false. Beside the runs, read base's own check order for the whole class: a check that
+  ran earlier and answered first makes the later outcomes unreachable. The list is never written
+  from the diff (hard rule 4). Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 1 of
+  10): the message said a hello that does not offer TLS 1.3 got missing_extension for no key
+  share or a key share that is no point. Base checked the versions first, so that hello got
+  handshake_failure, or missing_extension for the versions; the key-share checks never ran.
 - **A cause is settled on the state the failing run had (rev 197).** When two readers of one
   thing disagree (a test and the program under test, two tools, two runs), list every difference
   between them: the program each one starts (`command -v` in each one's own environment),
@@ -6835,7 +6869,48 @@ no missing test, because the table had rows for conditions only.
   test that failed. A digest, a
   "unchanged" note or a line count of such a file is not a row. A blind pass that skipped this list
   reported `pthread_helper.h` only by its digest and missed the finding.
-### Angle K — Acceptance regression (what the old build accepted that this diff now rejects)
+- **A test that counts exits in source text is mutated with each form the language allows (rev
+  216).** A test that scans source lines for error exits counts the forms its patterns name. List
+  the forms from the grammar, not from the test: a return of an error built by any helper, of a
+  wrapped or cast error, a propagation mid-line or before a trailing comment, an or block that
+  returns the error, a statement split over lines. Plant a new exit of each into the function and
+  run: a form that leaves the test green is one it does not count. Extend the count, or the
+  comment names the forms it does not count; "any new exit fails it" is false until each form
+  does. Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 10 confirmed): the count
+  saw four forms; six other forms of a new exit passed all three test files.
+- **Each ordered pair of checks in each changed function is swapped, one table row each (rev 217).**
+  For every function the diff changes, list its checks that read one input and give different
+  errors (length against repeat, name against repeat, empty against overlong): one row per ordered
+  pair of the Check order swaps table, filled by moving one block and running. The row names the
+  failing test and its message (hard rule 5). A swap every test passes is a gap: add the input that
+  fails both checks. The pairs are read from the function, not from the order claims of the message
+  (rev 210). Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 2 of 10): swapping the
+  repeat check with the overlong-length check in an extension-list parser, and the repeated-name
+  check with the empty and overlong name checks in a name-list parser, passed every test; a blind
+  pass listed both as not planted.
+- **A plain-error exit has a row with a coded mutant of that exit (rev 217).** For each exit the
+  docs or the table say stays a plain error (truncated, overlong), old exits included: one row of
+  the Plain-error exits table with a specific alert code planted on that very exit, and the test
+  that fails on the code, not the message. A mutant killed on another exit proves nothing for this
+  one (rev 210 asks it only of added exits). Missed on vlang/v PR 38423 (adversarial round 1,
+  2026-12-28, 1 of 10): a truncated and an overlong extension given an alert code passed every
+  test; a blind pass killed a mutant of a third exit and saw no gap.
+- **A search is tested past every bound the code could use (rev 217).** For a membership or search
+  over a list, plant a prefix-bounded mutant for each bound 1, 2, 4 and 8, and write the Search
+  bounds table of the list positions the tests use for the target. A test whose target sits only
+  at the first entries, or only at the first and the last, cannot fail the mutant of bound 2.
+  Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 1 of 10): a test named "searched,
+  not sampled" held 1.3 in the first two entries only; a blind pass planted first-only and
+  last-only and kept no row for a bound of two.
+- **A test helper is read for what it returns when an earlier stage fails (rev 217).** For every
+  test helper in the diff that runs several stages and returns one result (a refusal, a status),
+  write one Helper stage rows entry: what it returns when stage one fails, and the plant that
+  makes stage one fail in each row of the test. A helper that hands back the first stage's refusal
+  makes an equal-message assertion hold for the wrong reason; the helper returns the refusing
+  stage and each test asserts it. Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28,
+  1 of 10): two of three rows stayed green with the extras on the first hello, refused at the first
+  stage, as a retry helper returned that refusal as the second; a blind pass listed it as not
+  planted.
 
 **A diff that adds a diagnostic, a rejection or a validation gate fails in two
 directions, and every angle above hunts only one of them.** Angles A–J ask
@@ -7564,6 +7639,27 @@ Equivalent mutants (Angle J, rev 210):
 <the mutant — the input that should tell it from the original — the output and exit of the
 original and of the mutant — DIFFERS (= not equivalent, a finding) or SAME on every input tried,
 with the inputs> (or "no survivor filed as equivalent"); "equivalent by reading" is not a cell
+
+Check order swaps (Angle J, rev 217):
+<file:line of the function — the two checks, in order — the swap planted — the test that fails
+and
+the words of its message, or SURVIVED (= finding); a pair not reached is listed as not reached>
+(or "no changed function has two such checks")
+
+Plain-error exits (Angle J, rev 217):
+<file:line of the exit — the specific code planted on that exit — the test that fails on the
+code,
+or SURVIVED (= finding); a mutant killed on another exit is not this row> (or "no such exit")
+
+Search bounds (Angle J, rev 217):
+<file:line of the search — the list positions the tests use for the target — per bound 1, 2, 4,
+8:
+the prefix-bounded mutant and the test that fails, or SURVIVED (= finding)> (or "no search over a
+list")
+
+Helper stage rows (Angle J, rev 217):
+<the test helper — what it returns when stage one fails — the plant that fails stage one in each
+row — the test that fails, or SURVIVED (= finding)> (or "no multi-stage test helper")
 
 Walks (Angle J, rev 212), one row per loop and node kind, never one row for the whole walk:
 <file:line of the loop — node kind between its start and an item — the named item behind it in
