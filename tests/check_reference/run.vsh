@@ -226,6 +226,12 @@ os.setenv('GIT_CONFIG_GLOBAL', t.work + '/no_config', true)
 os.setenv('GIT_CONFIG_SYSTEM', t.work + '/no_config', true)
 os.unsetenv('GIT_DIR')
 os.unsetenv('GIT_WORK_TREE')
+// No GIT_TRACE variable of the caller reaches git.
+for name in os.environ().keys() {
+	if name.to_upper_ascii().starts_with('GIT_TRACE') {
+		os.unsetenv(name)
+	}
+}
 t.check = t.work + '/check_reference.exe'
 built := os.exec([@VEXE, '-skip-running', '-o', t.check, script])
 if built.exit_code != 0 {
@@ -681,6 +687,50 @@ g(['branch', '-q', '--set-upstream-to=main'])
 os.setenv('GIT_TRACE', '1', true)
 t.expect('an_upstream_with_no_common_commit_with_tracing', '-', [])
 os.unsetenv('GIT_TRACE')
+// The same with the name in lower case.
+os.setenv('git_trace', '1', true)
+t.expect('an_upstream_with_no_common_commit_with_tracing_in_lower_case', '-', [])
+os.unsetenv('git_trace')
+// The clean filter of a changed file records what the hook's git passed on. Only git's trace
+// variables are missing from it. The name with a dotless i is set on Windows only.
+t.repo('kept_names')
+g(['config', 'filter.seen.clean', "env > '${t.work}/seen'; cat"])
+put('.git/info/attributes', skill + ' filter=seen\n')
+add(skill, 'another rule\n')
+mut kept := ['MY_GIT_TRACE']
+if is_windows {
+	kept << 'g\u0131t_trace'
+}
+for name in kept {
+	os.setenv(name, '1', true)
+}
+// Many trace variables at once: none of them is passed on.
+for i in 0 .. 64 {
+	os.setenv('GIT_TRACE_SEEN_${i}', '1', true)
+}
+t.expect('a_changed_skill_with_a_clean_filter', '-', [])
+seen := (os.read_file(t.work + '/seen') or { '' }).split_into_lines()
+t.check('the_filter_ran_under_the_hook', 'LC_ALL=C' in seen, 'seen: ${seen}')
+t.check('a_name_that_only_holds_git_trace_is_kept', 'MY_GIT_TRACE=1' in seen, 'not seen')
+left := seen.filter(it.starts_with('GIT_TRACE_SEEN_'))
+t.check('every_trace_variable_is_unset', left.len == 0, 'left: ${left}')
+for i in 0 .. 64 {
+	os.unsetenv('GIT_TRACE_SEEN_${i}')
+}
+if is_windows {
+	t.check('a_name_windows_reads_apart_from_git_trace_is_kept', 'g\u0131t_trace=1' in seen, 'not seen')
+}
+for name in kept {
+	os.unsetenv(name)
+}
+// Elsewhere git_trace in lower case is another variable, so it is passed on.
+if !is_windows {
+	os.setenv('git_trace_note', '1', true)
+	t.expect('a_changed_skill_with_a_lower_case_name', '-', [])
+	passed := (os.read_file(t.work + '/seen') or { '' }).split_into_lines()
+	t.check('a_lower_case_name_is_kept_elsewhere', 'git_trace_note=1' in passed, 'not seen')
+	os.unsetenv('git_trace_note')
+}
 
 // A folder of the git folder has no work tree, so there is nothing to compare.
 t.repo('no_work_tree')
@@ -768,8 +818,7 @@ commit('no skills')
 add(md, '| b | B | missed | check |\n')
 drop_object('HEAD:${md}')
 t.failed('no_skill_file_and_a_failed_diff', [['`git diff ', corpus]])
-// Each git call unsets the tracing variables that are still set. With four of them, one that only
-// some calls unset is left at the merge-base and writes beside its silent answer.
+// Four tracing variables at once, and merge-base still has to answer with no word.
 t.repo('unrelated_traced_four_ways')
 g(['checkout', '-q', '--orphan', 'other'])
 commit('other root')
@@ -781,6 +830,22 @@ for name in traces {
 t.expect('an_upstream_with_no_common_commit_traced_four_ways', '-', [])
 for name in traces {
 	os.unsetenv(name)
+}
+// A [trace2] setting of the global config, one target at a time. Each control sees that this git
+// writes beside its silent answer under that setting.
+for key in ['normalTarget', 'perfTarget', 'eventTarget'] {
+	t.repo('unrelated_config_${key}')
+	g(['checkout', '-q', '--orphan', 'other'])
+	commit('other root')
+	g(['branch', '-q', '--set-upstream-to=main'])
+	config := t.work + '/trace2_${key}'
+	put(config, os.read_file(t.work + '/no_config')! + '[trace2]\n\t${key} = 2\n')
+	os.setenv('GIT_CONFIG_GLOBAL', config, true)
+	traced := start('git', ['merge-base', 'main', 'HEAD'])
+	t.check('control_git_traces_on_${key}', traced.code == 1 && traced.out == '' && traced.err != '',
+		'exit ${traced.code}: ${traced.out}${traced.err}')
+	t.expect('an_upstream_with_no_common_commit_with_${key}_configured', '-', [])
+	os.setenv('GIT_CONFIG_GLOBAL', t.work + '/no_config', true)
 }
 
 // Settings and attributes that would colour, replace or hide the lines of a diff.

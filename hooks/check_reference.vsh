@@ -73,14 +73,27 @@ fn run(exe string, args []string) (int, string, string) {
 	return code, text, errors
 }
 
-// git runs git in `root` under LC_ALL=C, with no GIT_TRACE variable, which would write to stderr,
-// and returns its exit code, its stdout and its stderr; -1 and no words when git is not on PATH.
+// is_trace says whether `name` is a GIT_TRACE variable: on Windows without regard to the case of
+// ASCII letters, elsewhere as spelled.
+fn is_trace(name string) bool {
+	spelled := if os.user_os() == 'windows' { name.to_upper_ascii() } else { name }
+	return spelled.starts_with('GIT_TRACE')
+}
+
+// git runs git in `root` under LC_ALL=C and with tracing off, and returns its exit code, its stdout
+// and its stderr; -1 and no words when git is not on PATH.
 fn git(root string, args []string) (int, string, string) {
 	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
 	os.setenv('LC_ALL', 'C', true)
-	for name in os.environ().keys().filter(it.starts_with('GIT_TRACE')) {
-		os.unsetenv(name)
+	for name, _ in os.environ() {
+		if is_trace(name) {
+			os.unsetenv(name)
+		}
 	}
+	// 0 overrides a [trace2] setting of the global or system config.
+	os.setenv('GIT_TRACE2', '0', true)
+	os.setenv('GIT_TRACE2_PERF', '0', true)
+	os.setenv('GIT_TRACE2_EVENT', '0', true)
 	// --literal-pathspecs: a path here is a file's name, not a pattern.
 	mut all := ['-C', root, '--literal-pathspecs']
 	all << args
