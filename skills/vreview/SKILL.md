@@ -5761,6 +5761,22 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   `der[..der.len - 1]` as `der[..der.len - 2]` passed every test. The tests sent 31 bytes and a
   whole second certificate. The generated list had no such mutant, and the rule on bounds (rev
   145) is about limits the output does not show.
+  **A limit behind a cast, a call or a division is still a limit (rev 215).** `vprobe mutate`
+  plants a neighbour only where one side is an integer literal or a `.len`. For every other
+  comparison on a changed line (`i64(count) > i64(max_int) / elem`, two names, a constant),
+  plant the neighbour operator by hand, and a nearer limit too: the constant replaced by a
+  smaller one that every test value still passes. The test that fails them sends the last
+  value the comparison accepts and checks that the next stage was reached, not only that
+  the first refused value is refused. Read the generated list for each comparison of the
+  line before counting the line as covered. Missed on vlang-science/vsl branch
+  `cuda-fix-add-scalar-memory-tests` (adversarial round 2, 2026-12-28, 3 of 3 refuters): the
+  generated list held `count < 0` as `count <= 0` and `elem > 0` as `elem >= 0`, and nothing
+  for the third comparison of that line. With `>=` there, and with the limit lowered to two
+  to the power 50, every test passed: they sent the first refused count and one far below
+  the limit. A limit made from a variable gets a second value of that variable too: with the
+  element size in the division replaced by 8, the one size the tests use, every test passed.
+  Sharpens the rev 185 bullet above, which leaves a comparison of two names to the hand and
+  names no cast, call or division.
 - **Each system call is made to fail once (rev 135).** One hand mutant per OS or library call
   the diff adds, beside the constant mutants of rev 128: the call's result is replaced by its
   failure value (and, for a call that fills a buffer, the buffer left as it was). Run the
@@ -6025,6 +6041,19 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   returned early without a variable that one CI step sets, for one other file. The pass ran
   them with the variable set by hand and wrote "no CI job runs these" as a note. Sharpens the
   rev 162 and rev 202 bullets on kills under a build flag, which name flags, not variables.
+  **The step that opens a gate is itself reached (rev 215).** Naming the step that sets the
+  variable is half the row. Write beside it the job's trigger (`on:` and the job's `if:`),
+  its runner, and every `exit` and skip between the step's first line and the line that
+  runs the test. A job that starts only by hand, or a line behind an exit this runner takes,
+  opens the gate for nobody: the row says "no run reaches it", and the commit message and
+  the comments say the same. The tests of the file that need no variable get a row of their
+  own: the automatic job that runs them, or none, since a runner that hides the folder hides
+  them too. A line whose failure only prints a warning is no run either. Missed on the same
+  vsl branch (adversarial round 2, 2026-12-28, 3 of 3 refuters): the fix for the finding
+  above added the file to the one step that sets the variable. That job starts on a manual
+  dispatch only and leaves with exit 0 before the line when the runner shows no GPU, and the
+  workflow's own text says no GPU runner is configured. The commit message said the step
+  "now runs" the file. Sharpens the rev 214 bullet above, which stops at who sets it.
   **A call on an object with nothing left to do tests nothing (rev 214).** For each public
   method, list its calls in the tests with the state of the receiver at each: nil, already
   released, live. A method called only on nil or released objects, or in a `defer` after which
@@ -6332,6 +6361,20 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   job's `-cc tcc -no-retry-compilation`. `exec_handles_windows_test.c.v` in the same folder
   says so in a comment and loads the function by name. Every local run passed through the
   fallback to gcc.
+  **An expected value the C compiler decides is written as the expression (rev 215).** A
+  test line that expects a number for a size or a layout (`sizeof` of a struct without
+  fields is the case below) holds for the compilers that were run. A CI line with no `-cc`
+  takes V's first choice, the bundled tcc, and another compiler only when tcc fails. Where
+  the test file cannot be built here with a compiler the CI may use, put the expression
+  alone in a small program with no import, build it with each compiler this machine has,
+  the fallback off, and write the values beside the assert. Where they differ, the assert
+  uses the expression, not the number. Missed on vlang-science/vsl branch
+  `cuda-fix-add-scalar-memory-tests` (adversarial round 2, 2026-12-28, 3 of 3 refuters, both
+  finders): a new test expected size 0 for three elements of a struct without fields. gcc
+  and clang give such a struct no byte, tcc and MSVC one. The pass ran gcc only: tcc stops
+  on that module's headers on Windows, MSVC was taken as unsupported from the README and not
+  tried, though it builds the file and fails the assert, and the CI line names no compiler.
+  Sharpens the rev 115 bullet above, which asks for builds and stops where none can be made.
   **A probe row stands for the compiler it names only when it says so (rev 166).** The same
   holds for every row of a probe, crossing or matrix that builds with a named compiler, and for
   every sentence such a row backs: record per row whether the build printed "falling back to"
