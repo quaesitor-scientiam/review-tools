@@ -948,6 +948,12 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       each list it is drawn from,
       that list's first entry planted, the test that fails> (or "no changed line picks one entry out
       of several")
+- [ ] Loops in parts (Angle J, rev 216): <per loop over partial reads or writes that holds a
+      changed line or calls a changed function, even when no line of the loop changed: each of
+      the four hand mutants, the test that fails or SURVIVED> (or "the diff reaches no such loop")
+- [ ] New results (Angle C, rev 216): <per result a changed call can now return: each caller
+      branch that handles it, each limit of that branch run on base and head, a descriptor past
+      FD_SETSIZE included> (or "no call returns anything new")
 - [ ] Pinned numbers (Angle J, rev 210): <one row per constant, enum member or wire number the diff
       adds or changes: the number and the section and words of the specification that give it, the
       test line that writes that literal, the planted change of the value, the test that fails>
@@ -2052,6 +2058,19 @@ it is harmless. Missed on graphify#161 (2 findings): a map literal stating no
 type became bare `t:map`, so `map_entries_recipe`'s first-non-empty loop stopped
 on it and hid a later entry's `Foo`; and its `keys().first()` reached builtin's
 erased `voidptr`, under a comment saying its methods don't depend on the types.
+
+**A changed result takes callers down a branch they never reached, with its own limits (rev
+215).** When a diff makes a call return what it did not return before (`EAGAIN` where it
+blocked, a short count where it sent everything, an error where it waited), follow every
+caller to the branch that handles the new result and list that branch's limits: `select`
+refuses a descriptor number at or past `FD_SETSIZE`, a retry has a count, a wait has a
+timeout, a buffer has a size. Each limit is a row, run on base and on head with an input that
+reaches it: for `select`, a descriptor moved past `FD_SETSIZE` with dup2, both for the call
+that changed and for every other user of the descriptor (a reader on the same connection).
+Missed on vlang/v#38250 (adversarial round 1, 2026-12-28, 3 of 3 refuters): on macOS a timed
+write on a socket numbered past `FD_SETSIZE` used to block in `send` and finish.
+With the socket switched to nonblocking, `send` returned `EAGAIN`, the loop went on to
+`wait_for_write`, and its `select` refused the descriptor, so the write failed.
 
 ### Angle D — Full-file holistic (the Codex angle)
 **This angle reads the whole file, not just the diff.** It is the primary fix for
@@ -3382,6 +3401,23 @@ declared lock. Pay special attention to:
   round (finding 2): on Linux the stop signal rejected only an alternate signal stack, so a
   thread sleeping on a ucontext stack made the collection scan unmapped memory and crash. Base
   had left such a thread alone unless it allocated.
+- **A setting of the descriptor is shared by every user of it (rev 216).** The mode flags of a
+  socket or file (`O_NONBLOCK`, `O_APPEND`, close-on-exec), its timeouts and its options belong
+  to the open file, not to the call or the thread that sets them, so each is a Matrix 1 row with
+  every user of the descriptor as a reader. When a diff changes one for the length of a call and
+  puts it back, write and run, on base and on head, one row each for: a mode the caller set
+  before the call (the restore puts back what was read, not a cached field such as
+  `is_blocking`); another thread reading or writing the descriptor while it is switched (its
+  calls now take the waiting branch, with that branch's limits: Angle C, rev 216); a second call
+  of the same kind whose restore ends the first one's switch; and a close by another thread
+  before the restore, after which the number can belong to another socket. A flag given to one
+  call (`MSG_DONTWAIT`) changes nothing others share: a diff that drops one for a switch of the
+  descriptor is a regression row on every system that honours the flag. Missed on vlang/v#38250
+  (adversarial round 1, 2026-12-28, 4 findings, 3 of 3 refuters each): a timed write switched the
+  socket to nonblocking for its length on every system. A mode the caller set was reset, a
+  reader numbered past `FD_SETSIZE` failed during the write, a second timed writer on Linux lost
+  its timeout (head blocked 3 of 3 times, base timed out 3 of 3), and on macOS a restore after a
+  close made an unrelated socket blocking in about one round in seven.
 ### Angle G — Security
 For changes that touch TLS/crypto, `unsafe {}` blocks, or protocol parsing arithmetic, check the
 security-specific surface. Skip this angle for pure doc/test-only changes with no C interop and no
@@ -6072,6 +6108,32 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   same vsl branch (same round, 3 of 3 refuters): a test handed the device copy and release
   calls an address the device never allocated; the header requires a pointer from its own
   allocator and promises an error only for a second release.
+  **A test's expected starting state is run under every flag that changes it (rev 216).** For
+  each assert on a state the test did not set itself (a socket's mode, a buffer size, a
+  default), grep the module for the build flags that set it (`$if <flag> ?`) and run the test
+  under each, CI job or not. Where a flag changes the start, the test reads the state first and
+  asserts that it is unchanged, not that it has one value. Missed on vlang/v#38250 (adversarial
+  round 1, 2026-12-28, 3 of 3 refuters): the new test asserted that a socket starts blocking and
+  failed under `-d net_nonblocking_sockets`, which starts every socket nonblocking. No CI job
+  sets the flag, so no run had shown it.
+  **A loop that sends or reads in parts is planted with its four usual bugs (rev 216).** For a
+  loop over partial reads or writes that a diff changes or newly reaches (a loop around a changed
+  call counts, even when no line of the loop changed; so do its offset and deadline lines), plant
+  by hand, one at
+  a time: the offset not advanced (each part starts from the buffer's start); the deadline
+  restarted after each part; the timed path taken by an untimed call (a mode or flag applied
+  where it must not be); and the bound removed (no switch, no flag). The tests that kill them
+  need a peer that reads the whole stream and compares it byte for byte, a peer that keeps
+  reading slowly so that every part succeeds and only the deadline can stop the loop, an
+  untimed call followed by a check of the state, and a bound on the elapsed time beside every
+  "it timed out" assert. A watchdog that ends a stuck call after some seconds lets a version
+  that ignored its timeout pass, unless the test checks how long the call took. A byte check
+  that prints both buffers on failure can flood the log or hang the runner: report the first
+  offset that differs. Missed on vlang/v#38250 (same round, 4 findings, 3 of 3 refuters each
+  but one, 2 of 3): resending from the start, restarting the deadline and switching the mode for
+  untimed writes each passed every test of the module on Linux and macOS, and the new test's
+  "timed out" assert passed on Linux with no bound at all, because its watchdog closed the peer
+  after three seconds.
   **A skip at run time on a capability is a gate, also inside a fixture helper (rev 162).** The
   rev 101 per-platform rule and `detect_platform_gated_tests` see `$if` gates only. A test or a
   helper it calls that gives up when the machine lacks something (`os.symlink(...) or { return
@@ -7460,6 +7522,14 @@ field or form — smallest, largest, one beyond each — result per cell>
 <J: the check — state 1: test, state 2: test or GAP ; the value stored — test with a second one>
 <J: the list — the test whose result needs the second entry, or GAP — first-entry mutant>
 (per kind "none — why" where the diff has none)
+Loops in parts (Angle J, rev 216): <for each loop over partial reads or writes that holds a
+changed line or calls a changed function, even when no line of the loop changed: each of the
+four hand mutants (offset not advanced, deadline restarted, timed path for an untimed call, bound
+removed) — the test that fails, or SURVIVED (= finding)> (or "the diff reaches no such loop").
+New results (Angle C, rev 216): <each result a changed call can now return that it did not
+before — every branch of its callers that handles it — each limit of that branch (for a
+descriptor: one numbered at or past FD_SETSIZE, made with dup2 or by opening that many files
+first) — base and head output> (or "no call returns anything new").
 Pinned numbers (Angle J, rev 210):
 <file:line — the constant, enum member or wire number — the specification's number, with the
 section and its words — the test line that writes that literal — the planted change of the
