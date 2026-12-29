@@ -86,7 +86,7 @@ fn is_trace(name string) bool {
 fn git(root string, args []string) (int, string, string) {
 	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
 	os.setenv('LC_ALL', 'C', true)
-	for name in os.environ().keys() {
+	for name, _ in os.environ() {
 		if is_trace(name) {
 			os.unsetenv(name)
 		}

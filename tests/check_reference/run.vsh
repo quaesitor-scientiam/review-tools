@@ -707,10 +707,20 @@ if is_windows {
 for name in kept {
 	os.setenv(name, '1', true)
 }
+// A call unsets every trace variable, not one: there are more here than the hook has git calls
+// before the diff that runs the filter.
+for i in 0 .. 64 {
+	os.setenv('GIT_TRACE_SEEN_${i}', '1', true)
+}
 t.expect('a_changed_skill_with_a_clean_filter', '-', [])
 seen := (os.read_file(t.work + '/seen') or { '' }).split_into_lines()
 t.check('the_filter_ran_under_the_hook', 'LC_ALL=C' in seen, 'seen: ${seen}')
 t.check('a_name_that_only_holds_git_trace_is_kept', 'MY_GIT_TRACE=1' in seen, 'not seen')
+left := seen.filter(it.starts_with('GIT_TRACE_SEEN_'))
+t.check('every_trace_variable_is_unset', left.len == 0, 'left: ${left}')
+for i in 0 .. 64 {
+	os.unsetenv('GIT_TRACE_SEEN_${i}')
+}
 if is_windows {
 	t.check('a_name_windows_reads_apart_from_git_trace_is_kept', 'g\u0131t_trace=1' in seen, 'not seen')
 }
@@ -812,8 +822,7 @@ commit('no skills')
 add(md, '| b | B | missed | check |\n')
 drop_object('HEAD:${md}')
 t.failed('no_skill_file_and_a_failed_diff', [['`git diff ', corpus]])
-// Each git call unsets the tracing variables that are still set. With four of them, one that only
-// some calls unset is left at the merge-base and writes beside its silent answer.
+// Four tracing variables at once, and merge-base still has to answer with no word.
 t.repo('unrelated_traced_four_ways')
 g(['checkout', '-q', '--orphan', 'other'])
 commit('other root')
