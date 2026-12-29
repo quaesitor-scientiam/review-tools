@@ -65,6 +65,19 @@ fn run(command string, cwd string) string {
 	}, cwd)
 }
 
+// set_in sets `name` in `env`. On Windows, which reads names without regard to case, every
+// other spelling of it goes first. Elsewhere another spelling is another variable and stays.
+fn set_in(mut env map[string]string, name string, value string) {
+	if os.user_os() == 'windows' {
+		for old in env.keys() {
+			if old.to_upper() == name.to_upper() {
+				env.delete(old)
+			}
+		}
+	}
+	env[name] = value
+}
+
 // expect runs the hook on `p` with HOME set to `home` and checks its verdict is `want`. The hook
 // is started directly, with the payload file as its stdin, as Claude Code starts it: no shell.
 // An allow row whose payload names no scratchpad or no script extension is decided by the hook's
@@ -81,7 +94,7 @@ fn (mut r Run) expect(name string, want string, p string, home string) {
 	f := os.join_path(work, 'payload.json')
 	os.write_file(f, p) or { panic(err) }
 	mut env := os.environ()
-	env['HOME'] = home
+	set_in(mut env, 'HOME', home)
 	mut process := os.new_process(hook)
 	process.set_environment(env)
 	process.set_stdin_path(f)
@@ -132,6 +145,29 @@ r.expect('write_bad', 'deny', write(pad + '/new_bad.sh', 'echo bad'), home)
 if r.fails != 0 {
 	println('controls failed: the other rows prove nothing')
 	exit(1)
+}
+
+// set_in puts HOME over the run's own: a name only like it stays, and another spelling of it
+// goes on Windows alone.
+mut sample := {
+	'hOmE':      'other'
+	'HOMEDRIVE': 'kept'
+	'XHOME':     'kept'
+	'HOM':       'kept'
+	'OME':       'kept'
+}
+mut wanted := sample.clone()
+if os.user_os() == 'windows' {
+	wanted.delete('hOmE')
+}
+wanted['HOME'] = 'set'
+set_in(mut sample, 'HOME', 'set')
+r.n++
+if sample == wanted {
+	println('  ok: env_only_that_name')
+} else {
+	println('  FAIL: env_only_that_name: got ${sample}, wanted ${wanted}')
+	r.fails++
 }
 
 // Write
