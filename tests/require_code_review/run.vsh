@@ -353,6 +353,15 @@ fn main() {
 			eprintln('fatal: lc_all did not arrive')
 			exit(128)
 		}
+		// `near:<call>` fails that call when a variable named almost like LC_ALL did not arrive.
+		if part.starts_with('near:') && line.contains(part.all_after('near:')) {
+			for name in ['LC_ALL_KEPT', 'XLC_ALL', 'LC_AL', 'C_ALL'] {
+				if os.getenv(name) != 'de_DE' {
+					eprintln('fatal: ' + name + ' did not arrive')
+					exit(128)
+				}
+			}
+		}
 		// `say:<code>:<words>:<call>` ends that call with the code and the words.
 		say := part.split(':')
 		if say.len == 4 && say[0] == 'say' && line.contains(say[3]) {
@@ -1213,6 +1222,28 @@ t.raw = {
 }
 t.expect('n_env_two_spellings', 'allow', unborn, 'git commit -m x')
 t.raw.clear()
+// Only that name goes: one that starts with it, ends with it, or is its start or its end stays.
+t.stand_in('near:log -1 --format=%T')
+for name in ['LC_ALL_KEPT', 'XLC_ALL', 'LC_AL', 'C_ALL'] {
+	t.env[name] = 'de_DE'
+}
+t.expect('n_env_near_names_kept', 'allow', unborn, 'git commit -m x')
+// set_in puts HOME and a row's variables over the run's own: a name only like the one set
+// stays, and another spelling of it goes on Windows alone.
+mut sample := {
+	'hOmE':      'other'
+	'HOMEDRIVE': 'kept'
+	'XHOME':     'kept'
+	'HOM':       'kept'
+	'OME':       'kept'
+}
+mut wanted := sample.clone()
+if os.user_os() == 'windows' {
+	wanted.delete('hOmE')
+}
+wanted['HOME'] = 'set'
+set_in(mut sample, 'HOME', 'set')
+t.check('n_env_set_in_only_that_name', sample == wanted, 'got ${sample}, wanted ${wanted}')
 if os.user_os() != 'windows' {
 	t.stand_in('keeps:log -1 --format=%T')
 	t.env['lc_all'] = 'de_DE'
