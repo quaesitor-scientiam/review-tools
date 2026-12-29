@@ -1,0 +1,32 @@
+Functions changed since `changed_from`, added to `functions`: cuda_memory_new, upload, download, destroy, free
+Integer constants changed since `changed_from`, each halved and doubled: none
+Constants changed since `changed_from` with no planted bug (fill their rows by hand): none
+
+| # | key | file:line | mutant |
+|---|---|---|---|
+| 1 | k650767b1 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:25 | `if status != 0 {` -> `if true {` (cuda_memory_new: guard always fires) |
+| 2 | k9b5a0b1f | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:25 | `if status != 0 {` -> `if false {` (cuda_memory_new: guard never fires) |
+| 3 | k71fd4b6f | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:25 | `status != 0` -> `status < 0` (cuda_memory_new: the comparison is its neighbour) |
+| 4 | k22757195 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:25 | `status != 0` -> `status > 0` (cuda_memory_new: the comparison is its neighbour) |
+| 5 | k5ee9ce85 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:29 | `ptr:  ptr` -> `` (cuda_memory_new: the field is left out of the literal) |
+| 6 | k51613c9f | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:30 | `size: size` -> `` (cuda_memory_new: the field is left out of the literal) |
+| 7 | k310fa93e | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:36 | `if data.len * int(sizeof(T)) > m.size {` -> `if true {` (upload: guard always fires) |
+| 8 | kd9f7b21a | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:36 | `if data.len * int(sizeof(T)) > m.size {` -> `if false {` (upload: guard never fires) |
+| 9 | k198099f8 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:41 | `if status != 0 {` -> `if true {` (upload: guard always fires) |
+| 10 | kfbfbd96a | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:41 | `if status != 0 {` -> `if false {` (upload: guard never fires) |
+| 11 | k7a182590 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:41 | `status != 0` -> `status < 0` (upload: the comparison is its neighbour) |
+| 12 | ka8f9b576 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:41 | `status != 0` -> `status > 0` (upload: the comparison is its neighbour) |
+| 13 | k60225c33 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:48 | `if out.len * int(sizeof(T)) > m.size {` -> `if true {` (download: guard always fires) |
+| 14 | kc5fadfb9 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:48 | `if out.len * int(sizeof(T)) > m.size {` -> `if false {` (download: guard never fires) |
+| 15 | k5611175b | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:52 | `if status != 0 {` -> `if true {` (download: guard always fires) |
+| 16 | kbb0b6729 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:52 | `if status != 0 {` -> `if false {` (download: guard never fires) |
+| 17 | ked40cce1 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:52 | `status != 0` -> `status < 0` (download: the comparison is its neighbour) |
+| 18 | k31b8e27b | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:52 | `status != 0` -> `status > 0` (download: the comparison is its neighbour) |
+| 19 | k4ce86323 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:61 | `if m.ptr == unsafe { nil } {` -> `if true {` (destroy: guard always fires) |
+| 20 | ke1464121 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:61 | `if m.ptr == unsafe { nil } {` -> `if false {` (destroy: guard never fires) |
+| 21 | kf7b482bd | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:65 | `if status != 0 {` -> `if true {` (destroy: guard always fires) |
+| 22 | k472b435b | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:65 | `if status != 0 {` -> `if false {` (destroy: guard never fires) |
+| 23 | k2b085183 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:65 | `status != 0` -> `status < 0` (destroy: the comparison is its neighbour) |
+| 24 | kd070b369 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:65 | `status != 0` -> `status > 0` (destroy: the comparison is its neighbour) |
+| 25 | k2a7e4135 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:68 | `m.ptr = unsafe { nil }` -> `` (destroy: the field write is dropped) |
+| 26 | kd6f36163 | S:/temp/claude/s/358704212999/scratchpad/v214/memory.v:69 | `m.size = 0` -> `` (destroy: the field write is dropped) |
