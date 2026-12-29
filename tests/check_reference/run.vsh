@@ -226,7 +226,7 @@ os.setenv('GIT_CONFIG_GLOBAL', t.work + '/no_config', true)
 os.setenv('GIT_CONFIG_SYSTEM', t.work + '/no_config', true)
 os.unsetenv('GIT_DIR')
 os.unsetenv('GIT_WORK_TREE')
-// No GIT_TRACE variable of the caller reaches git: one of 0 would silence a configured trace.
+// No GIT_TRACE variable of the caller reaches git.
 for name in os.environ().keys() {
 	if name.to_upper_ascii().starts_with('GIT_TRACE') {
 		os.unsetenv(name)
@@ -687,15 +687,12 @@ g(['branch', '-q', '--set-upstream-to=main'])
 os.setenv('GIT_TRACE', '1', true)
 t.expect('an_upstream_with_no_common_commit_with_tracing', '-', [])
 os.unsetenv('GIT_TRACE')
-// Windows reads names without regard to case, so git_trace traces there too. Elsewhere git
-// does not read it.
+// The same with the name in lower case.
 os.setenv('git_trace', '1', true)
 t.expect('an_upstream_with_no_common_commit_with_tracing_in_lower_case', '-', [])
 os.unsetenv('git_trace')
-// Only git's trace variables are unset. `git diff` runs a clean filter on a changed file, so
-// the filter shows what the hook's git passed on. On Windows the second name is one that V's
-// to_upper makes GIT_TRACE and Windows reads as another name. Elsewhere it is left out: dash,
-// the shell that may run the filter, drops a name that is not ASCII.
+// The clean filter of a changed file records what the hook's git passed on. Only git's trace
+// variables are missing from it. The name with a dotless i is set on Windows only.
 t.repo('kept_names')
 g(['config', 'filter.seen.clean', "env > '${t.work}/seen'; cat"])
 put('.git/info/attributes', skill + ' filter=seen\n')
@@ -707,8 +704,7 @@ if is_windows {
 for name in kept {
 	os.setenv(name, '1', true)
 }
-// A call unsets every trace variable, not one: there are more here than the hook has git calls
-// before the diff that runs the filter.
+// Many trace variables at once: none of them is passed on.
 for i in 0 .. 64 {
 	os.setenv('GIT_TRACE_SEEN_${i}', '1', true)
 }
@@ -835,9 +831,8 @@ t.expect('an_upstream_with_no_common_commit_traced_four_ways', '-', [])
 for name in traces {
 	os.unsetenv(name)
 }
-// git also traces on a [trace2] setting of the global config, which unsetting variables does not
-// stop.
-// Each control sees that this git writes beside its silent answer under that setting.
+// A [trace2] setting of the global config, one target at a time. Each control sees that this git
+// writes beside its silent answer under that setting.
 for key in ['normalTarget', 'perfTarget', 'eventTarget'] {
 	t.repo('unrelated_config_${key}')
 	g(['checkout', '-q', '--orphan', 'other'])

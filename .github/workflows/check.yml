@@ -159,7 +159,6 @@ jobs:
           test -x bin/require_code_review.exe
           test -x bin/check_reference.exe
           v tests/require_code_review/run.vsh
-      # Only here does a case fail when the reference check leaves git_trace, in lower case, set.
       - name: Cases of the reference check
         shell: bash
         run: v tests/check_reference/run.vsh

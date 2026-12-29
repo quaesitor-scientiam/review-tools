@@ -73,16 +73,15 @@ fn run(exe string, args []string) (int, string, string) {
 	return code, text, errors
 }
 
-// is_trace says whether `name` is a GIT_TRACE variable as this system reads names. Windows reads
-// them without regard to case, so there git_trace is one. Only ASCII letters are folded: to_upper
-// also turns a dotless i into I, which Windows keeps apart.
+// is_trace says whether `name` is a GIT_TRACE variable: on Windows without regard to the case of
+// ASCII letters, elsewhere as spelled.
 fn is_trace(name string) bool {
 	spelled := if os.user_os() == 'windows' { name.to_upper_ascii() } else { name }
 	return spelled.starts_with('GIT_TRACE')
 }
 
-// git runs git in `root` under LC_ALL=C and with tracing off, since a trace writes to stderr, and
-// returns its exit code, its stdout and its stderr; -1 and no words when git is not on PATH.
+// git runs git in `root` under LC_ALL=C and with tracing off, and returns its exit code, its stdout
+// and its stderr; -1 and no words when git is not on PATH.
 fn git(root string, args []string) (int, string, string) {
 	exe := os.find_abs_path_of_executable('git') or { return -1, '', '' }
 	os.setenv('LC_ALL', 'C', true)
@@ -91,8 +90,7 @@ fn git(root string, args []string) (int, string, string) {
 			os.unsetenv(name)
 		}
 	}
-	// A [trace2] setting of the global or system config traces too. A variable of 0 overrides it,
-	// an empty one does not.
+	// 0 overrides a [trace2] setting of the global or system config.
 	os.setenv('GIT_TRACE2', '0', true)
 	os.setenv('GIT_TRACE2_PERF', '0', true)
 	os.setenv('GIT_TRACE2_EVENT', '0', true)
