@@ -159,6 +159,9 @@ jobs:
           test -x bin/require_code_review.exe
           test -x bin/check_reference.exe
           v tests/require_code_review/run.vsh
+      - name: Cases of the reference check
+        shell: bash
+        run: v tests/check_reference/run.vsh
       # Only here does the case of a root spelled in another case run (Windows only).
       - name: Cases of the leak detector's graphify mode
         shell: bash

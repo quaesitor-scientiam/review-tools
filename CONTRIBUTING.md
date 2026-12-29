@@ -142,9 +142,9 @@ cases of the pull request comments (`tests/pr_comments`), the cases of the leak 
 mode (`tests/leak_graph`), the detector fixtures (the runner smoke checks
 also as root and as a user id above 2^31) and the probe
 self-test (`tests/vprobe/run.vsh`, then its root mode as root) with a pinned V. A second job runs
-the cases of the commit gate, the leak detector's graphify mode and the fixture suite on Windows.
-The workflow runs neither `hooks/check_claims.vsh` on the PR's rev, nor anything on macOS; run
-those, and any other case on Windows, by hand where they apply.
+the cases of the commit gate, the reference check, the leak detector's graphify mode and the
+fixture suite on Windows. The workflow runs neither `hooks/check_claims.vsh` on the PR's rev, nor
+anything on macOS; run those, and any other case on Windows, by hand where they apply.
 
 Merge one PR at a time, with a squash whose subject is the PR title. When `main` moved, rebase
 first (`git fetch origin && git rebase origin/main`), renumber if needed, and push with
