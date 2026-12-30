@@ -3443,6 +3443,19 @@ declared lock. Pay special attention to:
   reader numbered past `FD_SETSIZE` failed during the write, a second timed writer on Linux lost
   its timeout (head blocked 3 of 3 times, base timed out 3 of 3), and on macOS a restore after a
   close made an unrelated socket blocking in about one round in seven.
+- **An event that comes as the child ends is run at each step of the ending (rev 218).** When a
+  tool watches a child and also acts on events it receives (a signal it passes on, a key, a
+  request to stop), list the steps by which it finds that the child ended and lets it go: the
+  last look that saw it alive, the collection (`wait`), the release of what held its descendants
+  (a job object, a process group), and the last look at the events received. For each order of
+  one event against those steps, hold the window open (`vprobe race`, or a child that ends on a
+  cue) and send the event inside it, with a descendant that outlives the child. The event has to
+  reach what the doc says it reaches at every step, or the doc says where it stops. A test that
+  sends its signal while the child plainly runs covers one order only. Missed on `v timeout`
+  branch `claude/zealous-gates-360e5e` (adversarial round 1, 2026-12-24, 2 of 10 findings, 3 of 3
+  refuters each): on Unix a signal that came as the command ended reached its group in a few runs
+  of twenty; on Windows a Ctrl-Break whose grandchild survived the key left that grandchild alive
+  or killed by timing, because the wait released the job before the late key was looked at.
 ### Angle G — Security
 For changes that touch TLS/crypto, `unsafe {}` blocks, or protocol parsing arithmetic, check the
 security-specific surface. Skip this angle for pure doc/test-only changes with no C interop and no
@@ -4427,6 +4440,14 @@ changes:
   is undeclared" was listed by no run (V refuses a C call no file declares), and
   `c_binding_callee` returned none for split ids under a base comment saying the call reaches
   each copy through variants_of.
+  **V and its test runner are another tool too (rev 218).** A comment that says what the
+  language or `v test` does (what a failed `assert` skips, when a `defer` runs, which exit `v
+  test` runs again) gets a ledger row and a probe in each place such code can stand: in the test
+  function itself and in a helper it calls, in a script and in a module. Missed on `v timeout`
+  branch `claude/zealous-gates-360e5e` (adversarial round 1, 2026-12-24, 1 of 10 findings, 3 of
+  3 refuters): a comment written in the fix of an inline pass said a failed assert ends the test
+  without its defers. That holds for an assert inside a helper only; in the test function the
+  defers run. The pass that wrote it had closed its comment ledger before the fix.
   **A workflow's and a script's comments are claims too, and so are the garbage collector's
   (rev 146).** The detector reads the `#` comments of `.yml`, `.yaml` and `.sh` targets, and the
   batch selects those files; it lists Boehm, libgc and `GC` as another tool. A comment about what a
@@ -4701,6 +4722,14 @@ changes:
   does not name)
   and that a certificate alert gives code 11 on every route (pooled HTTP/2 gives code 0, as the
   README says); and, in the fix, "any other alert" over the three the table runs.
+  **An option's help text is such a sentence, and each of its clauses is a cell (rev 218).** A
+  help line that says what an option changes ("only CMD itself is ended then, not what it
+  started") states two behaviours: what still happens and what no longer does. Each clause gets
+  a test row in the mode the option sets, and a planted early return in that mode's branch has
+  to fail one of them. Missed on `v timeout` branch `claude/zealous-gates-360e5e` (adversarial
+  round 1, 2026-12-24, 1 of 10 findings, 3 of 3 refuters): the tests showed that with
+  `--foreground` what the command started was left alone, and none that the command itself was
+  ended at the limit; a planted return before the kill passed every test on Windows and Linux.
 - **One error, one row per path that meets it (rev 201).** When the change classifies an error
   on some paths (a read wrapper, a write wrapper, a pooled and a one-shot transport, a request
   and a connect error), list every path from the low-level call up to the caller, and per path
@@ -6911,6 +6940,15 @@ no missing test, because the table had rows for conditions only.
   1 of 10): two of three rows stayed green with the extras on the first hello, refused at the first
   stage, as a retry helper returned that refusal as the second; a blind pass listed it as not
   planted.
+- **A list the user sets is tested with each entry its documentation reads apart (rev 218).** For
+  a search over a list that the user or the system sets (PATH, an include path, folders in a
+  variable), take from the system's documentation every entry read differently from a plain
+  folder: an empty entry, `.`, a relative folder, a folder that may not be searched, a file where
+  a folder should be. Each gets a test row on each system the code runs on, and a planted filter
+  that drops that entry has to fail one. A comment that calls the search "shell-like" names these
+  entries. Missed on `v timeout` branch `claude/zealous-gates-360e5e` (adversarial round 1,
+  2026-12-24, 1 of 10 findings, 3 of 3 refuters): no test held an empty or a `.` entry, and a
+  planted filter of both passed every test on Linux.
 
 **A diff that adds a diagnostic, a rejection or a validation gate fails in two
 directions, and every angle above hunts only one of them.** Angles A–J ask
@@ -7279,6 +7317,25 @@ For every diff that adds or widens a rejection:
   first one's variable four registers from `-O1` up, so working code was refused
   (`output_sharing.txt`). A fixture had that pair with another variable as the input, which both
   compilers refuse, and so it looked settled.
+
+- **A tool that says it behaves as another program models that program, also when it refuses
+  nothing (rev 218).** A help text, comment, brief or commit that names a program as the model
+  ("as GNU timeout does", "like make") makes it the reference for every behaviour the two share,
+  not only the ones the sentence lists. Take from the reference's source and manual each thing it
+  does with its input and its surroundings: each option; each signal it catches, passes on or
+  resets; a stopped child; a setting inherited from its caller (an ignored SIGCHLD); a file it
+  cannot start the plain way (no `#!` line, a missing interpreter); a copy of itself nested
+  inside. Cross the options with those cases and run each cell on the reference, base and head.
+  A cell where head differs from the reference and no decision of the user names it is a finding,
+  also when base differs too. These cells are one class in the class ledger: two rounds of it is
+  the design question, whether to copy the reference's structure instead of patching cells.
+  Missed on `v timeout` branch `claude/zealous-gates-360e5e` (adversarial round 1, 2026-12-24, 5
+  of 10 findings, 3 of 3 refuters each): with `--foreground` a signal sent to the tool was not
+  passed on; a script without a `#!` line failed where GNU runs it; an outer limit did not wait
+  for an inner command that ignored SIGTERM; a stopped command never got SIGCONT; an ignored
+  SIGCHLD lost the exit code. The brief named GNU for exit codes and `--foreground` only, every
+  pass compared head with base, and the angle was marked N/A as the diff refused nothing. One
+  pass later the design question replaced the start with the tool's own fork and exec.
 
 **Artifact: acceptance-regression table.** One row per vocabulary entry, never
 several entries in a row: `entry — where the old code accepts it (file:line) — valid
@@ -7747,6 +7804,16 @@ more than one implementation and no check in C")
 
 Acceptance-regression table (Angle K):
 <vocabulary entry — where the old code accepts it (file:line) — valid program — old build result — new build result — disposition> (or "no new or widened rejection in this diff"). On a rerun: the whole PR's inventory, re-run this pass from its file (rev 100), named with its path and row count
+
+Reference program cells (Angle K, rev 218), when a text names a program as the model:
+<option x case (signal, stopped child, inherited setting, file without `#!`, nested copy) —
+reference result — base — head — decision of the user that names it, or finding>
+(or "no text names a program the code behaves as")
+
+Ending steps (Angle F, rev 218), for a tool that watches a child and acts on events:
+<event — step it came at (before the last alive look, before the collection, before the release,
+after) — how the window was held — what it reached — what the doc says>
+(or "the diff acts on no event while a child ends")
 
 Shapes table (Phase 0 step 7, rev 204), per behaviour the diff gives one shape of an input:
 <behaviour — element kind — position — reference result — base — head — cause — finding?>
