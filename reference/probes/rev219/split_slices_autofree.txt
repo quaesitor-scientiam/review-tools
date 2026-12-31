@@ -1,0 +1,22 @@
+exit 0
+one_statement
+  Array __borrowed_clone_source_0 = array_slice( x, 0, 2);
+  Array a = array__clone(&__borrowed_clone_source_0);
+  Array __borrowed_clone_source_1 = array_slice( x, 2, ( x).len);
+  Array b = array__clone(&__borrowed_clone_source_1);
+  if (((b).flags & ArrayFlags__is_slice) == 0) {
+  array__free(&(b));
+  if (((a).flags & ArrayFlags__is_slice) == 0) {
+  array__free(&(a));
+split
+  Array a = array_slice( x, 0, 2);
+  Array __borrowed_clone_source_0 = array_slice( x, 2, ( x).len);
+  Array b = array__clone(&__borrowed_clone_source_0);
+  if (((b).flags & ArrayFlags__is_slice) == 0) {
+  array__free(&(b));
+one_statement_fixed
+  Array a = array_slice( x, 0, 2);
+  Array __borrowed_clone_source_0 = array_slice( x, 2, ( x).len);
+  Array b = array__clone(&__borrowed_clone_source_0);
+  if (((b).flags & ArrayFlags__is_slice) == 0) {
+  array__free(&(b));

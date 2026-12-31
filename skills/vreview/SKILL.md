@@ -1003,6 +1003,8 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       (or "the diff holds no secret")
 - [ ] Lines for one mode (Angle J, rev 213): <per line of the two searches: the change planted, the
       test of a default run or the CI job that fails, or GAP> (or "none")
+- [ ] Copies per mode (Angle J, rev 219): <per slice or array value of each changed statement x
+      memory mode: view or copy on base and on head, what frees the copy> (or "none")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Inputs tried (rev 205), filled before the mutation run from the three lists of Angle J
@@ -5093,6 +5095,22 @@ adds or changes:
   1, 2026-12-28, not refuted): two fixes for `-autofree` could be taken back with every default
   test passing. The pass had run all files under `-autofree` by hand and called the mode covered;
   "a promise that no job runs is a GAP", above, was there and was not applied.
+  *A statement changed for one mode is compared in all of them (rev 219):* for each statement the
+  diff adds, changes, splits or joins that takes a slice, or assigns an array or a string, read
+  the generated C of its function on base and on head in every memory mode (`v -gc none
+  -ownership -o x.c`), and write per slice: a view or a copy, and what frees the copy. A cell that
+  differs from base is what the change is for, or it is a finding; a mode the change does not name
+  has no such reason. Every value on the line is a row, also one whose text did not change: the
+  form of the statement decides too. `a, b := x[..n], x[n..]` gives two views under `-ownership`,
+  and with `b := x[n..]` on a line of its own `b` is a copy. No test for leftover secrets sees it
+  when the copy holds public data, and no test result shows it: count allocations, or read the C.
+  An edit made during the review ("this half does not need it") is new code and gets the same rows
+  before the pass is reported. Missed on vlang/v branch `claude/project-thread-bcqg7y` (the
+  Ed25519 seed fix, adversarial round 1, 2026-12-30, confirmed): the fix split the statement
+  into two `unsafe` views, and the pass took the second `unsafe` back because no test needed it,
+  without joining the statement again. Every test passed in every mode, the C was read under
+  `-autofree` only, and `-ownership` then copied the public key on each signature and never
+  freed it.
   *Order:* plant the right statement in the wrong place: the wipe after the release, and the wipe
   after each early return (`$if prealloc { return }`). A test that hands in memory which the
   release skips cannot see the first.
@@ -7631,6 +7649,11 @@ Exits and secrets (Angle G, rev 213): <for a diff that holds or wipes a secret: 
 Lines for one mode (Angle J, rev 213): <the output of both searches (mode conditions, comments that
   name a mode) — per line: the change planted there — the test that fails in a default run, or the
   CI job that runs the mode, or GAP> (or "the searches printed nothing").
+
+Copies per mode (Angle J, rev 219): <for each statement the diff adds, changes, splits or joins that
+  takes a slice or assigns an array or a string: one row per value x memory mode — view or copy in
+  the generated C on base — on head — what frees the copy — the reason for a difference, or a
+  finding> (or "N/A — no such statement").
 
 Secret slices (Angle G, rev 203): <for a diff that wipes a secret, or whose docs say one is wiped:
   the types and fixed arrays the secret passes through; the non-test files read whole; one row per
