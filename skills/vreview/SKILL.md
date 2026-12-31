@@ -1840,6 +1840,14 @@ then find where the new code re-establishes it. If you can't, that's a candidate
   was changed, and the comment of `tool_cache_wipe_absolute` in another file still sends the reader
   to it.
 
+- **A value that stops being refused is run in each storage form (rev 222).** When a change
+  turns an output that was `unknown`, empty or an error into a real value, run that value as a
+  local, a parameter, a field, a call result and an alias of its type, and compare the content,
+  not only that something is printed. The old refusal hid what the code below does with the
+  value. Missed on vlang branch `fix-transform-36254-regressions`, adversarial round 1,
+  2026-12-31: a generic box of a fixed array alias began to print, and printed memory garbage,
+  because the C code boxed the address of the parameter.
+
 ### Angle C — Cross-file caller/callee trace
 For each changed function, grep for its callers. Does the change break a
 precondition, return shape, timing assumption, or ordering dependency at any call
@@ -4106,6 +4114,15 @@ GAP, and — if a GAP — whether it was fixed this review or logged. State
 "none applicable to this diff" explicitly for a question that genuinely
 doesn't apply, rather than omitting it.
 
+- **A catch-all replaced by a list is checked against every writer (rev 222).** When a change
+  narrows a record from "all" to a list filled at each site, take the sites from the code that
+  does the thing, not from memory: for a box, every place any backend writes one, the places the
+  front end leaves to the backend included (a channel send, also in `select`). Each site gets
+  one program, in a generic body and outside one, with a type that nothing else records, and the
+  expected text spelled out, since building it from a plain box of the same type records the
+  type. Missed on vlang branch `fix-transform-36254-regressions`, adversarial round 1,
+  2026-12-31: `ch <- x` in a generic function read back as `unknown interface value`.
+
 ### Angle I — Doc-contract-to-call-site parity
 
 **A function can be 100% correct and still lie to the next reader.**
@@ -4806,6 +4823,13 @@ stated contract, and confirmation (or a logged gap) that every real call
 site/existing caller actually satisfies it. Add one line per delegated
 guarantee (the delegate read, and whether it covers the case) and per field
 or prose doc touched.
+
+- **A commit or PR sentence about the diff is checked against the diff (rev 222).** A sentence
+  such as "these files also carry formatting changes" or "no other change" is run: `git diff
+  --stat` against `git diff -w --stat`, and the formatter in check mode on the base files. Run
+  it again after every rebase, since the base may have taken the change. Missed on vlang branch
+  `fix-transform-36254-regressions`, adversarial round 1, 2026-12-31: the message announced
+  formatting churn that the base already had.
 
 ### Angle J — Test discrimination (would the tests catch the plausible wrong version?)
 

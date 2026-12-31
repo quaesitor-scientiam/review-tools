@@ -1,0 +1,10 @@
+# vlang 3b7f60c2da (branch base), macOS arm64, -nocache, default flags unless a line says otherwise
+== channel_send, C backend
+build failed: warning: implicit tcc could not be used for this build (src.c:16240: error: 'vm_statistics64_data_t' undeclared), regenerating it with cc
+== channel_send, arm64 backend
+struct: Any(Sent{
+    a: 7
+})
+array: unknown interface value
+== fixed_alias_generic, C backend, -gc none
+warning: implicit tcc could not be used for this build (src.c:20719: error: initialization of incomplete type), regenerating it with cc

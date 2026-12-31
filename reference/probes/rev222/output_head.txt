@@ -1,0 +1,10 @@
+# vlang 4403121d90 (the reviewed commit), macOS arm64, -nocache, default flags unless a line says otherwise
+== channel_send, C backend
+struct: unknown interface value
+array: unknown interface value
+== channel_send, arm64 backend
+struct: unknown interface value
+array: unknown interface value
+== fixed_alias_generic, C backend, -gc none
+Any([6158755168, 6158755168, 6158755760])
+equal to itself: false
