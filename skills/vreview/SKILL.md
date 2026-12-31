@@ -980,10 +980,12 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       characters or words, one input per member), the output of the original and of the mutant on
       it, from a run, or the run that shows no input can tell them apart> (or "no survivor filed
       as equivalent")
-- [ ] Check order swaps (Angle J, rev 217): <one row per ordered pair of checks that read one input
-      and give different errors, in each function the diff changes: the swap planted, the test that
-      fails and its message> (or "no changed function has two such checks"). A pair not reached is
-      named as not reached, never left out
+- [ ] Check order swaps (Angle J, rev 217, rev 220): <one row per ordered pair of checks, in each
+      function the diff changes, that give different errors and can both fail on one message, also
+      when they read different fields (a new check is paired with every check of its function): the
+      swap planted, the test that fails and its message>
+      (or "no changed function has two such checks"). A pair not reached is named as not reached,
+      never left out
 - [ ] Plain-error exits (Angle J, rev 217): <one row per exit that stays a plain error, old ones
       too: the specific code planted on that exit, the test that fails on the code> (or "the diff
       touches no such exit"). Rows not reached are named
@@ -6926,15 +6928,23 @@ no missing test, because the table had rows for conditions only.
   does. Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 10 confirmed): the count
   saw four forms; six other forms of a new exit passed all three test files.
 - **Each ordered pair of checks in each changed function is swapped, one table row each (rev 217).**
-  For every function the diff changes, list its checks that read one input and give different
-  errors (length against repeat, name against repeat, empty against overlong): one row per ordered
+  For every function the diff changes, list its checks that give different errors and can both
+  fail on one message, also when they read different fields (length against repeat, name against
+  repeat, empty against overlong; a new check against every older check of its function, such as
+  an extension-order check against the session-id and the compression checks, rev 220): one row
+  per ordered
   pair of the Check order swaps table, filled by moving one block and running. The row names the
   failing test and its message (hard rule 5). A swap every test passes is a gap: add the input that
   fails both checks. The pairs are read from the function, not from the order claims of the message
   (rev 210). Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 2 of 10): swapping the
   repeat check with the overlong-length check in an extension-list parser, and the repeated-name
   check with the empty and overlong name checks in a name-list parser, passed every test; a blind
-  pass listed both as not planted.
+  pass listed both as not planted. Missed again on vlang branch `claude/quic-psk-last-extension`
+  (adversarial round 1, 2026-12-30, 1 of 1): a new check that the pre_shared_key extension is last,
+  placed after the version, session-id and compression checks of a ClientHello parser, was
+  swapped with none of them in the inline pass, which wrote one row (against the version check)
+  because the rule said checks that read one input and the older checks read other fields; moving
+  the new loop before the session-id check, and before the compression check, passed every test.
 - **A plain-error exit has a row with a coded mutant of that exit (rev 217).** For each exit the
   docs or the table say stays a plain error (truncated, overlong), old exits included: one row of
   the Plain-error exits table with a specific alert code planted on that very exit, and the test
