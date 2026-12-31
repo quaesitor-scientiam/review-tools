@@ -1,0 +1,10 @@
+exit 0
+one_statement
+  Array a = array_slice( x, 0, 2);
+  Array b = array_slice( x, 2, ( x).len);
+split
+  Array a = array_slice( x, 0, 2);
+  Array b = array_slice( x, 2, ( x).len);
+one_statement_fixed
+  Array a = array_slice( x, 0, 2);
+  Array b = array_slice( x, 2, ( x).len);

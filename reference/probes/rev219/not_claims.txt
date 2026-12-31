@@ -1,0 +1,5 @@
+claude/project-thread-bcqg7y	the branch the miss comes from
+reference/probes/rev219/	the folder of this rev's probes
+a, b := x[..n], x[n..]	the form of one_statement in split_slices.v; claims.md names its output lines
+b := x[n..]	the form of b in split in split_slices.v; claims.md names its output line
+seed, publickey := privatekey[..seed_size], privatekey[seed_size..]	the source line the miss is about, quoted from base
