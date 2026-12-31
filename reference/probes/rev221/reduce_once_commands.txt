@@ -1,0 +1,6 @@
+$ clang --version
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+$ clang --target=i386-linux-gnu -march=i486 -O2 -ffreestanding -S -o reduce_once_i486.s reduce_once.c
+exit 0
+$ clang --target=x86_64-linux-gnu -O2 -ffreestanding -S -o reduce_once_x86_64.s reduce_once.c
+exit 0

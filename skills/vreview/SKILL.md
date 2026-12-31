@@ -1007,6 +1007,12 @@ recall-driven failure mode this skill has repeatedly found unreliable.
       test of a default run or the CI job that fails, or GAP> (or "none")
 - [ ] Copies per mode (Angle J, rev 219): <per slice or array value of each changed statement x
       memory mode: view or copy on base and on head, what frees the copy> (or "none")
+- [ ] Generated-code tests (Angle J, rev 221): <per pattern test: its property, the plants on each
+      side, the test that failed; per saved-text test: the reach rows> (or "none")
+- [ ] Test sentences (Angle I, rev 221): <per sentence about what a test checks, the commit message
+      included: where it stands, kept or made a pointer, or its row> (or "none")
+- [ ] Readers of bodies (Angle K, rev 221): <per reader of a changed public function: the program,
+      base and head> (or "no public function gained a call or a construct")
 - [ ] Rows by hand (rev 188): the seven lines of that name in the Output format, each list written
       out before Phase 1 and each row run in Phase 1
 - [ ] Inputs tried (rev 205), filled before the mutation run from the three lists of Angle J
@@ -4692,6 +4698,25 @@ changes:
   `vschannel_write_error` keep only a timeout status (2 of 3 refuters). And alerts 40 and 51,
   which OpenSSL sends for a client certificate it rejects, arrive as `SEC_E_ILLEGAL_MESSAGE` and
   `SEC_E_DECRYPT_FAILURE`, which are not on the list, so the request is retried (3 of 3).
+- **What a test reads is said in one place (rev 221).** A sentence that says what a test checks
+  (in a README, a source comment, a commit message or the test's own comment) has to stay true
+  each time the test changes. List every such sentence of the change, the commit message
+  included, beside the test it describes: the Test sentences table. Keep one, in the test's doc
+  comment, and turn the others into a pointer to it, or give each a row matched both ways
+  against the test's code. A test comment states what the test asserts and what its helper
+  returns, and nothing wider: no "each", "only" or "nothing else" that an input does not bear
+  out. When the change replaces a mechanism, search the docs of every module that used the old
+  one for its words. A heading or paragraph put into the middle of a doc is read with the
+  paragraph after it, whose "it" now points at the new text. A sentence that sends the reader to
+  another document for something (its limits, its list of targets) is followed: the row quotes
+  the passage there that holds it, or the pointer is a finding. Missed on vlang branch
+  `subtle-value-barrier` (adversarial rounds 1 to 7, seventeen confirmed): the commit message
+  said the tests check that each helper's result comes straight from the barrier, a README said
+  a test reads the machine code of the selections, and comments said nothing may be combined
+  with the mask afterwards. Each was wider than its test, each fix reworded one copy, and the
+  README of a second module still described the mechanism the change had removed. Existing
+  rule: "A sentence reaches as far as its test table" (rev 201). Why it failed: it was applied
+  to one sentence at a time, and the same statement stood in three places.
 - **A sentence reaches as far as its test table: route x moment x input (rev 201).** A README,
   doc or test comment that says what happens names a set of cases, in words or by implication:
   the routes (each transport and setting: pooled, one-shot, HTTP/2 on; read and write), the
@@ -6927,6 +6952,32 @@ no missing test, because the table had rows for conditions only.
   comment names the forms it does not count; "any new exit fails it" is false until each form
   does. Missed on vlang/v PR 38423 (adversarial round 1, 2026-12-28, 10 confirmed): the count
   saw four forms; six other forms of a new exit passed all three test files.
+- **A test that reads generated code is planted on every side of what it checks, and names its
+  reach (rev 221).** A test that asserts a property of generated C or of a listing by patterns
+  (a line starts with a call, a count of branches, one line holds a name) sees only what its
+  patterns name. Write the property as one sentence, then plant edits that keep every value and
+  break the property: left of the checked token, right of it, on the line before and the line
+  after, in a second statement that the generator writes in another form, in an earlier return,
+  inside the argument, and an early exit inside each loop the test reads. Run each; one that
+  passes is a gap. When a second round finds such a
+  plant, the design question of hard rule 3 is a comparison of whole definitions with a saved
+  text. That comparison has a reach of its own, written as the Generated-code tests table, each
+  row with a plant that fails or the sentence of the docs that states the limit: the functions
+  that feed or call the compared ones, from the call graph and not from the test's list; each
+  build the code names in a compile-time condition (a release build, a target, a memory mode),
+  planted with a branch under that condition; each attribute that leaves the compared text
+  alone (overflow checking, inlining); and the flags the test itself is built with. Missed on
+  vlang branch `subtle-value-barrier` (adversarial rounds 1 to 7, December 26 to 30, eighteen
+  test gaps confirmed): pattern checks of a constant-time barrier were patched one hole per
+  round for six rounds (the mask used raw after the checked line, a second assignment, a raw
+  bit left of the call, an early return, a term after the call). The class came back in
+  every round and each fix added a clause. Round 7, after the switch to saved texts, found
+  the reach: a function that feeds the mask, a branch for release builds only, and an overflow
+  attribute that no test guarded. A test that parses another tool's listing is also run on the
+  output of each implementation of that tool the hosts have: the listing readers of this branch
+  wanted the separator one disassembler prints and another does not (round 3). Existing rule:
+  "A test that counts exits in source text is mutated with each form the language allows" (rev
+  216), written for source text.
 - **Each ordered pair of checks in each changed function is swapped, one table row each (rev 217).**
   For every function the diff changes, list its checks that give different errors and can both
   fail on one message, also when they read different fields (length against repeat, name against
@@ -7365,6 +7416,29 @@ For every diff that adds or widens a rejection:
   pass compared head with base, and the angle was marked N/A as the diff refused nothing. One
   pass later the design question replaced the start with the tool's own fork and exec.
 
+**A call added inside public functions is run through every reader of their bodies (rev 221).**
+When the change adds a call, an attribute or a construct inside functions that programs already
+use, the compiler backend is only one reader of those bodies. List the others from the tool: the
+compile-time evaluator, the verifier, the ownership checker, each other backend, and the C
+optimizer of every caller. For each, a program that base accepts and that reaches the changed
+function goes through base and head: the Readers of bodies table, one row per reader. For the
+optimizer, count the conditional jumps of each caller on the path of the secret, on base and on
+head, at the optimization levels that ship, and compile an expression for a target without
+conditional moves before a comment calls it branch-free. A condition on a C compiler's name is a
+preprocessor test: list the compilers that define the macro.
+The compile for a target without conditional moves needs no cross toolchain: copy the generated
+C of the function into a file, beside a loop as the control that must show a jump, and run
+`clang --target=i386-linux-gnu -march=i486 -O2 -ffreestanding -S` on it. A reader this host
+lacks (the verifier's solver, another C compiler, another disassembler) is run on a host that
+has it, over SSH or in a container, before its row says not run. Missed on vlang branch
+`subtle-value-barrier` (adversarial rounds 1 to 6, eight confirmed). A barrier written in inline
+assembly could not be evaluated at compile time in a release build. Its replacement, a call,
+cost evaluation steps and one call level, gave the verifier a value it knows nothing about, and
+tipped the ownership checker on programs that base builds. It also stopped the vectorizing of a
+caller in another module, whose source branch then became a jump on a secret. A mask written
+without the barrier became a jump on a target without conditional moves, and a guard on the MSVC
+name dropped the barrier for a Clang that defines the MSVC macro.
+
 **Artifact: acceptance-regression table.** One row per vocabulary entry, never
 several entries in a row: `entry — where the old code accepts it (file:line) — valid
 program exercising it — old build result — new build result — disposition (pass /
@@ -7664,6 +7738,24 @@ Copies per mode (Angle J, rev 219): <for each statement the diff adds, changes, 
   takes a slice or assigns an array or a string: one row per value x memory mode — view or copy in
   the generated C on base — on head — what frees the copy — the reason for a difference, or a
   finding> (or "N/A — no such statement").
+
+Generated-code tests (Angle J, rev 221): <for each test that reads generated C or a listing by
+  patterns: the property in one sentence — one row per plant (left, right, line before, line
+  after, another form, earlier return, inside the argument) — the test that fails, or GAP; for
+  each saved-text comparison, the reach: one row per function that feeds or calls a compared one,
+  per build a compile-time condition names, per attribute, per flag of the test — the plant and
+  the test that fails, or the sentence of the docs that states the limit> (or "N/A — no test
+  reads generated code").
+
+Test sentences (Angle I, rev 221): <one row per sentence that says what a test checks, in a
+  README, a source comment, the commit message or a test comment: the sentence — the test — kept
+  in the test's comment, made a pointer, or matched both ways with the run> (or "none").
+
+Readers of bodies (Angle K, rev 221): <for each public function that gained a call, an attribute
+  or a construct, one row per reader (compile-time evaluator, verifier, ownership checker, other
+  backends, the C optimizer of each caller): the program — base — head; for the optimizer the
+  conditional jumps of each caller on base and on head> (or "N/A — no public function gained
+  one").
 
 Secret slices (Angle G, rev 203): <for a diff that wipes a secret, or whose docs say one is wiped:
   the types and fixed arrays the secret passes through; the non-test files read whole; one row per
