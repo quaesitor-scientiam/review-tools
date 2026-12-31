@@ -1,0 +1,10 @@
+# vlang parent of bf6fce6105, macOS arm64, -nocache, default flags unless a line says otherwise
+== channel_send, C backend
+struct: unknown interface value
+array: unknown interface value
+== channel_send, arm64 backend
+struct: unknown interface value
+array: unknown interface value
+== fixed_alias_generic, C backend, -gc none
+unknown interface value
+equal to itself: false

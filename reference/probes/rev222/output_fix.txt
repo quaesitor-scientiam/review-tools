@@ -1,0 +1,14 @@
+# vlang 4403121d90 plus the uncommitted fixes, macOS arm64, -nocache, default flags unless a line says otherwise
+== channel_send, C backend
+struct: Any(Sent{
+    a: 7
+})
+array: unknown interface value
+== channel_send, arm64 backend
+struct: Any(Sent{
+    a: 7
+})
+array: unknown interface value
+== fixed_alias_generic, C backend, -gc none
+Any([3, 5, 7])
+equal to itself: true
