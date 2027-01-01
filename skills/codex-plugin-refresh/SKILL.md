@@ -59,7 +59,15 @@ installed plugin.
    Confirm it also holds `.review-tools-export` with the exported hash. Report
    the export path and installed version. Tell the user to start a new Codex
    session to load the refreshed skills.
+10. Only after step 9 confirmed the install, remove old exports. Read the
+    `review-tools-local` root from `codex plugin marketplace list`. A folder
+    is an old export when all of these hold: it sits directly in
+    `$CODEX_HOME/plugins/sources/`, its name starts with `review-tools-`, it
+    holds `.codex-plugin/plugin.json` whose `name` is `review-tools`, and it
+    is not that root. Before deleting one, list the links in it (symbolic
+    links and junctions, recursively); a folder with any link is left in place
+    and named in the report, since some deleters follow a junction and empty
+    its target. Report each folder removed and each one left.
 
-Keep the current `review-tools` install and marketplace. Remove only temporary
-test plugins or exports created by this refresh, and only after confirming their
-paths are within the plugin source directory.
+Keep the current `review-tools` install and marketplace. Remove nothing outside
+`$CODEX_HOME/plugins/sources/`, and nothing there that step 10 does not name.
