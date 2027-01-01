@@ -5900,6 +5900,26 @@ finding`. State "N/A — reason" for a diff that changes no program's output.
   Missed on vlang/v PR 35178 (adversarial rounds 1 and 2, 2026-12-18): no test had an in-out output
   fixed to one register, nor a fixed input bound to a literal, and both planted bugs passed every
   test (`output_mutants.txt`).
+- **Rewrite steps that exclude each other get a row that needs both (rev 223).** A normaliser
+  written as `if A { strip the brackets } else if B { strip the dot }` does one step per input.
+  List its steps, and for every pair joined by `else`, ask whether one input can need both
+  (`[::1].`, `[example.com.]`). Then write that row and expect the result of both steps; plant
+  by hand the `else if` as a second `if`. Rows that hold each form alone pass either way, and
+  the mutant passes them. Where two steps are not exclusive, each step is also tried after the
+  other (a strip that uncovers a second strip). Missed on vlang branch
+  `claude/quic-client-server-name`, commit `cb8f75d71f` (adversarial round, 2026-12-31, 2
+  confirmed of 15 candidates): `normalise_client_server_name` kept the brackets of `[::1].` and
+  sent `example.com.` for `[example.com.]` (a trailing dot, RFC 6066 section 3 forbids it), and
+  the `else if` as a second `if` passed every test.
+- **A rewrite accepts more than its rows say (rev 223).** A strip, trim or rewrite rule has
+  an accepted set: read what the code takes, not what motivated it. Each kind inside that set
+  gets a positive row, and the motivating kind alone does not pin the others. Plant the rule
+  cut back to the motivating kind (bracket stripping only for IPv6); a test that kills it only
+  through a refusal row (`[]`) killed it by accident, and that is no row for the kind. When a
+  run shows the code takes a kind its doc does not name (`[example.com]`, where the doc says
+  IPv6), "lenient, not wrong" is no disposition: name the test that pins that kind, or the
+  missing test is the finding. Missed on the same branch: no row held `[example.com]`, and the
+  IPv6-only mutant was killed only by the `[]` refusal row.
 - **A value the code fills in has a test that tells it from its neighbour (rev 188).** For each
   default the change gives a missing part (no constraint, no name, no option), plant the nearest
   value that is also valid (`=r` for `+r`, nothing for `r`). The test that fails leaves the part
