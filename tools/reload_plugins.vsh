@@ -29,8 +29,8 @@
 // installed for it (copies and detectors) stays as it was. The other plugins still load.
 //
 // Exit: 0 when every plugin loaded and every copy was made; 1 when a plugin was refused, a copy
-// could not be made or removed, or the detector list could not be written (on Windows, also while
-// a run_detectors.v run is reading it; the old list then stays, and a second reload writes it);
+// could not be made or removed, or the detector list could not be written (the old list then
+// stays; on Windows a rename that is still denied after about 1 s of retries, see `rename`);
 // 2 on a usage error, a --plugins folder that does not exist, a state or plugins folder that
 // cannot be made or listed, or a lock not had within 60 s (nothing is changed then).
 import os
@@ -306,6 +306,26 @@ fn marker_plugin(dir string) string {
 	return ''
 }
 
+// rename moves `src` to `dst` (replacing a file at `dst`) as os.rename does. On Windows a denied
+// rename is tried again, up to 20 times 50 ms apart: a virus scanner or indexer opens a file it
+// has just seen for a moment, and while it holds it, a rename of that file, over it, or of a
+// folder around it is denied (on one C: drive, 15 of 60 renames over a file just written; one
+// retry always did). Any failure is retried there, so a lasting one costs about 1 s before its
+// error is returned. Elsewhere it is one try.
+fn rename(src string, dst string) ! {
+	tries := $if windows { 21 } $else { 1 }
+	for i in 1 .. tries + 1 {
+		os.rename(src, dst) or {
+			if i == tries {
+				return err
+			}
+			time.sleep(50 * time.millisecond)
+			continue
+		}
+		return
+	}
+}
+
 // install puts a copy of skill `s` at <root>/<s.target>. It is built beside it in a folder of its
 // own and then renamed into place; a folder already at the target is replaced only when
 // check_ours allows it. No folder but the target ever holds a SKILL.md: the new one is built as
@@ -334,11 +354,11 @@ fn install(root string, s Skill) ! {
 	live := os.join_path(final, 'SKILL.md')
 	staged := os.join_path(final, staged_name)
 	if !os.exists(final) {
-		os.rename(tmp, final) or {
+		rename(tmp, final) or {
 			remove_ours(tmp) or {}
 			return err
 		}
-		os.rename(staged, live) or {
+		rename(staged, live) or {
 			remove_ours(final) or {}
 			return error('the copy could not take its SKILL.md and was removed: ${err}')
 		}
@@ -347,28 +367,28 @@ fn install(root string, s Skill) ! {
 	retired := os.join_path(final, retired_name)
 	had_live := os.exists(live)
 	if had_live {
-		os.rename(live, retired) or {
+		rename(live, retired) or {
 			remove_ours(tmp) or {}
 			return err
 		}
 	}
 	old := os.join_path(root, '.${s.target}.old-${os.getpid()}')
-	os.rename(final, old) or {
+	rename(final, old) or {
 		if had_live {
-			os.rename(retired, live) or {}
+			rename(retired, live) or {}
 		}
 		remove_ours(tmp) or {}
 		return err
 	}
-	os.rename(tmp, final) or {
-		os.rename(old, final) or {}
+	rename(tmp, final) or {
+		rename(old, final) or {}
 		if had_live {
-			os.rename(retired, live) or {}
+			rename(retired, live) or {}
 		}
 		remove_ours(tmp) or {}
 		return err
 	}
-	os.rename(staged, live) or {
+	rename(staged, live) or {
 		return error('the new copy at ${final} has no SKILL.md yet (${staged_name}): ${err}')
 	}
 	remove_ours(old) or { return error('the old copy stays at ${old}: ${err}') }
@@ -578,7 +598,7 @@ fn reload(root string, roots []string, registry string) int {
 	os.write_file(tmp, json2.encode(Registry{ detectors: dets })) or {
 		r.problem('cannot write ${tmp}: ${err}')
 	}
-	os.rename(tmp, registry) or {
+	rename(tmp, registry) or {
 		os.rm(tmp) or {}
 		r.problem('cannot write ${registry}: ${err}')
 	}

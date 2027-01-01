@@ -67,6 +67,16 @@ Codex reads `$CODEX_HOME/skills` and clears its skill cache when a file there ch
 (`codex-rs/app-server/src/skills_watcher.rs` in openai/codex). `~/.agents/skills` is not used:
 OpenCode reads it as well as `~/.claude/skills` and would list each skill twice.
 
+Run on Windows (2027-01-01): a running Claude Code session listed a new copy about 15 s after a
+reload. A running OpenCode 2.7.0 server (`opencode serve`, asked through `GET /api/skill`) listed a
+new copy, a changed description and body, and the removal of a copy, each within 6 s of the reload.
+A new Codex 0.174.0 session (`codex exec`) listed a new copy; a Codex session already running was
+not tried.
+
+On Windows a virus scanner or indexer can hold a file open for a moment after it changes, and a
+rename of it, over it or of the folder around it is then denied. The reload tries each such rename
+again for about a second before it reports the failure.
+
 ## Tests
 
 `v tests/reload_plugins/run.vsh` runs the cases against a scratch home folder.

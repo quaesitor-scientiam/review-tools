@@ -26,7 +26,7 @@ review-tools checkout.
    once yourself; the script waits for a run that another session started.
 3. Report its `Reloaded:` line, and each `reload_plugins:` line from stderr as it stands. Exit 1
    means a plugin was refused, a copy failed, or the detector list could not be written (on
-   Windows, a detector run reading it at that moment is enough: run the reload again). What a
+   Windows, a file something else held open for over a second: run the reload again). What a
    refused plugin had before stays installed, and the line says why. Exit 2 means nothing was
    changed.
 4. Tell the user the names the skills now have: `rt-<plugin>-<skill>`. They can be used in this

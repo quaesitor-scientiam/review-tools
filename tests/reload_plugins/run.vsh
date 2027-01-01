@@ -266,6 +266,59 @@ os.setenv('USERPROFILE', home.replace('/', os.path_separator), true)
 t.check('--plugins on a home with no .review-tools makes the state folder and loads', fh.exit_code == 0
 	&& secs < 30 && os.is_file(fresh + '/.claude/skills/rt-solo-one/SKILL.md')
 	&& os.is_file(fresh + '/.review-tools/plugins.json'), 'exit ${fh.exit_code} after ${secs:.0f} s: ${fh.output}')
+// On Windows a scanner can hold a file it just saw open for a moment, and a rename over it or
+// of the folder around it is then denied. Here a helper process holds the file open (fopen shares
+// no deletion) for 300 ms of a run, and the run must wait that out, not fail.
+$if windows {
+	holder := work + '/holder.exe'
+	put(work + '/holder.v', "import os\nimport time\n\nfn main() {\n\tmut f := os.open(os.args[1]) or { panic(err) }\n\tos.write_file(os.args[3], 'held') or { panic(err) }\n\ttime.sleep(os.args[2].int() * time.millisecond)\n\tf.close()\n}\n")
+	hb := os.exec([@VEXE, '-o', holder, work + '/holder.v'])
+	if hb.exit_code != 0 {
+		eprintln('cannot build the holder: ${hb.output}')
+		exit(2)
+	}
+	plugin(plugins, 'demo', ['hello'], {
+		'detect_demo_flag': '*.md'
+	})
+	for what, held in {
+		'the detector list':          registry
+		'a file inside a skill copy': claude + '/rt-demo-hello/notes/extra.md'
+	} {
+		// The file is held by a process of its own: a handle of this process would be inherited by
+		// the run, which would then hold the file itself for its whole life.
+		ready := work + '/holder.ready'
+		os.rm(ready) or {}
+		mut h := os.new_process(holder)
+		h.set_args([held, '300', ready])
+		h.run()
+		for _ in 0 .. 1000 {
+			if os.exists(ready) {
+				break
+			}
+			time.sleep(10 * time.millisecond)
+		}
+		if !os.exists(ready) {
+			eprintln('the holder did not open ${held} within 10 s; no case is run')
+			exit(2)
+		}
+		mut p := os.new_process(t.reload)
+		p.set_redirect_stdio()
+		p.run()
+		h.wait()
+		h.close()
+		p.wait()
+		out := p.stdout_slurp() + p.stderr_slurp()
+		code := p.code
+		p.close()
+		t.check('a run waits out a moment in which ${what} is held open', code == 0
+			&& get(registry).contains('"globs":"*.md"')
+			&& os.ls(claude)!.filter(it.starts_with('.rt-')).len == 0, 'exit ${code}: ${out}')
+		put(registry, '{"detectors":[]}')
+	}
+	plugin(plugins, 'demo', ['hello'], {
+		'detect_demo_flag': '*.v'
+	})
+}
 mut procs := []&os.Process{}
 for _ in 0 .. 4 {
 	mut p := os.new_process(t.reload)
