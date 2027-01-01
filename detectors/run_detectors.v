@@ -65,6 +65,7 @@ import os
 import crypto.rand
 import crypto.sha256
 import time
+import x.json2
 
 // Manifest: detector stem -> space-separated basename globs (one `*` each)
 // the detector applies to. A detector runs once per matching target file.
@@ -142,6 +143,8 @@ mut:
 	base_copy map[string]string
 	vexe      string
 	bins      map[string]string
+	srcs      map[string]string // detector stem -> its source file
+	labels    map[string]string // detector stem -> the name it is shown by
 	unbuilt   []string
 	limit_s   int = 60
 }
@@ -348,7 +351,27 @@ fn main() {
 		c.quit(2)
 	}
 	det_dir := os.dir(os.real_path(@FILE))
-	mut names := manifest.keys()
+	// The detectors of this run: the built-in ones, then those of add-on plugins.
+	mut globs_of := map[string]string{}
+	for stem, g in manifest {
+		globs_of[stem] = g
+		c.srcs[stem] = os.join_path(det_dir, stem + '.v')
+		c.labels[stem] = stem
+	}
+	plugin_dets := plugin_detectors(plugins_file()) or {
+		eprintln('run_detectors: ${err}')
+		c.quit(2)
+	}
+	for d in plugin_dets {
+		if d.stem in manifest {
+			println("--- plugin ${d.plugin}: ${d.stem} is built in; the plugin's detector of that name is not run")
+			continue
+		}
+		globs_of[d.stem] = d.globs
+		c.srcs[d.stem] = d.path
+		c.labels[d.stem] = '${d.plugin}/${d.stem}'
+	}
+	mut names := globs_of.keys()
 	names.sort()
 	// Only the detectors this run can start are built: a glob names a target, and
 	// --only lets the detector run.
@@ -357,7 +380,7 @@ fn main() {
 		if c.only != '' && !det.contains(c.only) {
 			continue
 		}
-		globs := manifest[det].split(' ')
+		globs := globs_of[det].split(' ')
 		for f in existing {
 			bn := os.base(f)
 			if globs.any(glob_match(it, bn)) {
@@ -366,7 +389,7 @@ fn main() {
 			}
 		}
 	}
-	c.compile_needed(det_dir, needed, compiler)
+	c.compile_needed(needed, compiler)
 
 	os.chdir(c.scan_root) or { c.quit(2) }
 
@@ -390,7 +413,7 @@ fn main() {
 		bn := os.base(f)
 		mut applies := false
 		for det in names {
-			if !manifest[det].split(' ').any(glob_match(it, bn)) {
+			if !globs_of[det].split(' ').any(glob_match(it, bn)) {
 				continue
 			}
 			applies = true
@@ -402,7 +425,7 @@ fn main() {
 			base := c.base_copy[f] or { '' }
 			res := run_detector([bin, f, base], c.limit_s * time.second)
 			ran++
-			label := det + '.v'
+			label := c.labels[det] + '.v'
 			if res.late {
 				println('  [LATE] ${label:-46} ended after ${c.limit_s} s, no verdict')
 				late << '${det} on ${f}'
@@ -825,14 +848,15 @@ fn compiler_id(vexe string) !string {
 	return sha256.sum(data).hex()
 }
 
-// compile_needed builds each detector named in `needed` (detectors/<stem>.v) once
-// into a cache keyed by the hash of its source and of `compiler` (its `compiler_id`), so
-// repeated runs do not recompile unchanged detectors. The compiler is read once, before
-// the builds: one replaced during the run can leave a build under the old one's key. The
-// cache is in the user's own cache folder: a build found there is run as this user, so it
-// must not sit where another account can write. A detector whose source cannot be read or
-// does not compile has no entry in c.bins and its stem is in c.unbuilt.
-fn (mut c Ctx) compile_needed(det_dir string, needed map[string]bool, compiler string) {
+// compile_needed builds each detector named in `needed` (its source is c.srcs[stem]:
+// detectors/<stem>.v, or a plugin's file) once into a cache keyed by the hash of its source
+// and of `compiler` (its `compiler_id`), so repeated runs do not recompile unchanged
+// detectors. Only the one source file is hashed, so a detector is one file. The compiler is
+// read once, before the builds: one replaced during the run can leave a build under the old
+// one's key. The cache is in the user's own cache folder: a build found there is run as this
+// user, so it must not sit where another account can write. A detector whose source cannot be
+// read or does not compile has no entry in c.bins and its label is in c.unbuilt.
+fn (mut c Ctx) compile_needed(needed map[string]bool, compiler string) {
 	cache := os.join_path(os.cache_dir(), 'review-tools-bin')
 	os.mkdir_all(cache, mode: 0o700) or {
 		eprintln('run_detectors: cannot create ${cache}: ${err}')
@@ -847,11 +871,11 @@ fn (mut c Ctx) compile_needed(det_dir string, needed map[string]bool, compiler s
 	mut stems := needed.keys()
 	stems.sort()
 	for stem in stems {
-		name := stem + '.v'
-		src := os.join_path(det_dir, name)
+		name := c.labels[stem] + '.v'
+		src := c.srcs[stem]
 		content := os.read_file(src) or {
 			eprintln('run_detectors: cannot read ${src}: ${err}')
-			c.unbuilt << stem
+			c.unbuilt << c.labels[stem]
 			continue
 		}
 		key := sha256.hexhash('${content}\n${compiler}')[..16]
@@ -863,10 +887,51 @@ fn (mut c Ctx) compile_needed(det_dir string, needed map[string]bool, compiler s
 			res := os.exec([c.vexe, '-o', bin, src])
 			if res.exit_code != 0 {
 				eprintln('run_detectors: ${name} failed to compile:\n${res.output}')
-				c.unbuilt << stem
+				c.unbuilt << c.labels[stem]
 				continue
 			}
 		}
 		c.bins[stem] = bin
 	}
+}
+
+// PluginDetector is one detector of an add-on plugin, as tools/reload_plugins.vsh lists it.
+struct PluginDetector {
+	plugin string
+	stem   string
+	path   string
+	globs  string
+}
+
+struct PluginList {
+	detectors []PluginDetector
+}
+
+// plugins_file returns where tools/reload_plugins.vsh lists the detectors of add-on plugins:
+// the path in REVIEW_TOOLS_PLUGINS_FILE when that is set and not empty, else
+// ~/.review-tools/plugins.json. That script chooses its file the same way. The fixture suite
+// sets the variable to a path with no file, so that a user's plugins do not change its counts.
+fn plugins_file() string {
+	given := os.getenv('REVIEW_TOOLS_PLUGINS_FILE')
+	if given != '' {
+		return given
+	}
+	return os.join_path(os.home_dir(), '.review-tools', 'plugins.json')
+}
+
+// plugin_detectors returns the detectors listed in `path`: none when there is no such file, and
+// an error when it cannot be read or an entry lacks a field. A stem that is also built in is
+// returned too; main decides what to do with it.
+fn plugin_detectors(path string) ![]PluginDetector {
+	if !os.exists(path) && !os.is_link(path) {
+		return []PluginDetector{}
+	}
+	text := os.read_file(path) or { return error('cannot read ${path}: ${err}') }
+	list := json2.decode[PluginList](text) or { return error('cannot read ${path}: ${err}') }
+	for d in list.detectors {
+		if d.plugin == '' || d.stem == '' || d.path == '' || d.globs.trim_space() == '' {
+			return error('${path}: an entry lacks its plugin, stem, path or globs')
+		}
+	}
+	return list.detectors
 }

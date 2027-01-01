@@ -622,7 +622,7 @@ fn (mut t T) smoke() {
 	t.lacks('a group with a failed row is not counted', zero.out, 'runner-smoke/rows')
 	// The suite counts no passing row of env_names, so only this sees that each of them ran.
 	rows := zero.out.split_into_lines().filter(it.starts_with('  [ OK ] env-names/')).len
-	t.check('every row of env_names runs and passes', rows == 20, '${rows} rows, expected 20:\n${zero.out}')
+	t.check('every row of env_names runs and passes', rows == 21, '${rows} rows, expected 21:\n${zero.out}')
 	// It sets and unsets variables, so it must not run ahead of the smoke checks.
 	t.before('env_names runs after the smoke checks', zero.out, '  [ OK ] runner-smoke/v/at-master-passes (exit 0)',
 		'  [ OK ] env-names/any-case/git-dir-is-removed')
