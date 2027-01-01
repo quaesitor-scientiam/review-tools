@@ -500,7 +500,16 @@ fn main() {
 		exit(2)
 	}
 	lock_path := os.join_path(state, 'reload.lock')
-	mut guard := filelock.new(lock_path)
+	// The lock is on the whole of a file that is never removed. filelock.new removes its file on
+	// release, and on Linux and macOS a run that had opened the old file could then lock it while a
+	// newcomer locked a new one, so two runs went at once (23 of 160 runs failed in WSL). The file
+	// is opened for appending, so a run never empties it under another run's lock.
+	mut touch := os.open_file(lock_path, 'a') or {
+		eprintln('reload_plugins: cannot open ${lock_path}: ${err}; nothing was changed')
+		exit(2)
+	}
+	touch.close()
+	mut guard := filelock.new_file(lock_path)
 	// wait_acquire also gives false when the file cannot be opened, not only when it is held.
 	if !guard.wait_acquire(60 * time.second) {
 		eprintln('reload_plugins: could not lock ${lock_path} within 60 s (another reload holds it, or the file cannot be opened); nothing was changed')

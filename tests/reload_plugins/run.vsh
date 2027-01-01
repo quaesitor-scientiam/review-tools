@@ -319,22 +319,66 @@ $if windows {
 		'detect_demo_flag': '*.v'
 	})
 }
-mut procs := []&os.Process{}
-for _ in 0 .. 4 {
-	mut p := os.new_process(t.reload)
-	p.set_redirect_stdio()
-	p.run()
-	procs << p
+// The lock: a file that stays, and a run that waits while another process holds it (through
+// os.filelock's new_file, the lock reload_plugins takes). A lock file removed on release let a
+// waiter lock the removed file while a newcomer locked a new one.
+lock_path := home + '/.review-tools/reload.lock'
+t.check('the lock file stays after a run', os.is_file(lock_path), os.ls(home + '/.review-tools') or {
+	[]string{}
+}.str())
+locker := work + '/locker.exe'
+put(work + '/locker.v', "import os\nimport os.filelock\nimport time\n\nfn main() {\n\tmut f := os.open_file(os.args[1], 'a') or { panic(err) }\n\tf.close()\n\tmut l := filelock.new_file(os.args[1])\n\tl.acquire() or { panic(err) }\n\tos.write_file(os.args[3], 'locked') or { panic(err) }\n\ttime.sleep(os.args[2].int() * time.millisecond)\n\tl.release()\n}\n")
+lb := os.exec([@VEXE, '-o', locker, work + '/locker.v'])
+if lb.exit_code != 0 {
+	eprintln('cannot build the locker: ${lb.output}')
+	exit(2)
 }
+lready := work + '/locker.ready'
+mut lk := os.new_process(locker)
+lk.set_args([lock_path, '700', lready])
+lk.run()
+for _ in 0 .. 1000 {
+	if os.exists(lready) {
+		break
+	}
+	time.sleep(10 * time.millisecond)
+}
+if !os.exists(lready) {
+	eprintln('the locker did not lock ${lock_path} within 10 s; no case is run')
+	exit(2)
+}
+lsw := time.now()
+lr := t.run()
+lwait := (time.now() - lsw).milliseconds()
+lk.wait()
+lk.close()
+t.check('a run waits while another process holds the lock', lr.exit_code == 0 && lwait >= 400,
+	'exit ${lr.exit_code} after ${lwait} ms: ${lr.output}')
+// Eight runs at once, five times. With a lock file that is removed on release (os.filelock's
+// `new` on Linux), a waiter could lock the removed file while a newcomer locked a new one: 23 of
+// 160 such runs failed in WSL, each on the other's staging folder.
 mut codes := []int{}
-for mut p in procs {
-	p.wait()
-	codes << p.code
-	p.close()
+mut bad_out := ''
+for _ in 0 .. 5 {
+	mut procs := []&os.Process{}
+	for _ in 0 .. 8 {
+		mut p := os.new_process(t.reload)
+		p.set_redirect_stdio()
+		p.run()
+		procs << p
+	}
+	for mut p in procs {
+		p.wait()
+		if p.code != 0 && bad_out == '' {
+			bad_out = p.stderr_slurp()
+		}
+		codes << p.code
+		p.close()
+	}
 }
-t.check('four runs at once all end well, with one copy each', codes.all(it == 0)
+t.check('eight runs at once, five times, all end well, with one copy each', codes.all(it == 0)
 	&& os.ls(claude)!.filter(it.starts_with('.rt-')).len == 0
-	&& os.is_file(claude + '/rt-demo-hello/SKILL.md'), 'codes ${codes}, ${os.ls(claude)!}')
+	&& os.is_file(claude + '/rt-demo-hello/SKILL.md'), 'codes ${codes}, ${os.ls(claude)!}: ${bad_out}')
 
 println('run_detectors runs plugin detectors')
 target := work + '/target'
