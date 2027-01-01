@@ -41,7 +41,8 @@ v run <checkout>/tools/reload_plugins.vsh [--plugins <folder>]
 Or ask the agent of any session to run it: in Claude Code the skill is
 `/review-tools:reload-plugins`, in OpenCode `@reload-plugins`. In Codex, ask its agent to run
 the command above: a Codex install of review-tools, where a machine has one, is a copy that Codex
-keeps in its own cache, and it has this skill only once it is refreshed from a checkout that does.
+keeps in its own cache, and it has this skill only once it is refreshed from a checkout that does
+(`$review-tools:codex-plugin-refresh` in Codex, run in a checkout of this repository).
 
 A run, under the lock `~/.review-tools/reload.lock`:
 
