@@ -89,6 +89,8 @@ jobs:
         run: v tests/pr_comments/run.vsh
       - name: Cases of the leak detector's graphify mode
         run: v tests/leak_graph/run.vsh
+      - name: Cases of the add-on plugin reload
+        run: v tests/reload_plugins/run.vsh
       - name: Cases of the probes
         run: v tests/vprobe/run.vsh
       - name: Unit tests of the probes
@@ -171,3 +173,6 @@ jobs:
       - name: Cases of the fixture suite
         shell: bash
         run: v tests/fixture_suite/run.vsh
+      - name: Cases of the add-on plugin reload
+        shell: bash
+        run: v tests/reload_plugins/run.vsh

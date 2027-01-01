@@ -49,8 +49,8 @@ Point OpenCode at the skills directory. In your global
 
 `<clone>` is the checkout path (forward slashes on Windows). Skill IDs come
 from the directory names, so this exposes `vreview`, `phase-r`,
-`review-respond`, `design-brief`, `v-write`, `adversarial-review` and
-`advreview` to the `skill` tool and to `@skill` mentions.
+`review-respond`, `design-brief`, `v-write`, `adversarial-review`,
+`advreview` and `reload-plugins` ([PLUGINS.md](PLUGINS.md)) to the `skill` tool and to `@skill` mentions.
 
 Install the slash commands (OpenCode discovers commands from files, not from
 the `skills` array). Either copy the shipped shims globally:

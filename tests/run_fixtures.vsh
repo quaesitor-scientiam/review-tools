@@ -48,6 +48,8 @@ import regex.pcre
 
 const here = os.real_path(@DIR).replace('\\', '/')
 const root = os.dir(here)
+// The plugin list the runner is given: a path with no file, so no add-on plugin detector runs.
+const no_plugins = here + '/no_plugins_in_the_fixture_suite.json'
 const is_windows = os.user_os() == 'windows'
 const control_files = ['args', 'needs_git', 'expect_rc', 'expect_out', 'expect_stdout', 'expect_stderr']
 const git_as = ['-c', 'user.name=fixture', '-c', 'user.email=f@x', '-c', 'commit.gpgsign=false']
@@ -118,11 +120,15 @@ fn drop(mut env map[string]string, name string, any_case bool) {
 }
 
 // base_env_of is `parent` without the two variables that would point git at another
-// repository than the folder a case starts in.
+// repository than the folder a case starts in, and with REVIEW_TOOLS_PLUGINS_FILE, in any
+// spelling, replaced by a path with no file, so that no add-on plugin detector runs.
 fn base_env_of(parent map[string]string, any_case bool) map[string]string {
 	mut env := parent.clone()
 	drop(mut env, 'GIT_DIR', any_case)
 	drop(mut env, 'GIT_WORK_TREE', any_case)
+	// The user's add-on plugin detectors would change the counts the smoke checks expect.
+	drop(mut env, 'REVIEW_TOOLS_PLUGINS_FILE', any_case)
+	env['REVIEW_TOOLS_PLUGINS_FILE'] = no_plugins
 	return env
 }
 
@@ -542,6 +548,9 @@ fn (mut s Suite) env_names() {
 	cleared := base_env_of(other, true)
 	s.env_row('env-names/any-case/git-dir-is-removed', entries(cleared, 'GIT_DIR'), '')
 	s.env_row('env-names/any-case/git-work-tree-is-removed', entries(cleared, 'GIT_WORK_TREE'), '')
+	s.env_row('env-names/any-case/plugins-file-is-the-suites-only', entries(base_env_of({
+		'review_tools_plugins_file': 'p'
+	}, true), 'REVIEW_TOOLS_PLUGINS_FILE'), 'REVIEW_TOOLS_PLUGINS_FILE=${no_plugins}')
 	env := s.env_over(other, plain, true)
 	s.env_row('env-names/any-case/detect-v-is-the-suites-only', entries(env, 'DETECT_V'), 'DETECT_V=${s.vexe}')
 	s.env_row('env-names/any-case/a-bare-runner-has-no-detect-v', entries(s.env_over(other, bare, true),
