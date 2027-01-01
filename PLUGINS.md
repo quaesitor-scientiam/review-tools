@@ -51,6 +51,10 @@ A run, under the lock `~/.review-tools/reload.lock`:
 | each skill | `$CODEX_HOME/skills/`, else `~/.codex/skills/`, same name | Codex, which watches that folder |
 | the detectors | `~/.review-tools/plugins.json` | `run_detectors.v`, at its next run |
 
+To use a copy, name it in the harness's own way: `/rt-<plugin>-<skill>` in Claude Code,
+`$rt-<plugin>-<skill>` in Codex, where typing `$` opens the skill picker that lists the copies,
+and `@rt-<plugin>-<skill>` in OpenCode (from its docs; not tried).
+
 `REVIEW_TOOLS_PLUGINS_FILE`, when set and not empty, names another file for the detector list,
 for both the reload and the runner. The fixture suite (`tests/run_fixtures.vsh`) sets it to a path
 with no file, so that your plugin detectors do not change the counts its smoke checks expect.
@@ -70,8 +74,11 @@ OpenCode reads it as well as `~/.claude/skills` and would list each skill twice.
 Run on Windows (2027-01-01): a running Claude Code session listed a new copy about 15 s after a
 reload. A running OpenCode 2.7.0 server (`opencode serve`, asked through `GET /api/skill`) listed a
 new copy, a changed description and body, and the removal of a copy, each within 6 s of the reload.
-A new Codex 0.174.0 session (`codex exec`) listed a new copy; a Codex session already running was
-not tried.
+Codex desktop (app-server 0.174.0) listed a new copy in its `$` picker and answered from it when it
+was mentioned as `$rt-hello-ping`; that was after a restart of the app. Its log shows the daemon
+that was already running clearing its skill cache and listing the skills again in the same second
+as the reload, and a Codex app-server asked for `skills/list` returned the copy as a user skill,
+enabled. A thread left open across a reload was not asked.
 
 On Windows a virus scanner or indexer can hold a file open for a moment after it changes, and a
 rename of it, over it or of the folder around it is then denied. The reload tries each such rename
