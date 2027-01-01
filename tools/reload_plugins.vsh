@@ -306,23 +306,42 @@ fn marker_plugin(dir string) string {
 	return ''
 }
 
-// rename moves `src` to `dst` (replacing a file at `dst`) as os.rename does. On Windows a denied
-// rename is tried again, up to 20 times 50 ms apart: a virus scanner or indexer opens a file it
-// has just seen for a moment, and while it holds it, a rename of that file, over it, or of a
-// folder around it is denied (on one C: drive, 15 of 60 renames over a file just written; one
-// retry always did). Any failure is retried there, so a lasting one costs about 1 s before its
-// error is returned. Elsewhere it is one try.
+fn C.MoveFileExW(&u16, &u16, u32) int
+fn C.rename(&char, &char) int
+
+// rename moves the file or folder `src` to the path `dst`, replacing a file at `dst`. It calls
+// the system itself, because os.rename differs between V versions: vlang/v of 2026-11-22 (the
+// commit CI builds) uses _wrename on Windows, which refuses to replace a file (EEXIST), and on
+// every system moves `src` into `dst` when that is a folder; later versions replace.
+// On Windows it is MoveFileExW with MOVEFILE_REPLACE_EXISTING, and a failed rename is tried
+// again, up to 20 times 50 ms apart: a virus scanner or indexer opens a file it has just seen for
+// a moment, and while it holds it, a rename of that file, over it, or of a folder around it is
+// denied (on one C: drive, 15 of 60 renames over a file just written; one retry always did). Any
+// failure is retried there, so a lasting one costs about 1 s before its error is returned.
+// Elsewhere it is one call of rename(2).
 fn rename(src string, dst string) ! {
-	tries := $if windows { 21 } $else { 1 }
-	for i in 1 .. tries + 1 {
-		os.rename(src, dst) or {
-			if i == tries {
-				return err
+	$if windows {
+		w_src := src.replace('/', '\\')
+		w_dst := dst.replace('/', '\\')
+		mut code := 0
+		for i in 0 .. 21 {
+			if i > 0 {
+				time.sleep(50 * time.millisecond)
 			}
-			time.sleep(50 * time.millisecond)
-			continue
+			// 1: MOVEFILE_REPLACE_EXISTING
+			if C.MoveFileExW(w_src.to_wide(), w_dst.to_wide(), u32(1)) != 0 {
+				return
+			}
+			code = int(C.GetLastError())
 		}
-		return
+		return error_with_code('failed to rename ${src} to ${dst}: ${os.error_win32(code: code).msg()}',
+			code)
+	} $else {
+		if C.rename(&char(src.str), &char(dst.str)) != 0 {
+			code := C.errno
+			return error_with_code('failed to rename ${src} to ${dst}: ${os.posix_get_error_msg(code)}',
+				code)
+		}
 	}
 }
 
